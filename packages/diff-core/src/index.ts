@@ -52,7 +52,7 @@ export interface CompareOptions {
 }
 
 const DEFAULT_PAIRING_THRESHOLD = 0.5;
-const ONE_FOR_ONE_THRESHOLD = 0.3;
+const LOCAL_EDIT_THRESHOLD = 0.3;
 
 export function compareDocuments(
   original: DocumentText,
@@ -94,7 +94,16 @@ export function compareDocuments(
   return { blocks, stats: computeStats(blocks) };
 }
 
-/** Pair similar paragraphs inside one gap, keeping document order. */
+/**
+ * Pair similar paragraphs inside one gap, keeping document order. A missed pair is the costly mistake: the
+ * reviewer then sees a whole paragraph struck out and retyped, and every small edit inside it is hidden.
+ *
+ *   1. Pair the confident matches (`threshold`), choosing the order-preserving set with the highest total
+ *      similarity, so one paragraph cannot take another's partner.
+ *   2. Those pairs split the gap into small stretches. A short stretch between two fixed points is a local edit,
+ *      so its paragraphs are paired at the lower `LOCAL_EDIT_THRESHOLD`: a heavily negotiated clause next to
+ *      another edited clause is still shown as one edited paragraph.
+ */
 function pairGap(
   a: string[],
   b: string[],
@@ -102,39 +111,82 @@ function pairGap(
   inserted: number[],
   threshold: number,
 ): Block[] {
-  const out: Block[] = [];
-  let next = 0; // first inserted paragraph not yet emitted
-  // One paragraph replaced by one other in the same spot is very likely an edit, so it needs less in common.
-  if (deleted.length === 1 && inserted.length === 1) threshold = Math.min(threshold, ONE_FOR_ONE_THRESHOLD);
+  const n = deleted.length;
+  const m = inserted.length;
+  const bagsA = deleted.map((di) => wordBag(a[di] ?? ''));
+  const bagsB = inserted.map((ri) => wordBag(b[ri] ?? ''));
+  const score = new Float64Array(n * m);
+  for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) score[i * m + j] = bagSimilarity(bagsA[i]!, bagsB[j]!);
 
-  for (const di of deleted) {
-    const original = a[di] ?? '';
-    let best = -1;
-    let bestScore = threshold;
-    for (let k = next; k < inserted.length; k++) {
-      const score = similarity(original, b[inserted[k]!] ?? '');
-      if (score >= bestScore) {
-        best = k;
-        bestScore = score;
-      }
-    }
-    if (best === -1) {
-      out.push({ kind: 'delete', text: original, originalIndex: di });
-      continue;
-    }
-    for (; next < best; next++) {
-      const ri = inserted[next]!;
-      out.push({ kind: 'insert', text: b[ri] ?? '', revisedIndex: ri });
-    }
-    const ri = inserted[best]!;
-    out.push({ kind: 'modify', segments: diffWords(original, b[ri] ?? ''), originalIndex: di, revisedIndex: ri });
-    next = best + 1;
+  const low = Math.min(threshold, LOCAL_EDIT_THRESHOLD);
+  const pairs = alignPairs(score, m, 0, n, 0, m, threshold);
+  const all: Array<[number, number]> = [];
+  let pi = 0;
+  let pj = 0;
+  for (const [i, j] of [...pairs, [n, m] as [number, number]]) {
+    if (i - pi <= LOCAL_STRETCH && j - pj <= LOCAL_STRETCH) all.push(...alignPairs(score, m, pi, i, pj, j, low));
+    if (i < n) all.push([i, j]);
+    pi = i + 1;
+    pj = j + 1;
   }
-  for (; next < inserted.length; next++) {
-    const ri = inserted[next]!;
-    out.push({ kind: 'insert', text: b[ri] ?? '', revisedIndex: ri });
+
+  const out: Block[] = [];
+  pi = 0;
+  pj = 0;
+  for (const [i, j] of [...all, [n, m] as [number, number]]) {
+    for (; pi < i; pi++) out.push({ kind: 'delete', text: a[deleted[pi]!] ?? '', originalIndex: deleted[pi]! });
+    for (; pj < j; pj++) out.push({ kind: 'insert', text: b[inserted[pj]!] ?? '', revisedIndex: inserted[pj]! });
+    if (i < n) {
+      const di = deleted[i]!;
+      const ri = inserted[j]!;
+      out.push({ kind: 'modify', segments: diffWords(a[di] ?? '', b[ri] ?? ''), originalIndex: di, revisedIndex: ri });
+    }
+    pi = i + 1;
+    pj = j + 1;
   }
   return out;
+}
+
+/** Most paragraphs on either side of a stretch that still counts as a local edit (see `pairGap`). */
+const LOCAL_STRETCH = 3;
+
+/**
+ * Order-preserving pairing of deleted rows [i0, i1) with inserted columns [j0, j1) that maximises the total
+ * similarity of the pairs, counting only pairs at or above `min`. `score` is row-major with `width` columns.
+ */
+function alignPairs(
+  score: Float64Array,
+  width: number,
+  i0: number,
+  i1: number,
+  j0: number,
+  j1: number,
+  min: number,
+): Array<[number, number]> {
+  const rows = i1 - i0;
+  const cols = j1 - j0;
+  if (rows <= 0 || cols <= 0) return [];
+  const stride = cols + 1;
+  const best = new Float64Array((rows + 1) * stride);
+  for (let i = 1; i <= rows; i++) {
+    for (let j = 1; j <= cols; j++) {
+      const s = score[(i0 + i - 1) * width + (j0 + j - 1)]!;
+      const paired = s >= min ? best[(i - 1) * stride + j - 1]! + s : -1;
+      best[i * stride + j] = Math.max(paired, best[(i - 1) * stride + j]!, best[i * stride + j - 1]!);
+    }
+  }
+  const pairs: Array<[number, number]> = [];
+  for (let i = rows, j = cols; i > 0 && j > 0; ) {
+    const here = best[i * stride + j]!;
+    const s = score[(i0 + i - 1) * width + (j0 + j - 1)]!;
+    if (s >= min && here === best[(i - 1) * stride + j - 1]! + s) {
+      pairs.push([i0 + i - 1, j0 + j - 1]);
+      i--;
+      j--;
+    } else if (here === best[(i - 1) * stride + j]!) i--;
+    else j--;
+  }
+  return pairs.reverse();
 }
 
 /** Word-level diff of one paragraph. Adjacent segments of the same kind are merged. */
@@ -161,21 +213,28 @@ export function tokenize(text: string): string[] {
 
 /** Share of words two paragraphs have in common (Dice coefficient over word multisets), 0–1. */
 export function similarity(x: string, y: string): number {
-  const wx = words(x);
-  const wy = words(y);
-  if (wx.length === 0 && wy.length === 0) return 1;
-  if (wx.length === 0 || wy.length === 0) return 0;
+  return bagSimilarity(wordBag(x), wordBag(y));
+}
+
+interface WordBag {
+  counts: Map<string, number>;
+  size: number;
+}
+
+function wordBag(text: string): WordBag {
   const counts = new Map<string, number>();
-  for (const w of wx) counts.set(w, (counts.get(w) ?? 0) + 1);
+  const list = words(text);
+  for (const w of list) counts.set(w, (counts.get(w) ?? 0) + 1);
+  return { counts, size: list.length };
+}
+
+function bagSimilarity(x: WordBag, y: WordBag): number {
+  if (x.size === 0 && y.size === 0) return 1;
+  if (x.size === 0 || y.size === 0) return 0;
+  const [small, large] = x.counts.size <= y.counts.size ? [x, y] : [y, x];
   let common = 0;
-  for (const w of wy) {
-    const c = counts.get(w) ?? 0;
-    if (c > 0) {
-      common++;
-      counts.set(w, c - 1);
-    }
-  }
-  return (2 * common) / (wx.length + wy.length);
+  for (const [w, c] of small.counts) common += Math.min(c, large.counts.get(w) ?? 0);
+  return (2 * common) / (x.size + y.size);
 }
 
 function computeStats(blocks: Block[]): RedlineStats {
@@ -221,3 +280,5 @@ function words(text: string): string[] {
 function countWords(text: string): number {
   return text.match(/\S+/g)?.length ?? 0;
 }
+
+export { summarizeChanges, type ChangeSummary, type SummaryOptions } from './summary.ts';

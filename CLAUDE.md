@@ -3,8 +3,8 @@
 Redlining tool: compares two drafts of a legal document and shows the changes. Currently single-user and
 local-only (one reviewer); see `docs/decisions.md` for the stack, scope and what's planned.
 
-Design system: v1.1.0 — follow ~/.claude/design-system/DESIGN.md; theme file is a copy, don't edit it here.
-(Copies: `apps/web/src/styles/tokens.css` and `scrollbars.js`.)
+Design system: v2.3.0 — follow ~/.claude/design-system/DESIGN.md; the copies are not edited here.
+(Copies: `apps/web/src/styles/tokens.css`, `components.css` and `scrollbars.js`; app styles in `app.css`.)
 
 ## Working rules
 - Keep `docs/decisions.md` current: record a decision the moment it is made.

@@ -1,56 +1,137 @@
-/* Company design system tokens — for non-Streamlit apps. Version: see VERSION.
-   Source of truth: ~/.claude/design-system. Mirrors streamlit/config.toml; keep them in step. */
-@import url("https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Code+Pro&display=swap");
+/* Company design system v2 — tokens and base styles: the Hours Check style. Version: see VERSION.
+   Source of truth: ~/.claude/design-system (DESIGN.md). Copy this file into an app; don't edit the copy.
+   Load with components.css and scrollbars.js. Fonts are local, never from a CDN: the app installs
+   @fontsource-variable/inter and imports it before this file (DESIGN.md §1).
 
-:root {
-  --color-primary: #c53948;
-  --color-bg: #ffffff;
-  --color-surface: #f8f8f7;
-  --color-sidebar: #f8f8f7;
-  --color-sidebar-surface: #f1f0ee;
-  --color-text: #2f2d2b;
-  --color-text-muted: #686255;
-  --color-border: rgba(47, 45, 43, 0.2);
-  --color-success: #0c5a44;  --color-success-bg: #f1fbf6;
-  --color-warning: #956b0f;  --color-warning-bg: #fffae5;
-  --color-error:   #9e303b;  --color-error-bg:   #fff1f2;
-  --color-info:    #244fb4;  --color-info-bg:    #edf5ff;
-  /* Scrollbar thumb, and under the pointer. CSS only: Streamlit's theme has no scrollbar setting. */
-  --color-scrollbar-thumb: #d6d0c6;  --color-scrollbar-thumb-hover: #c1bab0;
+   Warm, quiet monochrome: an off-white canvas, white rounded cards, one near-black ink, Inter with tight large
+   headings, sentence-case labels. Status colours are muted and used only for status. Light by default; dark follows
+   the OS unless the page sets data-theme="light" or "dark" on <html>. */
 
-  --font-sans: "Source Sans 3", "Source Sans Pro", system-ui, sans-serif;
-  --font-mono: "Source Code Pro", ui-monospace, monospace;
-  --font-size-base: 16px;
-  --radius: 0.5rem;
-  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 1rem; --space-4: 1.5rem; --space-5: 3rem;
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f4f3f0;       /* page background */
+  --card: #ffffff;         /* cards, fields, menus */
+  --surface: #f6f4f1;      /* bands inside cards: table heads, quotes */
+  --surface-2: #efece7;    /* hover, segmented track */
+  --line: #ebe8e3;         /* hairlines, card borders */
+  --line-2: #dedad3;       /* field and button borders */
+  --ink: #1c1b19;          /* headings, values, primary button */
+  --ink-2: #4a4843;        /* secondary ink, primary button hover */
+  --text: #34332f;         /* body text */
+  --dim: #87847d;          /* labels, captions, provenance */
+  --faint: #b3afa8;        /* placeholders, separators, disabled */
+  --bar: #e7e2da;          /* chart bars, light */
+  --bar-2: #d6d0c6;        /* chart bars; scrollbar thumb */
+  --bar-3: #c1bab0;        /* scrollbar thumb under the pointer */
+  --track: #ece9e4;        /* meter and ring tracks */
+  --grad-end: #a19c94;     /* the light end of value gradients */
+  --on-ink: #ffffff;       /* text on ink */
+  --focus: #6d6a64;
+  --ok: #2e7650;   --ok-bg: #e8f1eb;
+  --warn: #93671a; --warn-bg: #f6eedf;
+  --err: #b0452f;  --err-bg: #f7e8e4;
+  --info: #6a6d72; --info-bg: #efeeeb;
+  /* Tag palette: tinted background, deep text, bright dot. Also the only hues for data (e.g. redline marks). */
+  --t-gray-bg: #f0f0f1;   --t-gray-fg: #3f3f46;   --t-gray-dot: #71717a;
+  --t-green-bg: #e9f7ee;  --t-green-fg: #1d7a3c;  --t-green-dot: #3cba63;
+  --t-blue-bg: #ecf2ff;   --t-blue-fg: #2148c6;   --t-blue-dot: #4c7ef3;
+  --t-purple-bg: #fbecfd; --t-purple-fg: #9c1fae; --t-purple-dot: #d548e3;
+  --t-orange-bg: #fdf0e5; --t-orange-fg: #97400f; --t-orange-dot: #ee8a3c;
+  --t-red-bg: #fdecec;    --t-red-fg: #a5231c;    --t-red-dot: #e5484d;
+  --shadow-sm: 0 1px 2px rgba(28, 27, 25, 0.05);
+  --shadow: 0 1px 2px rgba(28, 27, 25, 0.04), 0 4px 16px rgba(28, 27, 25, 0.04);
+  --shadow-lg: 0 12px 40px rgba(28, 27, 25, 0.14);
+  --scrollbar-thumb: var(--bar-2);
+  --scrollbar-thumb-hover: var(--bar-3);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --color-primary: #cf4250;
-    --color-bg: #171614;
-    --color-surface: #2d2b27;
-    --color-sidebar: #21201d;
-    --color-sidebar-surface: #2d2b27;
-    --color-text: #edebe8;
-    --color-text-muted: #b8b3a8;
-    --color-border: rgba(237, 235, 232, 0.2);
-    --color-success: #7ed5b0;  --color-success-bg: #0e2f24;
-    --color-warning: #fbd54f;  --color-warning-bg: #302917;
-    --color-error:   #f2919a;  --color-error-bg:   #412023;
-    --color-info:    #85b8f8;  --color-info-bg:    #1e2a3d;
-    --color-scrollbar-thumb: #45413c;  --color-scrollbar-thumb-hover: #5a554f;
+    color-scheme: dark;
+    --canvas: #131312; --card: #1c1b1a; --surface: #232220; --surface-2: #2a2927;
+    --line: #2b2927; --line-2: #3b3936;
+    --ink: #f2f0ec; --ink-2: #c9c5be; --text: #d8d5cf; --dim: #9a968f; --faint: #696660;
+    --bar: #353230; --bar-2: #45413c; --bar-3: #5a554f; --track: #2d2b28; --grad-end: #6f6b65;
+    --on-ink: #131312; --focus: #b8b4ad;
+    --ok: #6fc395;   --ok-bg: rgba(111, 195, 149, 0.12);
+    --warn: #e0b462; --warn-bg: rgba(224, 180, 98, 0.12);
+    --err: #ec8d78;  --err-bg: rgba(236, 141, 120, 0.12);
+    --info: #aeb1b6; --info-bg: rgba(174, 177, 182, 0.12);
+    --t-gray-bg: rgba(255, 255, 255, 0.08);  --t-gray-fg: #d4d4d8;   --t-gray-dot: #a1a1aa;
+    --t-green-bg: rgba(60, 186, 99, 0.16);   --t-green-fg: #7dd99a;  --t-green-dot: #4fd078;
+    --t-blue-bg: rgba(76, 126, 243, 0.18);   --t-blue-fg: #a3bcff;   --t-blue-dot: #6f97ff;
+    --t-purple-bg: rgba(213, 72, 227, 0.16); --t-purple-fg: #eba5f3; --t-purple-dot: #e070ec;
+    --t-orange-bg: rgba(238, 138, 60, 0.16); --t-orange-fg: #f7b585; --t-orange-dot: #f49a52;
+    --t-red-bg: rgba(229, 72, 77, 0.16);     --t-red-fg: #ffa0a0;    --t-red-dot: #f0646a;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.5);
   }
 }
-
-body {
-  margin: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
-  font: var(--font-size-base)/1.6 var(--font-sans);
+/* The same dark values, chosen explicitly (keep in step with the block above). */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #131312; --card: #1c1b1a; --surface: #232220; --surface-2: #2a2927;
+  --line: #2b2927; --line-2: #3b3936;
+  --ink: #f2f0ec; --ink-2: #c9c5be; --text: #d8d5cf; --dim: #9a968f; --faint: #696660;
+  --bar: #353230; --bar-2: #45413c; --bar-3: #5a554f; --track: #2d2b28; --grad-end: #6f6b65;
+  --on-ink: #131312; --focus: #b8b4ad;
+  --ok: #6fc395;   --ok-bg: rgba(111, 195, 149, 0.12);
+  --warn: #e0b462; --warn-bg: rgba(224, 180, 98, 0.12);
+  --err: #ec8d78;  --err-bg: rgba(236, 141, 120, 0.12);
+  --info: #aeb1b6; --info-bg: rgba(174, 177, 182, 0.12);
+  --t-gray-bg: rgba(255, 255, 255, 0.08);  --t-gray-fg: #d4d4d8;   --t-gray-dot: #a1a1aa;
+  --t-green-bg: rgba(60, 186, 99, 0.16);   --t-green-fg: #7dd99a;  --t-green-dot: #4fd078;
+  --t-blue-bg: rgba(76, 126, 243, 0.18);   --t-blue-fg: #a3bcff;   --t-blue-dot: #6f97ff;
+  --t-purple-bg: rgba(213, 72, 227, 0.16); --t-purple-fg: #eba5f3; --t-purple-dot: #e070ec;
+  --t-orange-bg: rgba(238, 138, 60, 0.16); --t-orange-fg: #f7b585; --t-orange-dot: #f49a52;
+  --t-red-bg: rgba(229, 72, 77, 0.16);     --t-red-fg: #ffa0a0;    --t-red-dot: #f0646a;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
 
-/* Scrollbars (DESIGN.md, "Scrollbars"), on every scrolling element: no arrow buttons, a 6px rounded thumb 4px in
+/* Type, shape, spacing and motion: the same in both themes. */
+:root {
+  --sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  /* Type scale (px): 30 page title · 24 detail title · 18 dialog title · 16 card title · 15 subtitle ·
+     14 body · 13.5 controls and table cells · 12.5 labels, captions, tags · 11.5 mini tags. KPI values 32, stat values 26. */
+  --r-card: 16px;   /* cards, page-level panels */
+  --r: 10px;        /* buttons, fields, rows, tabs */
+  --r-sm: 8px;      /* menu options, small controls */
+  /* Spacing (px): 4 · 8 · 12 · 14 · 16 · 22 · 32. Page padding 32; card padding 18–22; gaps between cards 14–16. */
+  --space-page: 32px;
+  --space-card: 22px;
+  --gap: 16px;
+  /* Motion: one curve, slow start and a long soft landing; exits play it backwards. */
+  --ease: cubic-bezier(0.55, 0, 0.17, 1);
+  --ease-back: cubic-bezier(0.83, 0, 0.45, 1);
+  --t-fast: 220ms;
+  --t: 480ms;
+  --t-slow: 820ms;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--text); font: 14px/1.5 var(--sans); font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  background: radial-gradient(1200px 600px at 0% 0%, var(--card) 0%, transparent 60%), var(--canvas);
+}
+h1, h2, h3 { color: var(--ink); margin: 0; font-weight: 500; letter-spacing: -0.01em; }
+h1 { font-size: 30px; line-height: 1.15; letter-spacing: -0.025em; }
+h2 { font-size: 15px; }
+h3 { font-size: 14px; }
+p { margin: 0; }
+a { color: var(--ink); text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--ink); }
+button, input, textarea, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+  :where(*) { scroll-behavior: smooth; }
+}
+
+/* Scrollbars (DESIGN.md "Scrollbars"), on every scrolling element: no arrow buttons, a 6px rounded thumb 4px in
    from the edge, and a track that stops 16px short of both ends. The thumb shows only while the element scrolls
    and fades out 3s after the scrolling stops: load scrollbars.js too, which sets .is-scrolling and animates
    --scrollbar-opacity. Do not give an element `scrollbar-color` or `scrollbar-width` unless it hides its bar: in
@@ -69,15 +150,15 @@ body {
 ::-webkit-scrollbar-thumb {
   border: 0 solid transparent;
   background-clip: padding-box;
-  background-color: color-mix(in srgb, var(--color-scrollbar-thumb) var(--scrollbar-opacity), transparent);
+  background-color: color-mix(in srgb, var(--scrollbar-thumb) var(--scrollbar-opacity), transparent);
 }
 ::-webkit-scrollbar-thumb:vertical { border-right-width: 4px; border-radius: 3px 7px 7px 3px / 3px; min-height: 32px; }
 ::-webkit-scrollbar-thumb:horizontal { border-bottom-width: 4px; border-radius: 3px / 3px 3px 7px 7px; min-width: 32px; }
 ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active {
-  background-color: color-mix(in srgb, var(--color-scrollbar-thumb-hover) var(--scrollbar-opacity), transparent);
+  background-color: color-mix(in srgb, var(--scrollbar-thumb-hover) var(--scrollbar-opacity), transparent);
 }
 /* Firefox has no ::-webkit-scrollbar: a thin bar that shows while scrolling, without the insets or the fade. */
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
-  .is-scrolling { scrollbar-color: var(--color-scrollbar-thumb) transparent; }
+  .is-scrolling { scrollbar-color: var(--scrollbar-thumb) transparent; }
 }

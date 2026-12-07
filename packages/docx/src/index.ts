@@ -16,10 +16,44 @@ export class DocxReadError extends Error {
   override name = 'DocxReadError';
 }
 
-export function readDocx(bytes: Uint8Array): DocumentText {
+/** The document's body font, from its default paragraph style. Either part may be missing. */
+export interface DocFont {
+  family?: string;
+  sizePt?: number;
+}
+
+/** Page size and margins in points, from the document's last section (w:sectPr). */
+export interface PageSetup {
+  widthPt: number;
+  heightPt: number;
+  marginPt: { top: number; right: number; bottom: number; left: number };
+}
+
+/** Body paragraph spacing from the default paragraph style. Missing parts mean Word's own defaults. */
+export interface ParagraphSpacing {
+  afterPt?: number;
+  /** Line spacing as a multiple of single (w:lineRule auto). */
+  lineMultiple?: number;
+  /** Exact or minimum line height in points (w:lineRule exact / atLeast). */
+  lineExactPt?: number;
+}
+
+export interface DocxDocument extends DocumentText {
+  font: DocFont;
+  page?: PageSetup;
+  spacing: ParagraphSpacing;
+}
+
+/** A4 with 2.54 cm (1 inch) margins: Word's default page outside the US. */
+export const A4: PageSetup = { widthPt: 595.3, heightPt: 841.9, marginPt: { top: 72, right: 72, bottom: 72, left: 72 } };
+
+const WANTED = new Set(['word/document.xml', 'word/styles.xml', 'word/theme/theme1.xml']);
+
+export function readDocx(bytes: Uint8Array): DocxDocument {
   let xml: string;
+  let files: Record<string, Uint8Array>;
   try {
-    const files = unzipSync(bytes, { filter: (f) => f.name === 'word/document.xml' });
+    files = unzipSync(bytes, { filter: (f) => WANTED.has(f.name) });
     const entry = files['word/document.xml'];
     if (!entry) throw new Error('no word/document.xml');
     xml = strFromU8(entry);
@@ -47,7 +81,134 @@ export function readDocx(bytes: Uint8Array): DocumentText {
     // Blank paragraphs are layout, not content; dropping them keeps spacing edits out of the redline.
     if (text.trim() !== '') paragraphs.push({ text });
   }
-  return { paragraphs };
+  const styles = parseXml(files['word/styles.xml']);
+  const doc: DocxDocument = { paragraphs, font: readFont(files), spacing: readSpacing(styles) };
+  const page = readPage(body);
+  if (page) doc.page = page;
+  return doc;
+}
+
+const twipsToPt = (v: string | null | undefined) => {
+  const n = Number(v);
+  return v != null && v !== '' && Number.isFinite(n) ? n / 20 : undefined;
+};
+
+/** The body's own w:sectPr (its last child) gives the final section's page; earlier sections aren't read. */
+function readPage(body: Element): PageSetup | undefined {
+  let sect: Element | undefined;
+  for (let c = body.lastChild; c; c = c.previousSibling) {
+    if (c.nodeType === ELEMENT_NODE && (c as Element).namespaceURI === W && (c as Element).localName === 'sectPr') {
+      sect = c as Element;
+      break;
+    }
+  }
+  const size = sect ? childNS(sect, W, 'pgSz') : undefined;
+  const width = twipsToPt(size?.getAttributeNS(W, 'w'));
+  const height = twipsToPt(size?.getAttributeNS(W, 'h'));
+  if (!sect || !width || !height) return undefined;
+  const mar = childNS(sect, W, 'pgMar');
+  // Negative top/bottom margins mean "fixed, text may not push them"; the distance is what matters here.
+  const m = (side: string, fallback: number) => Math.abs(twipsToPt(mar?.getAttributeNS(W, side)) ?? fallback);
+  return {
+    widthPt: width,
+    heightPt: height,
+    marginPt: { top: m('top', 72), right: m('right', 72), bottom: m('bottom', 72), left: m('left', 72) },
+  };
+}
+
+/** Spacing after body paragraphs and their line spacing: document defaults, overridden by the Normal style. */
+function readSpacing(styles: ReturnType<typeof parseXml>): ParagraphSpacing {
+  if (!styles) return {};
+  const out: ParagraphSpacing = {};
+  const take = (pPr: Element | undefined) => {
+    const s = pPr ? childNS(pPr, W, 'spacing') : undefined;
+    if (!s) return;
+    const after = twipsToPt(s.getAttributeNS(W, 'after'));
+    if (after !== undefined) out.afterPt = after;
+    const line = Number(s.getAttributeNS(W, 'line'));
+    if (line > 0) {
+      const rule = s.getAttributeNS(W, 'lineRule') || 'auto';
+      if (rule === 'auto') {
+        out.lineMultiple = line / 240;
+        delete out.lineExactPt;
+      } else {
+        out.lineExactPt = line / 20;
+        delete out.lineMultiple;
+      }
+    }
+  };
+  const defaults = styles.getElementsByTagNameNS(W, 'pPrDefault')[0];
+  take(defaults ? childNS(defaults, W, 'pPr') : undefined);
+  const normal = defaultParagraphStyle(styles);
+  take(normal ? childNS(normal, W, 'pPr') : undefined);
+  return out;
+}
+
+function defaultParagraphStyle(styles: NonNullable<ReturnType<typeof parseXml>>): Element | undefined {
+  const all = styles.getElementsByTagNameNS(W, 'style');
+  for (let i = 0; i < all.length; i++) {
+    const s = all[i];
+    if (s && s.getAttributeNS(W, 'type') === 'paragraph' && ['1', 'true', 'on'].includes(s.getAttributeNS(W, 'default') ?? '')) {
+      return s;
+    }
+  }
+  return undefined;
+}
+
+const A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+
+/**
+ * The body font: the document defaults (w:docDefaults), overridden by the default paragraph style ("Normal").
+ * A theme font (e.g. minorHAnsi) is looked up in the theme. Best effort: anything unreadable is left out.
+ */
+function readFont(files: Record<string, Uint8Array>): DocFont {
+  const styles = parseXml(files['word/styles.xml']);
+  if (!styles) return {};
+  let fonts: Element | undefined;
+  let size: Element | undefined;
+  const take = (rPr: Element | undefined) => {
+    if (!rPr) return;
+    fonts = childNS(rPr, W, 'rFonts') ?? fonts;
+    size = childNS(rPr, W, 'sz') ?? size;
+  };
+  const defaults = styles.getElementsByTagNameNS(W, 'rPrDefault')[0];
+  take(defaults ? childNS(defaults, W, 'rPr') : undefined);
+  const normal = defaultParagraphStyle(styles);
+  take(normal ? childNS(normal, W, 'rPr') : undefined);
+
+  const font: DocFont = {};
+  const family = fonts?.getAttributeNS(W, 'ascii') || themeFont(files, fonts?.getAttributeNS(W, 'asciiTheme') ?? '');
+  if (family) font.family = family;
+  const halfPoints = Number(size?.getAttributeNS(W, 'val'));
+  if (halfPoints > 0) font.sizePt = halfPoints / 2;
+  return font;
+}
+
+function themeFont(files: Record<string, Uint8Array>, theme: string): string | undefined {
+  if (!theme) return undefined;
+  const dom = parseXml(files['word/theme/theme1.xml']);
+  const which = theme.startsWith('major') ? 'majorFont' : 'minorFont';
+  const group = dom?.getElementsByTagNameNS(A, which)[0];
+  const latin = group ? childNS(group, A, 'latin') : undefined;
+  return latin?.getAttribute('typeface') || undefined;
+}
+
+function parseXml(bytes: Uint8Array | undefined) {
+  if (!bytes) return undefined;
+  try {
+    return new DOMParser().parseFromString(strFromU8(bytes), 'application/xml');
+  } catch {
+    return undefined;
+  }
+}
+
+function childNS(parent: Element, ns: string, localName: string): Element | undefined {
+  for (let c = parent.firstChild; c; c = c.nextSibling) {
+    if (c.nodeType === ELEMENT_NODE && (c as Element).namespaceURI === ns && (c as Element).localName === localName) {
+      return c as Element;
+    }
+  }
+  return undefined;
 }
 
 /** Text of one w:p, without the text of paragraphs nested inside it (text boxes), which are read on their own. */

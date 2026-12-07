@@ -1,97 +1,167 @@
-/* App styles. Colors come only from design-system tokens (tokens.css); add new colors to the design system first. */
+/* Redline's own styles, on top of the design system (tokens.css, components.css). Colours come only from tokens;
+   a new colour goes into the design system first. */
 
-*, *::before, *::after { box-sizing: border-box; }
+:root[data-theme="light"] { color-scheme: light; }
 
-h1 { font-size: 2.25rem; font-weight: 700; line-height: 1.2; margin: 0 0 var(--space-2); }
-h2 { font-size: 1.25rem; font-weight: 600; margin: 0 0 var(--space-3); }
-p { margin: 0 0 var(--space-3); }
-code { font-family: var(--font-mono); font-size: 0.875em; }
-hr { border: 0; border-top: 1px solid var(--color-border); margin: var(--space-4) 0; }
+/* ------------------------------------------------------------------ sidebar: this session's comparison */
+.side-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin: 0 2px; background: var(--t-gray-dot); }
+.side-dot.blue { background: var(--t-blue-dot); }
+.side-dot.green { background: var(--t-green-dot); }
+.side-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.side-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-sub { color: var(--dim); font-size: 12px; font-weight: 400; }
+.sidebar.ink .side-sub { color: var(--side-dim); }
+.side-empty { margin: 0; line-height: 1.45; }
 
-.caption { color: var(--color-text-muted); font-size: 0.875rem; }
+/* ------------------------------------------------------------------ new comparison: the drafts card */
+.content > .drafts-card { max-width: 880px; }
+.file-pick { display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 12px 14px; border: 1px dashed var(--line-2);
+  border-radius: var(--r); background: var(--surface); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+.file-pick:hover, .file-pick.over { border-color: var(--faint); background: var(--surface-2); }
+.file-pick.chosen { border-style: solid; border-color: var(--line-2); background: var(--card); box-shadow: var(--shadow-sm); }
+.file-pick.chosen:hover { border-color: var(--faint); }
+.file-pick:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.file-icon { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-sm);
+  border: 1px solid var(--line); background: var(--card); color: var(--ink-2); }
+.file-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.file-name { color: var(--ink); font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-sub { color: var(--dim); font-size: 12.5px; font-weight: 400; }
+.file-pick .btn { pointer-events: none; }
+.file-pick.chosen .file-name { animation: fade var(--t) var(--ease) backwards; }
 
-/* Layout: sidebar inputs, main results (DESIGN.md §3). */
-.layout { display: grid; grid-template-columns: 21rem 1fr; min-height: 100vh; }
-.sidebar {
-  background: var(--color-sidebar);
-  padding: var(--space-5) var(--space-4) var(--space-4);
-  display: flex; flex-direction: column; gap: var(--space-3);
-  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+/* ------------------------------------------------------------------ results */
+.change-tags { display: flex; gap: 6px; }
+.redline-text { white-space: pre-wrap; color: var(--ink); }
+
+/* Redline marks: soft highlights, insertions green, deletions red and struck through. Each wrapped line keeps its own
+   rounded ends (box-decoration-break). The side padding is laid out in the measuring pass too, so pages still break
+   where they're drawn. Grounds are the tag tints at 60% strength, softer on a page of text; the text is the tag ink
+   pulled toward --ink (darker in light mode, lighter in dark) for easier reading, green and red at about the same
+   lightness. */
+ins, del { padding: 1px 3px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+ins { color: color-mix(in oklab, var(--t-green-fg) 60%, var(--ink)); background: color-mix(in srgb, var(--t-green-bg) 60%, transparent); text-decoration: none; }
+del { color: color-mix(in oklab, var(--t-red-fg) 65%, var(--ink)); background: color-mix(in srgb, var(--t-red-bg) 60%, transparent); text-decoration: line-through; text-decoration-thickness: 1.5px;
+  text-decoration-color: currentColor; }
+/* A replacement (struck words right before the new ones) gets a hairline gap between its two highlights. */
+del + ins { margin-left: 3px; }
+
+/* Document tabs fill the rest of the window; each desk scrolls on its own. */
+.content.fill { overflow: hidden; padding-bottom: 24px; }
+.content.fill > .viewer { flex: 1 1 0; min-height: 0; max-width: 1680px; }
+.viewer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.viewer.single { grid-template-columns: minmax(0, 1fr); max-width: 980px; }
+
+/* A document: title bar over a desk on which its pages lie, as in Word's print layout. */
+.doc-pane { display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.doc-pane + .doc-pane { animation-delay: 60ms; }
+.doc-title { flex: none; display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px 18px; background: var(--card);
+  border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.doc-icon { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+.doc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }
+.doc-title .mini-tag { margin-left: 0; flex: none; }
+.doc-meta { margin-left: auto; flex: none; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Desks are moved by code (synced scrolling) and must jump, not glide. */
+.doc-desk { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 24px 0 40px; scroll-behavior: auto; position: relative; }
+
+.paged { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+/* Lays every paragraph out once, unseen, at the page's text width, to find where its lines break. */
+.measure { position: absolute; top: 0; left: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+.page-slot { position: relative; flex: none; animation: rise var(--t) var(--ease) backwards; }
+.page-slot:nth-child(3) { animation-delay: 60ms; }
+.page-slot:nth-child(n + 4) { animation-delay: 110ms; }
+.page { position: absolute; top: 0; left: 0; transform-origin: 0 0; background: var(--card); border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--line), var(--shadow); }
+/* The text area: clips paragraphs at the page's top and bottom margins, but not sideways (numbers, change bars). */
+.page-body { position: absolute; clip-path: inset(0 -200px); }
+
+/* A paragraph in the document's own font, size, line height and spacing (set on .paged from the .docx). */
+.doc-p { position: relative; margin: 0 0 var(--doc-after); color: var(--ink); font: var(--doc-size) / var(--doc-line) var(--doc-font);
+  font-feature-settings: normal; letter-spacing: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+  transition: background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+.page .doc-p { position: absolute; left: 0; right: 0; margin: 0; }
+/* Paragraph numbers in the left margin, set on the first line's baseline. */
+.doc-num { position: absolute; top: 0; right: 100%; width: 40px; margin-right: 22px; text-align: right; user-select: none; }
+.doc-num i { font: 400 9pt var(--sans); font-style: normal; color: var(--faint); font-variant-numeric: tabular-nums; }
+/* Change bar beside a changed paragraph, as Word draws beside tracked changes. */
+.doc-p.changed::before { content: ""; position: absolute; top: 0.15em; bottom: 0.15em; left: -12px; width: 2px; border-radius: 1px;
+  background: var(--ink-2); }
+/* Pointing at a paragraph lights it and its counterpart in the other draft. */
+.doc-p.linked { background: var(--surface); box-shadow: 0 0 0 5px var(--surface); }
+/* A paragraph reached from the Changes tab lights up, holds while the desk glides there, then fades. */
+@keyframes flash { 0%, 35% { background-color: var(--warn-bg); box-shadow: 0 0 0 5px var(--warn-bg); } }
+.doc-p.flash { animation: flash 1600ms var(--ease) backwards; }
+
+@media (max-width: 1100px) {
+  .viewer { gap: 12px; }
+  .doc-title { padding: 10px 14px; }
+  .doc-meta { display: none; }
 }
-.sidebar > * { margin: 0; }
-.sidebar hr { margin: var(--space-2) 0; }
-.main { padding: var(--space-5) var(--space-5) var(--space-5); max-width: 72rem; min-width: 0; }
 @media (max-width: 800px) {
-  .layout { grid-template-columns: 1fr; }
-  .sidebar { position: static; height: auto; }
-  .main { padding: var(--space-4); }
+  .content.fill { overflow: visible; }
+  .viewer { grid-template-columns: minmax(0, 1fr); }
+  .doc-desk { height: 80vh; flex: none; }
 }
 
-/* Inputs */
-.field { display: flex; flex-direction: column; gap: var(--space-1); }
-.field-label { font-size: 0.875rem; }
-.field input[type="file"] {
-  font: inherit; font-size: 0.875rem; color: var(--color-text);
-  background: var(--color-sidebar-surface); border: 1px solid var(--color-border);
-  border-radius: var(--radius); padding: var(--space-2);
+/* ------------------------------------------------------------------ activity: a timeline of comparisons and notes,
+   read like a chat: the log scrolls on its own, oldest at the top, and the note box stays at the bottom. */
+.content.fill > .activity { flex: 1 1 0; min-height: 0; max-width: 820px; }
+.activity { display: flex; flex-direction: column; gap: 14px; }
+/* Side padding (cancelled by the margin) leaves room for the change rows' hover wash, which reaches 8px left. */
+.activity-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 22px;
+  margin: 0 -8px; padding: 4px 8px 8px; }
+/* Short logs sit at the bottom, next to the note box, as in a chat. */
+.activity-log > :first-child { margin-top: auto; }
+.activity-log > *, .composer { animation: rise var(--t) var(--ease) backwards; }
+.activity-log > :nth-child(2) { animation-delay: 60ms; }
+.activity-log > :nth-child(n + 3), .composer { animation-delay: 110ms; }
+
+/* The note box: a field whose textarea has no frame of its own. */
+.composer { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 10px; border-radius: var(--r-card); box-shadow: var(--shadow); }
+.composer textarea { min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; resize: none; font-size: 14px; }
+.composer textarea:focus { box-shadow: none; }
+.composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+.activity-day { margin: 0 0 12px; color: var(--dim); font-size: 13px; font-weight: 500; }
+.feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.feed-item { position: relative; display: flex; gap: 14px; padding-bottom: 22px; }
+.feed-item:last-child { padding-bottom: 0; }
+/* The thread between icons. */
+.feed-item:not(:last-child)::before { content: ""; position: absolute; top: 38px; bottom: 4px; left: 15.5px; width: 1px; background: var(--line); }
+.feed-icon { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: var(--r-sm);
+  background: var(--card); color: var(--ink-2); box-shadow: var(--shadow-sm); }
+.feed-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+.feed-line { margin: 0; display: flex; align-items: baseline; gap: 12px; font-size: 14px; line-height: 1.45; color: var(--dim); }
+.feed-text { flex: 1; min-width: 0; }
+.feed-line b { color: var(--ink); font-weight: 500; }
+.feed-viewing { flex: none; margin-left: 0; }
+.feed-time { flex: none; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.feed-link { border: 0; padding: 0; background: none; font: inherit; color: var(--ink); font-weight: 500; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.feed-link:hover { text-decoration-color: var(--ink); }
+
+/* A change in one line, cut with “…” when it runs long. */
+.feed-changes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.feed-change { display: block; width: 100%; min-width: 0; padding: 3px 8px; margin-left: -8px; border: 0; border-radius: var(--r-sm); background: none;
+  text-align: left; font: inherit; font-size: 13.5px; line-height: 1.5; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background-color var(--t-fast) var(--ease); }
+button.feed-change { cursor: pointer; }
+button.feed-change:hover { background: var(--surface); }
+.feed-clause { color: var(--ink); font-weight: 500; margin-right: 6px; }
+.feed-change .mini-tag { margin: 0 2px 0 0; }
+.feed-arrow { color: var(--faint); }
+.feed-more { align-self: flex-start; border: 0; padding: 0; background: none; font: inherit; font-size: 12.5px; color: var(--dim); cursor: pointer; }
+.feed-more:hover { color: var(--ink); }
+
+/* A saved note, in a quiet card under its comparison. */
+.feed-note { padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--text);
+  font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; animation: rise var(--t) var(--ease) backwards; }
+.activity-foot { margin: 0; color: var(--dim); font-size: 12.5px; text-align: center; }
+
+/* Narrow windows scroll the whole page, so the note box sticks to the bottom of the window instead. */
+@media (max-width: 800px) {
+  .content.fill > .activity { flex: none; }
+  .activity-log { overflow: visible; }
+  .composer { position: sticky; bottom: 12px; z-index: 1; }
 }
-.field input[type="file"]::file-selector-button {
-  font: inherit; color: var(--color-text); background: var(--color-bg);
-  border: 1px solid var(--color-border); border-radius: var(--radius);
-  padding: var(--space-1) var(--space-2); margin-right: var(--space-2); cursor: pointer;
-}
-
-button { font: inherit; cursor: pointer; border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
-.button-primary {
-  width: 100%; font-weight: 600;
-  background: var(--color-primary); color: var(--color-bg); border: 1px solid var(--color-primary);
-}
-.button-primary:disabled { opacity: 0.45; cursor: not-allowed; }
-.button-secondary { background: var(--color-bg); color: var(--color-text); border: 1px solid var(--color-border); }
-.button-secondary:hover { border-color: var(--color-primary); color: var(--color-primary); }
-:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
-
-.expander { border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); }
-.expander summary { cursor: pointer; font-size: 0.875rem; }
-.expander[open] summary { margin-bottom: var(--space-2); }
-
-/* Status banners (DESIGN.md §5) */
-.banner { border-radius: var(--radius); padding: var(--space-3); font-size: 0.9375rem; margin-bottom: var(--space-3); }
-.sidebar .banner { margin-bottom: 0; }
-.banner-success { background: var(--color-success-bg); color: var(--color-success); }
-.banner-info { background: var(--color-info-bg); color: var(--color-info); }
-.banner-warning { background: var(--color-warning-bg); color: var(--color-warning); }
-.banner-error { background: var(--color-error-bg); color: var(--color-error); }
-
-/* KPI row: 4 metrics */
-.kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-3); margin: var(--space-4) 0; }
-.metric-label { font-size: 0.875rem; }
-.metric-value { font-size: 2.25rem; line-height: 1.2; }
-.metric[title] .metric-label { text-decoration: underline dotted var(--color-text-muted); text-underline-offset: 3px; }
-@media (max-width: 800px) { .kpi-row { grid-template-columns: repeat(2, 1fr); } }
-
-/* Tabs */
-.tabs { display: flex; gap: var(--space-4); border-bottom: 1px solid var(--color-border); margin: var(--space-4) 0 var(--space-3); }
-.tab {
-  background: none; border: 0; border-radius: 0; color: var(--color-text);
-  padding: var(--space-2) 0; margin-bottom: -1px; border-bottom: 2px solid transparent;
-}
-.tab-active { color: var(--color-primary); border-bottom-color: var(--color-primary); }
-
-/* Redline. Insertions: info blue, double underline. Deletions: error red, strikethrough. (Standard legal redline colors.) */
-.redline { max-width: 46rem; }
-.redline p { white-space: pre-wrap; padding-left: var(--space-3); border-left: 3px solid transparent; scroll-margin: var(--space-5); }
-.redline p.changed { border-left-color: var(--color-text-muted); }
-ins { color: var(--color-info); text-decoration: underline double; text-decoration-skip-ink: none; }
-del { color: var(--color-error); text-decoration: line-through; }
-
-/* Table */
-.filter { border: 0; padding: 0; margin: 0 0 var(--space-3); display: flex; gap: var(--space-3); align-items: center; }
-.filter legend { float: left; margin-right: var(--space-2); font-size: 0.875rem; color: var(--color-text-muted); }
-.table { width: 100%; border-collapse: collapse; border: 1px solid var(--color-border); border-radius: var(--radius); margin-bottom: var(--space-2); }
-.table th, .table td { text-align: left; vertical-align: top; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border); }
-.table th { background: var(--color-surface); font-weight: 600; font-size: 0.875rem; white-space: nowrap; }
-.table td:first-child { font-variant-numeric: tabular-nums; }
-.row-link { cursor: pointer; }
-.row-link:hover td { background: var(--color-surface); }
-.redline-inline { white-space: pre-wrap; }

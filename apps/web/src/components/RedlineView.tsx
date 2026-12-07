@@ -1,37 +1,53 @@
-// Renders the diff engine's change model as a redline: insertions underlined, deletions struck through.
+// The diff engine's change model as marked-up text: insertions as <ins>, deletions as <del>.
+import type { ReactNode } from 'react';
 import type { Block } from '@redline/diff-core';
 
-export function blockId(index: number): string {
-  return `block-${index}`;
+/** A change, highlighted. Spaces at its ends stay outside the highlight, so it reads as a tidy pill. */
+function Mark({ kind, text }: { kind: 'insert' | 'delete'; text: string }) {
+  const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
+  if (!core) return <>{text}</>;
+  const mark: ReactNode = kind === 'insert' ? <ins>{core}</ins> : <del>{core}</del>;
+  return <>{lead}{mark}{trail}</>;
 }
 
+/** Inline: both drafts in one text. */
 export function BlockText({ block }: { block: Block }) {
   switch (block.kind) {
     case 'equal':
       return <>{block.text}</>;
     case 'insert':
-      return <ins>{block.text}</ins>;
+      return <Mark kind="insert" text={block.text} />;
     case 'delete':
-      return <del>{block.text}</del>;
+      return <Mark kind="delete" text={block.text} />;
     case 'modify':
       return (
         <>
           {block.segments.map((s, i) =>
-            s.kind === 'insert' ? <ins key={i}>{s.text}</ins> : s.kind === 'delete' ? <del key={i}>{s.text}</del> : s.text,
+            s.kind === 'insert' ? <Mark key={i} kind="insert" text={s.text} /> : s.kind === 'delete' ? <Mark key={i} kind="delete" text={s.text} /> : s.text,
           )}
         </>
       );
   }
 }
 
-export function RedlineView({ blocks }: { blocks: Block[] }) {
-  return (
-    <article className="redline">
-      {blocks.map((block, i) => (
-        <p key={i} id={blockId(i)} className={block.kind === 'equal' ? undefined : 'changed'}>
-          <BlockText block={block} />
-        </p>
-      ))}
-    </article>
-  );
+/** One side of a block: the original (with its deletions marked) or the revised (with its insertions). */
+export function SideText({ block, side }: { block: Block; side: 'original' | 'revised' }) {
+  switch (block.kind) {
+    case 'equal':
+      return <>{block.text}</>;
+    case 'insert':
+      return side === 'revised' ? <Mark kind="insert" text={block.text} /> : null;
+    case 'delete':
+      return side === 'original' ? <Mark kind="delete" text={block.text} /> : null;
+    case 'modify':
+      return (
+        <>
+          {block.segments.map((s, i) => {
+            if (s.kind === 'equal') return s.text;
+            if (side === 'original') return s.kind === 'delete' ? <Mark key={i} kind="delete" text={s.text} /> : null;
+            return s.kind === 'insert' ? <Mark key={i} kind="insert" text={s.text} /> : null;
+          })}
+        </>
+      );
+  }
 }
