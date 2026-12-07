@@ -1,4 +1,4 @@
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { DocxReadError, readDocx } from '../src/index.ts';
 
@@ -42,6 +42,69 @@ describe('readDocx', () => {
       ),
     );
     expect(d.paragraphs.map((p) => p.text)).toEqual(['Rent is $1,200']);
+  });
+
+  it('reads the body font from the defaults and the Normal style', () => {
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const styles = (body: string) => strToU8(`<w:styles ${W}>${body}</w:styles>`);
+    const base = makeDocx('<w:p><w:r><w:t>x</w:t></w:r></w:p>');
+    const withParts = (parts: Record<string, Uint8Array>) => {
+      const docXml = unzipSync(base)['word/document.xml']!;
+      return zipSync({ 'word/document.xml': docXml, ...parts });
+    };
+
+    // Defaults only.
+    expect(
+      readDocx(
+        withParts({
+          'word/styles.xml': styles(
+            '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>',
+          ),
+        }),
+      ).font,
+    ).toEqual({ family: 'Times New Roman', sizePt: 12 });
+
+    // Normal overrides the family; a theme font is looked up in the theme.
+    const theme = strToU8(
+      '<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:fontScheme>' +
+        '<a:majorFont><a:latin typeface="Aptos Display"/></a:majorFont><a:minorFont><a:latin typeface="Aptos"/></a:minorFont>' +
+        '</a:fontScheme></a:themeElements></a:theme>',
+    );
+    expect(
+      readDocx(
+        withParts({
+          'word/styles.xml': styles(
+            '<w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:asciiTheme="minorHAnsi"/><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults>' +
+              '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:rPr><w:sz w:val="23"/></w:rPr></w:style>',
+          ),
+          'word/theme/theme1.xml': theme,
+        }),
+      ).font,
+    ).toEqual({ family: 'Aptos', sizePt: 11.5 });
+
+    // No styles part: nothing known.
+    expect(readDocx(base).font).toEqual({});
+  });
+
+  it('reads the page size, margins and paragraph spacing', () => {
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const body =
+      '<w:p><w:r><w:t>x</w:t></w:r></w:p>' +
+      // US Letter, 1" sides, a fixed (negative) 0.75" top.
+      '<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="-1080" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>';
+    const docXml = unzipSync(makeDocx(body))['word/document.xml']!;
+    const styles = strToU8(
+      `<w:styles ${W}><w:docDefaults><w:pPrDefault><w:pPr><w:spacing w:after="160" w:line="259" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>` +
+        `<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:pPr><w:spacing w:line="480" w:lineRule="exact"/></w:pPr></w:style></w:styles>`,
+    );
+    const d = readDocx(zipSync({ 'word/document.xml': docXml, 'word/styles.xml': styles }));
+    expect(d.page).toEqual({ widthPt: 612, heightPt: 792, marginPt: { top: 54, right: 72, bottom: 72, left: 72 } });
+    expect(d.spacing).toEqual({ afterPt: 8, lineExactPt: 24 });
+
+    // No section properties or styles: nothing claimed.
+    const bare = readDocx(makeDocx('<w:p><w:r><w:t>x</w:t></w:r></w:p>'));
+    expect(bare.page).toBeUndefined();
+    expect(bare.spacing).toEqual({});
   });
 
   it('rejects files that are not .docx', () => {

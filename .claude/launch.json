@@ -6,6 +6,19 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 5174
+    },
+    {
+      "name": "web-5175",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "@redline/web", "--", "--port", "5175", "--bypass-lock"],
+      "port": 5175
+    },
+    {
+      "name": "compare-and-export",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", ".claude/worktrees/compare-and-export/apps/web", "run", "dev"],
+      "port": 5174,
+      "autoPort": false
     }
   ]
 }

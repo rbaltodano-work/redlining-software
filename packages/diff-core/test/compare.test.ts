@@ -66,6 +66,67 @@ describe('compareDocuments', () => {
     const r = compareDocuments(doc('Governing law is Florida.'), doc('Exhibit B lists the equipment.'));
     expect(r.blocks.map((b) => b.kind)).toEqual(['delete', 'insert']);
   });
+
+  // Regression: a paragraph with many small edits must not come out as one whole-paragraph replacement.
+  it('tracks every small edit in a heavily negotiated clause that sits next to another edited clause', () => {
+    const warranty =
+      'Seller warrants that the Equipment will be free from defects in materials and workmanship for twelve months after delivery, and Seller will repair or replace any defective Equipment at no cost to Buyer within thirty days of notice.';
+    const warrantyRevised =
+      'Contractor represents that all Deliverables shall be free of faults in design, materials or workmanship for twenty-four months following acceptance, and Contractor shall promptly correct or replace each nonconforming Deliverable at its sole expense within fifteen business days of written notice.';
+    const payment = 'Payment terms are net thirty days from receipt of a correct invoice.';
+    const paymentRevised = 'Payment terms are net forty-five days from receipt of a correct invoice.';
+    expect(similarity(warranty, warrantyRevised)).toBeLessThan(0.5); // below the normal pairing bar
+
+    const r = compareDocuments(doc('A.', warranty, payment, 'Z.'), doc('A.', warrantyRevised, paymentRevised, 'Z.'));
+    expect(r.blocks.map((b) => b.kind)).toEqual(['equal', 'modify', 'modify', 'equal']);
+    const edited = r.blocks[1];
+    if (edited?.kind !== 'modify') throw new Error('expected modify');
+    const deleted = edited.segments.filter((s) => s.kind === 'delete').map((s) => s.text.trim());
+    const inserted = edited.segments.filter((s) => s.kind === 'insert').map((s) => s.text.trim());
+    expect(deleted).toEqual(expect.arrayContaining(['Seller', 'warrants', 'twelve', 'thirty']));
+    expect(inserted).toEqual(expect.arrayContaining(['Contractor', 'represents', 'twenty-four', 'fifteen']));
+    expect(deleted.length).toBeGreaterThanOrEqual(15); // separate marks, not one struck-out block
+    expect(r.stats.paragraphsDeleted).toBe(0);
+    expect(r.stats.paragraphsInserted).toBe(0);
+  });
+
+  it('pairs each edited paragraph with its own revision even when a neighbour looks closer', () => {
+    const r = compareDocuments(
+      doc('A.', 'Notices must be given in writing.', 'Notices must be given in writing and delivered by hand or courier.', 'Z.'),
+      doc(
+        'A.',
+        'Notices must be given in writing and signed by an authorised officer.',
+        'Notices must be given in writing and delivered by courier.',
+        'Z.',
+      ),
+    );
+    expect(r.blocks.map((b) => b.kind)).toEqual(['equal', 'modify', 'modify', 'equal']);
+    const [first, second] = r.blocks.slice(1, 3);
+    if (first?.kind !== 'modify' || second?.kind !== 'modify') throw new Error('expected modify');
+    expect([first.originalIndex, first.revisedIndex, second.originalIndex, second.revisedIndex]).toEqual([1, 1, 2, 2]);
+  });
+
+  it('still shows a wholesale rewrite of several paragraphs as deletions and insertions', () => {
+    const r = compareDocuments(
+      doc(
+        'A.',
+        'This Agreement shall be governed by the laws of the State of Florida.',
+        'The parties submit to the courts of Hillsborough County.',
+        'Each party shall bear its own costs of the dispute.',
+        'The prevailing party may recover reasonable attorneys fees.',
+        'Z.',
+      ),
+      doc(
+        'A.',
+        'The Buyer shall provide the Seller with access to the Site during business hours.',
+        'Installation shall be completed within ten days of delivery of the equipment.',
+        'The Seller shall remove all packaging from the Site on completion.',
+        'Training for up to five operators is included in the price.',
+        'Z.',
+      ),
+    );
+    expect(r.blocks.filter((b) => b.kind === 'modify')).toHaveLength(0);
+  });
 });
 
 describe('diffWords', () => {
