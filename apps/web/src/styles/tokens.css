@@ -1,46 +1,81 @@
-/* Company design system v2 — tokens and base styles: the Hours Check style. Version: see VERSION.
+/* Company design system v3 — tokens and base styles: the Palatinate style. Version: see VERSION.
    Source of truth: ~/.claude/design-system (DESIGN.md). Copy this file into an app; don't edit the copy.
    Load with components.css and scrollbars.js. Fonts are local, never from a CDN: the app installs
    @fontsource-variable/inter and imports it before this file (DESIGN.md §1).
+   Reference app: easement-map (rbaltodano-work), Palatinate theme.
 
-   Warm, quiet monochrome: an off-white canvas, white rounded cards, one near-black ink, Inter with tight large
-   headings, sentence-case labels. Status colours are muted and used only for status. Light by default; dark follows
-   the OS unless the page sets data-theme="light" or "dark" on <html>. */
+   Light: flat cream (#fdf9ee) everywhere, ink #100f18 for text, headings and filled controls, warm cream bands and
+   lines. Dark: flat #100f18 with navy surfaces (Alucard Night #000051), light grey text, Palatinate Blue (#173ded)
+   for filled controls. A light blue marks menu icons; one green (#03d26f) means good / done. Light by default; dark
+   follows the OS unless the page sets data-theme="light" or "dark" on <html>. */
+
+/* The palette, by name. Use the semantic tokens below in app code; these are here so a new token is always built
+   from one of them (DESIGN.md §2). */
+:root {
+  --pal-black: #100f18;      /* Palatinate black: dark ground, light ink */
+  --pal-night: #000051;      /* Alucard Night: dark surfaces */
+  --pal-navy: #34349a;       /* lighter navy: dark rail current place, data */
+  --pal-blue: #173ded;       /* Palatinate Blue: dark accent, focus, the first data colour */
+  --pal-periwinkle: #8ea2f7; /* menu icons (dark), data */
+  --pal-grey: #dcdee2;       /* Grey Placidity: dark ink */
+  --pal-baby-grey: #bababa;  /* neutral data */
+  --pal-cream: #fdf9ee;      /* light ground */
+  --pal-green: #03d26f;      /* good / done / highlight */
+}
 
 :root, :root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #f4f3f0;       /* page background */
-  --card: #ffffff;         /* cards, fields, menus */
-  --surface: #f6f4f1;      /* bands inside cards: table heads, quotes */
-  --surface-2: #efece7;    /* hover, segmented track */
-  --line: #ebe8e3;         /* hairlines, card borders */
-  --line-2: #dedad3;       /* field and button borders */
-  --ink: #1c1b19;          /* headings, values, primary button */
-  --ink-2: #4a4843;        /* secondary ink, primary button hover */
-  --text: #34332f;         /* body text */
-  --dim: #87847d;          /* labels, captions, provenance */
-  --faint: #b3afa8;        /* placeholders, separators, disabled */
-  --bar: #e7e2da;          /* chart bars, light */
-  --bar-2: #d6d0c6;        /* chart bars; scrollbar thumb */
-  --bar-3: #c1bab0;        /* scrollbar thumb under the pointer */
-  --track: #ece9e4;        /* meter and ring tracks */
-  --grad-end: #a19c94;     /* the light end of value gradients */
+  --canvas: #fdf9ee;       /* page background */
+  --card: #fdf9ee;         /* cards, fields, menus, panels: flat on the canvas, told apart by line and shadow */
+  --surface: #f6f0e1;      /* bands inside cards: table heads, notes, forms */
+  --surface-2: #efe8d6;    /* hover, segmented and switch tracks */
+  --line: #ece5d3;         /* hairlines, card borders */
+  --line-2: #d9d0ba;       /* field and button borders */
+  --ink: #100f18;          /* headings, values */
+  --ink-2: #1c1a3a;        /* secondary ink */
+  --text: #100f18;         /* body text */
+  --dim: #5f5d74;          /* labels, captions, provenance */
+  --faint: #a09b9a;        /* placeholders, separators, disabled */
+  --bar: #d9d0ba;          /* chart bars, light */
+  --bar-2: #c4baa2;        /* chart bars; scrollbar thumb */
+  --bar-3: #b3a98f;        /* scrollbar thumb under the pointer */
+  --track: #efe8d6;        /* meter and ring tracks */
   --on-ink: #ffffff;       /* text on ink */
-  --focus: #6d6a64;
-  --ok: #2e7650;   --ok-bg: #e8f1eb;
-  --warn: #93671a; --warn-bg: #f6eedf;
-  --err: #b0452f;  --err-bg: #f7e8e4;
-  --info: #6a6d72; --info-bg: #efeeeb;
-  /* Tag palette: tinted background, deep text, bright dot. Also the only hues for data (e.g. redline marks). */
-  --t-gray-bg: #f0f0f1;   --t-gray-fg: #3f3f46;   --t-gray-dot: #71717a;
-  --t-green-bg: #e9f7ee;  --t-green-fg: #1d7a3c;  --t-green-dot: #3cba63;
-  --t-blue-bg: #ecf2ff;   --t-blue-fg: #2148c6;   --t-blue-dot: #4c7ef3;
-  --t-purple-bg: #fbecfd; --t-purple-fg: #9c1fae; --t-purple-dot: #d548e3;
-  --t-orange-bg: #fdf0e5; --t-orange-fg: #97400f; --t-orange-dot: #ee8a3c;
-  --t-red-bg: #fdecec;    --t-red-fg: #a5231c;    --t-red-dot: #e5484d;
-  --shadow-sm: 0 1px 2px rgba(28, 27, 25, 0.05);
-  --shadow: 0 1px 2px rgba(28, 27, 25, 0.04), 0 4px 16px rgba(28, 27, 25, 0.04);
-  --shadow-lg: 0 12px 40px rgba(28, 27, 25, 0.14);
+  --focus: #173ded;
+  /* Bright: the palette's brightest colour, the same in both modes (so set once, here): the chosen day in a calendar
+     and a range's two ends (DESIGN.md §4 "Date and month pickers"). */
+  --bright: #173ded; --on-bright: #ffffff;
+  /* Accent: filled controls (primary button, switches on, ticked boxes, the tab underline). Ink in light mode,
+     Palatinate Blue in dark. */
+  --accent: #100f18;
+  --accent-hover: #1c1a3a;
+  --on-accent: #ffffff;
+  --rail-active: #100f18;  --on-rail-active: #ffffff;   /* the rail's current place */
+  --seg-track: var(--surface-2); --seg-on: var(--card);   /* segmented control: track, chosen segment */
+  --menu-icon: #5c78ff;    --menu-icon-on: #3a5cff;   /* icons in menus and dropdown fields */
+  --meter: #173ded;        /* meters and progress bars; done = --ok */
+  --badge: #e5364b;        /* number badges on the rail */
+  /* Status: each is a pair, a colour for text and icons and a soft background (-bg) behind it. Every colour reads at
+     4.5:1 or better on its own -bg and on the card, in both modes (DESIGN.md §5). */
+  --ok: #027a40;   --ok-bg: rgba(3, 210, 111, 0.12);
+  --warn: #8d610d; --warn-bg: rgba(212, 150, 30, 0.12);
+  --err: #b7422a;  --err-bg: rgba(220, 90, 60, 0.1);
+  --info: #5f5d74; --info-bg: rgba(16, 15, 24, 0.05);
+  /* Tag palette: tinted background, deep text, bright dot. Red and orange keep their meaning (blocked, caution). */
+  --t-gray-bg: rgba(16, 15, 24, 0.05);      --t-gray-fg: #55576a;   --t-gray-dot: #a8aab5;
+  --t-green-bg: rgba(3, 210, 111, 0.16);    --t-green-fg: #027a40;  --t-green-dot: #03d26f;
+  --t-blue-bg: rgba(23, 61, 237, 0.1);      --t-blue-fg: #1230c0;   --t-blue-dot: #173ded;
+  --t-purple-bg: rgba(142, 162, 247, 0.25); --t-purple-fg: #2c3f9e; --t-purple-dot: #8ea2f7;
+  --t-orange-bg: rgba(238, 138, 60, 0.12);  --t-orange-fg: #ae5615; --t-orange-dot: #ee8a3c;
+  --t-red-bg: rgba(229, 72, 77, 0.1);       --t-red-fg: #c0292f;    --t-red-dot: #e5484d;
+  /* Data colours: categories on charts and maps, in this order. Hover outline green, selection ink. */
+  --data-1: #173ded; --data-2: #8ea2f7; --data-3: #34349a; --data-4: #9a9a9a; --data-none: #868e96;
+  --data-hover: #03d26f; --data-select: #100f18;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 32px rgba(0, 0, 0, 0.18);   /* panels, rail tips, map controls */
+  --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.22);                                    /* menus, dialogs */
+  --backdrop: rgba(16, 15, 24, 0.35);
   --scrollbar-thumb: var(--bar-2);
   --scrollbar-thumb-hover: var(--bar-3);
 }
@@ -48,87 +83,181 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --canvas: #131312; --card: #1c1b1a; --surface: #232220; --surface-2: #2a2927;
-    --line: #2b2927; --line-2: #3b3936;
-    --ink: #f2f0ec; --ink-2: #c9c5be; --text: #d8d5cf; --dim: #9a968f; --faint: #696660;
-    --bar: #353230; --bar-2: #45413c; --bar-3: #5a554f; --track: #2d2b28; --grad-end: #6f6b65;
-    --on-ink: #131312; --focus: #b8b4ad;
-    --ok: #6fc395;   --ok-bg: rgba(111, 195, 149, 0.12);
+    --canvas: #100f18; --card: #100f18; --surface: #18172a; --surface-2: #000051;
+    --line: #1f1e33; --line-2: #1a1a66;
+    --ink: #dcdee2; --ink-2: #c4c7ce; --text: #d3d5da; --dim: #9a9cb3; --faint: #5f6187;
+    --bar: #1a1a66; --bar-2: #2a2a7a; --bar-3: #3c3c88; --track: #18172a;
+    --on-ink: #100f18; --focus: #5c78ff;
+    --accent: #173ded; --accent-hover: #3a5cff; --on-accent: #ffffff;
+    --rail-active: #34349a; --on-rail-active: #ffffff;
+    --seg-track: #1b1a2e; --seg-on: #2d2c48;   /* muted, not navy */
+    --menu-icon: #8ea2f7; --menu-icon-on: #b9c6fb;
+    --meter: #3a5cff; --badge: #e5364b;
+    --ok: #03d26f;   --ok-bg: rgba(3, 210, 111, 0.12);
     --warn: #e0b462; --warn-bg: rgba(224, 180, 98, 0.12);
     --err: #ec8d78;  --err-bg: rgba(236, 141, 120, 0.12);
-    --info: #aeb1b6; --info-bg: rgba(174, 177, 182, 0.12);
-    --t-gray-bg: rgba(255, 255, 255, 0.08);  --t-gray-fg: #d4d4d8;   --t-gray-dot: #a1a1aa;
-    --t-green-bg: rgba(60, 186, 99, 0.16);   --t-green-fg: #7dd99a;  --t-green-dot: #4fd078;
-    --t-blue-bg: rgba(76, 126, 243, 0.18);   --t-blue-fg: #a3bcff;   --t-blue-dot: #6f97ff;
-    --t-purple-bg: rgba(213, 72, 227, 0.16); --t-purple-fg: #eba5f3; --t-purple-dot: #e070ec;
-    --t-orange-bg: rgba(238, 138, 60, 0.16); --t-orange-fg: #f7b585; --t-orange-dot: #f49a52;
-    --t-red-bg: rgba(229, 72, 77, 0.16);     --t-red-fg: #ffa0a0;    --t-red-dot: #f0646a;
+    --info: #9a9cb3; --info-bg: rgba(220, 222, 226, 0.07);
+    --t-gray-bg: rgba(220, 222, 226, 0.07);   --t-gray-fg: #b4b6c2;   --t-gray-dot: #6b6d88;
+    --t-green-bg: rgba(3, 210, 111, 0.16);    --t-green-fg: #5ee8a3;  --t-green-dot: #03d26f;
+    --t-blue-bg: rgba(23, 61, 237, 0.28);     --t-blue-fg: #a9b8ff;   --t-blue-dot: #3a5cff;
+    --t-purple-bg: rgba(142, 162, 247, 0.14); --t-purple-fg: #cbd4fc; --t-purple-dot: #8ea2f7;
+    --t-orange-bg: rgba(238, 138, 60, 0.16);  --t-orange-fg: #f7b585; --t-orange-dot: #f49a52;
+    --t-red-bg: rgba(229, 72, 77, 0.16);      --t-red-fg: #ffa0a0;    --t-red-dot: #f0646a;
+    --data-1: #173ded; --data-2: #8ea2f7; --data-3: #34349a; --data-4: #9a9a9a; --data-none: #868e96;
+    --data-hover: #03d26f; --data-select: #dcdee2;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 32px rgba(0, 0, 0, 0.35);
     --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.5);
+    --backdrop: rgba(0, 0, 0, 0.45);
   }
 }
 /* The same dark values, chosen explicitly (keep in step with the block above). */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #131312; --card: #1c1b1a; --surface: #232220; --surface-2: #2a2927;
-  --line: #2b2927; --line-2: #3b3936;
-  --ink: #f2f0ec; --ink-2: #c9c5be; --text: #d8d5cf; --dim: #9a968f; --faint: #696660;
-  --bar: #353230; --bar-2: #45413c; --bar-3: #5a554f; --track: #2d2b28; --grad-end: #6f6b65;
-  --on-ink: #131312; --focus: #b8b4ad;
-  --ok: #6fc395;   --ok-bg: rgba(111, 195, 149, 0.12);
+  --canvas: #100f18; --card: #100f18; --surface: #18172a; --surface-2: #000051;
+  --line: #1f1e33; --line-2: #1a1a66;
+  --ink: #dcdee2; --ink-2: #c4c7ce; --text: #d3d5da; --dim: #9a9cb3; --faint: #5f6187;
+  --bar: #1a1a66; --bar-2: #2a2a7a; --bar-3: #3c3c88; --track: #18172a;
+  --on-ink: #100f18; --focus: #5c78ff;
+  --accent: #173ded; --accent-hover: #3a5cff; --on-accent: #ffffff;
+  --rail-active: #34349a; --on-rail-active: #ffffff;
+  --seg-track: #1b1a2e; --seg-on: #2d2c48;
+  --menu-icon: #8ea2f7; --menu-icon-on: #b9c6fb;
+  --meter: #3a5cff; --badge: #e5364b;
+  --ok: #03d26f;   --ok-bg: rgba(3, 210, 111, 0.12);
   --warn: #e0b462; --warn-bg: rgba(224, 180, 98, 0.12);
   --err: #ec8d78;  --err-bg: rgba(236, 141, 120, 0.12);
-  --info: #aeb1b6; --info-bg: rgba(174, 177, 182, 0.12);
-  --t-gray-bg: rgba(255, 255, 255, 0.08);  --t-gray-fg: #d4d4d8;   --t-gray-dot: #a1a1aa;
-  --t-green-bg: rgba(60, 186, 99, 0.16);   --t-green-fg: #7dd99a;  --t-green-dot: #4fd078;
-  --t-blue-bg: rgba(76, 126, 243, 0.18);   --t-blue-fg: #a3bcff;   --t-blue-dot: #6f97ff;
-  --t-purple-bg: rgba(213, 72, 227, 0.16); --t-purple-fg: #eba5f3; --t-purple-dot: #e070ec;
-  --t-orange-bg: rgba(238, 138, 60, 0.16); --t-orange-fg: #f7b585; --t-orange-dot: #f49a52;
-  --t-red-bg: rgba(229, 72, 77, 0.16);     --t-red-fg: #ffa0a0;    --t-red-dot: #f0646a;
+  --info: #9a9cb3; --info-bg: rgba(220, 222, 226, 0.07);
+  --t-gray-bg: rgba(220, 222, 226, 0.07);   --t-gray-fg: #b4b6c2;   --t-gray-dot: #6b6d88;
+  --t-green-bg: rgba(3, 210, 111, 0.16);    --t-green-fg: #5ee8a3;  --t-green-dot: #03d26f;
+  --t-blue-bg: rgba(23, 61, 237, 0.28);     --t-blue-fg: #a9b8ff;   --t-blue-dot: #3a5cff;
+  --t-purple-bg: rgba(142, 162, 247, 0.14); --t-purple-fg: #cbd4fc; --t-purple-dot: #8ea2f7;
+  --t-orange-bg: rgba(238, 138, 60, 0.16);  --t-orange-fg: #f7b585; --t-orange-dot: #f49a52;
+  --t-red-bg: rgba(229, 72, 77, 0.16);      --t-red-fg: #ffa0a0;    --t-red-dot: #f0646a;
+  --data-1: #173ded; --data-2: #8ea2f7; --data-3: #34349a; --data-4: #9a9a9a; --data-none: #868e96;
+  --data-hover: #03d26f; --data-select: #dcdee2;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 32px rgba(0, 0, 0, 0.35);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(0, 0, 0, 0.45);
+}
+
+/* The neutral ground (DESIGN.md §2 "Grounds"), from Prodometer: white cards on a warm off-white page in light mode,
+   charcoal greys in dark. An app opts in with data-ground="neutral" on <html>; accents, status and data colours stay
+   the Palatinate ones. Light first, then dark (the system's and chosen), so dark wins where it applies. */
+:root[data-ground="neutral"]:not([data-theme="dark"]) {
+  --canvas: #f5f4f1; --card: #ffffff; --surface: #eeece7; --surface-2: #e3e0da;
+  --line: #e9e7e2; --line-2: #d8d5ce;
+  --ink: #1a1918; --ink-2: #54504a; --text: #1a1918; --dim: #6b6760; --faint: #a19d95;
+  --bar: #d8d5ce; --bar-2: #c4c0b8; --bar-3: #aeaaa2; --track: #ecebe6;
+  --accent: #1a1918; --accent-hover: #34322f; --rail-active: #1a1918;
+  --seg-track: #ecebe6; --seg-on: #ffffff;
+  --info: #6b6760; --info-bg: rgba(26, 25, 24, 0.05);
+  --backdrop: rgba(26, 25, 24, 0.35);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-ground="neutral"]:not([data-theme="light"]) {
+    --canvas: #151515; --card: #1d1d1d; --surface: #242424; --surface-2: #2c2c2c;
+    --line: #2b2b2b; --line-2: #3b3b3b;
+    --ink: #eeeeee; --ink-2: #c9c9c9; --text: #e2e2e2; --dim: #a9a9a9; --faint: #6e6e6e;
+    --bar: #3b3b3b; --bar-2: #4a4a4a; --bar-3: #5a5a5a; --track: #242424;
+    --seg-track: #121212; --seg-on: #2c2c2c;
+    --info: #a9a9a9; --info-bg: rgba(238, 238, 238, 0.06); --t-gray-bg: rgba(238, 238, 238, 0.07);
+  }
+}
+:root[data-ground="neutral"][data-theme="dark"] {
+  --canvas: #151515; --card: #1d1d1d; --surface: #242424; --surface-2: #2c2c2c;
+  --line: #2b2b2b; --line-2: #3b3b3b;
+  --ink: #eeeeee; --ink-2: #c9c9c9; --text: #e2e2e2; --dim: #a9a9a9; --faint: #6e6e6e;
+  --bar: #3b3b3b; --bar-2: #4a4a4a; --bar-3: #5a5a5a; --track: #242424;
+  --seg-track: #121212; --seg-on: #2c2c2c;
+  --info: #a9a9a9; --info-bg: rgba(238, 238, 238, 0.06); --t-gray-bg: rgba(238, 238, 238, 0.07);
 }
 
 /* Type, shape, spacing and motion: the same in both themes. */
 :root {
   --sans: "Inter Variable", Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  /* Type scale (px): 30 page title · 24 detail title · 18 dialog title · 16 card title · 15 subtitle ·
-     14 body · 13.5 controls and table cells · 12.5 labels, captions, tags · 11.5 mini tags. KPI values 32, stat values 26. */
-  --r-card: 16px;   /* cards, page-level panels */
-  --r: 10px;        /* buttons, fields, rows, tabs */
-  --r-sm: 8px;      /* menu options, small controls */
-  /* Spacing (px): 4 · 8 · 12 · 14 · 16 · 22 · 32. Page padding 32; card padding 18–22; gaps between cards 14–16. */
+  /* Type scale (px): 26 panel title · 24 page title · 18 dialog title · 15–16 section and card titles · 14 body ·
+     13.5 controls, table cells, page subtitle · 12.5 labels, captions, tags, tooltips · 11.5 mini tags.
+     KPI values 32, stat values 26. */
+  --r-panel: 20px;  /* floating panels, popovers */
+  --r-card: 16px;   /* cards */
+  --r: 10px;        /* buttons, fields, rows */
+  --r-sm: 8px;      /* menu options, segments, chips */
+  --r-rail: 14px;   /* rail buttons */
+  --rail-w: 64px;   /* the navigation rail; also the sidebar folded to its icons */
+  --sidebar-w: 232px; /* the sidebar's shown width: 200–360 when dragged, --rail-w folded (scripts set it on <html>) */
+  --nav-w: var(--rail-w); /* whatever navigates at the left; pages sit right of it (components.css sets it to the sidebar) */
+  --nav-row: 36px;  /* a sidebar row */
+  --label-fade: 24px; /* a sidebar name too long for its row fades out over this much */
+  /* Spacing (px): 4 · 6 · 8 · 12 · 14 · 16 · 20 · 24 · 32. Page padding 24 top, 32 sides; panel padding 24; card
+     padding 16–20; gaps between sections 20, between cards 14–16. */
   --space-page: 32px;
-  --space-card: 22px;
+  --space-card: 20px;
   --gap: 16px;
-  /* Motion: one curve, slow start and a long soft landing; exits play it backwards. */
+  --panel-gap: 16px; /* a floating panel's distance from the window edges */
+  /* Motion: one curve, slow start and a long soft landing; exits play it backwards. Every duration is a token named
+     for what it times (DESIGN.md §6), so the reduce-motion block below can turn all of them off in one place. */
   --ease: cubic-bezier(0.55, 0, 0.17, 1);
   --ease-back: cubic-bezier(0.83, 0, 0.45, 1);
-  --t-fast: 220ms;
-  --t: 480ms;
-  --t-slow: 820ms;
+  --t-fast: 220ms;   /* hover, focus, selected, press, a switch or a tick */
+  --t-out: 160ms;    /* a quicker exit: unticking a box */
+  --t-popup: 200ms;  /* menus, popovers and dialogs settling in or out; a badge leaving */
+  --t-item: 240ms;   /* a menu's options sliding in */
+  --t-swap: 260ms;   /* a morphing dialog's new content fading in */
+  --t-height: 280ms; /* a floating panel's height following its content */
+  --t-page: 320ms;   /* a page arriving; a popover's sections */
+  --t-panel: 360ms;  /* a panel screen sliding in; a badge growing in */
+  --t-move: 380ms;   /* a size change, a moving selection (tab underline, calendar mark), a panel sliding in, the sidebar folding */
+  --t-fold: 250ms;   /* a sidebar list folding open or closed, start to end */
+  --t-flight: 560ms; /* a carried thing flying from one screen to its place on the next */
+  --t-breathe: 2400ms; /* one breath of the thing to fill next (an empty slot waiting) */
+  --t: 480ms;        /* sections, cards and rows rising in */
+  --t-theme: 600ms;  /* switching theme or palette: every colour eases together (.theme-fade) */
+  --t-slow: 820ms;   /* values drawing in (meters) */
+}
+
+/* Reduce motion: every duration is 0, so nothing moves but every animation still ends (and fires animationend, which
+   scripts may wait for). components.css also zeroes delays. Scripts that time motion themselves check
+   matchMedia('(prefers-reduced-motion: reduce)'). */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --t-fast: 0ms; --t-out: 0ms; --t-popup: 0ms; --t-item: 0ms; --t-swap: 0ms; --t-height: 0ms; --t-page: 0ms;
+    --t-panel: 0ms; --t-move: 0ms; --t-fold: 0ms; --t-flight: 0ms; --t-breathe: 0ms; --t: 0ms; --t-theme: 0ms; --t-slow: 0ms;
+  }
 }
 
 * { box-sizing: border-box; }
 body {
   margin: 0; color: var(--text); font: 14px/1.5 var(--sans); font-feature-settings: "cv11", "ss01";
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
-  background: radial-gradient(1200px 600px at 0% 0%, var(--card) 0%, transparent 60%), var(--canvas);
+  background: var(--canvas);
 }
 h1, h2, h3 { color: var(--ink); margin: 0; font-weight: 500; letter-spacing: -0.01em; }
-h1 { font-size: 30px; line-height: 1.15; letter-spacing: -0.025em; }
+h1 { font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; }
 h2 { font-size: 15px; }
 h3 { font-size: 14px; }
 p { margin: 0; }
 a { color: var(--ink); text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 a:hover { text-decoration-color: var(--ink); }
 button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   :where(*) { scroll-behavior: smooth; }
+}
+
+/* Switching theme (light/dark) or palette: add .theme-fade to <html> for --t-theme, change the attribute, then take
+   the class off. Every colour eases to its new value together, instead of snapping. */
+.theme-fade, .theme-fade *, .theme-fade *::before, .theme-fade *::after {
+  transition: background-color var(--t-theme) var(--ease), color var(--t-theme) var(--ease),
+    border-color var(--t-theme) var(--ease), outline-color var(--t-theme) var(--ease),
+    box-shadow var(--t-theme) var(--ease), fill var(--t-theme) var(--ease), stroke var(--t-theme) var(--ease),
+    text-decoration-color var(--t-theme) var(--ease) !important;
 }
 
 /* Scrollbars (DESIGN.md "Scrollbars"), on every scrolling element: no arrow buttons, a 6px rounded thumb 4px in

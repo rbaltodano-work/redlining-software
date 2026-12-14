@@ -13,7 +13,7 @@ npm run dev
 ```
 
 Then open http://localhost:5174. Choose an original and a revised `.docx`, then **Compare drafts**.
-No files handy? Open **Try it with sample drafts** in the sidebar.
+No files handy? Choose **Try it with sample drafts** under the drafts card. After comparing, step through the changes with **Next change** (or J and K).
 
 ```powershell
 npm test           # engine tests

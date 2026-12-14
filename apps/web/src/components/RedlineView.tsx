@@ -1,12 +1,103 @@
 // The diff engine's change model as marked-up text: insertions as <ins>, deletions as <del>.
-import type { ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Block } from '@redline/diff-core';
 
-/** A change, highlighted. Spaces at its ends stay outside the highlight, so it reads as a tidy pill. */
-function Mark({ kind, text }: { kind: 'insert' | 'delete'; text: string }) {
+/**
+ * The changes' entrance (ReviewPage): each change draws in as it scrolls into view. Those on screen when the review
+ * opens play one after another, `delays[block]` ms after `t0` (performance.now() when the review opened); one reached
+ * later plays as it comes into view, a beat after any others reached at the same time. When each mark started is kept
+ * in `started` (by block, then part), so a page drawn again later (paginated, resized) carries on where it was instead
+ * of starting over.
+ */
+export interface Reveal {
+  t0: number;
+  delays: Map<Block, number>;
+  started: WeakMap<Block, Map<string, number>>;
+  /** When the most recently reached mark starts, to space out marks reached together. */
+  last: { at: number };
+}
+export const RevealContext = createContext<Reveal | null>(null);
+
+/** How far into the entrance a delay (ms after t0) is now, as a CSS animation-delay. */
+export const revealDelay = (reveal: Reveal, delay: number) => `${Math.round(reveal.t0 + delay - performance.now())}ms`;
+
+/** Gap between marks that come into view together. */
+const REVEAL_GAP = 60;
+
+// One observer for every mark waiting to be reached.
+const waiting = new Map<Element, () => void>();
+let observer: IntersectionObserver | null = null;
+function watch(el: Element, onReach: () => void) {
+  if (typeof IntersectionObserver === 'undefined') return onReach();
+  observer ??= new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const reach = waiting.get(e.target);
+        waiting.delete(e.target);
+        observer!.unobserve(e.target);
+        reach?.();
+      }
+    },
+    { rootMargin: '0px 0px -8% 0px' },
+  );
+  waiting.set(el, onReach);
+  observer.observe(el);
+  return () => {
+    waiting.delete(el);
+    observer?.unobserve(el);
+  };
+}
+
+/** When this mark's entrance starts (performance.now() time), or null until it's been scrolled into view. */
+function useStart(reveal: Reveal | null, block: Block, part: string) {
+  const ref = useRef<HTMLModElement>(null);
+  const known = () => reveal?.started.get(block)?.get(part) ?? null;
+  const [start, setStart] = useState<number | null>(known);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!reveal || !el || known() !== null) return;
+    if (el.closest('.measure')) return; // the invisible layout copy (Pages.tsx) is never seen
+    return watch(el, () => {
+      const now = performance.now();
+      const at = Math.max(reveal.t0 + (reveal.delays.get(block) ?? 0), now, reveal.last.at + REVEAL_GAP);
+      reveal.last.at = at;
+      let parts = reveal.started.get(block);
+      if (!parts) reveal.started.set(block, (parts = new Map()));
+      parts.set(part, at);
+      setStart(at);
+    });
+  }, [reveal, block, part]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [ref, start] as const;
+}
+
+/**
+ * A change, highlighted. Spaces at its ends stay outside the highlight, so it reads as a tidy pill. During the entrance
+ * (`mark-in`) the highlight draws in from the left; a deletion's strike draws with it, and an insertion's words scale
+ * in one after another. Until it's scrolled into view it waits at the entrance's first frame (`waiting`).
+ */
+function Mark({ kind, text, block, part }: { kind: 'insert' | 'delete'; text: string; block: Block; part: string }) {
+  const reveal = useContext(RevealContext);
+  const animated = !!reveal && reveal.delays.has(block);
+  const [ref, start] = useStart(animated ? reveal : null, block, part);
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
   if (!core) return <>{text}</>;
-  const mark: ReactNode = kind === 'insert' ? <ins>{core}</ins> : <del>{core}</del>;
+  if (!animated) {
+    const mark: ReactNode = kind === 'insert' ? <ins>{core}</ins> : <del>{core}</del>;
+    return <>{lead}{mark}{trail}</>;
+  }
+  const parts = core.split(/(\s+)/);
+  const words = Math.ceil(parts.length / 2);
+  const style = { '--d': start === null ? '0ms' : `${Math.round(start - performance.now())}ms`, '--ws': `${Math.min(40, 360 / words)}ms` } as CSSProperties;
+  const className = start === null ? 'mark-in waiting' : 'mark-in';
+  const mark =
+    kind === 'insert' ? (
+      <ins ref={ref} className={className} style={style}>
+        {parts.map((w, j) => (j % 2 ? w : <span key={j} className="w" style={{ '--w': j / 2 } as CSSProperties}>{w}</span>))}
+      </ins>
+    ) : (
+      <del ref={ref} className={className} style={style}>{core}</del>
+    );
   return <>{lead}{mark}{trail}</>;
 }
 
@@ -16,14 +107,14 @@ export function BlockText({ block }: { block: Block }) {
     case 'equal':
       return <>{block.text}</>;
     case 'insert':
-      return <Mark kind="insert" text={block.text} />;
+      return <Mark kind="insert" text={block.text} block={block} part="i" />;
     case 'delete':
-      return <Mark kind="delete" text={block.text} />;
+      return <Mark kind="delete" text={block.text} block={block} part="d" />;
     case 'modify':
       return (
         <>
           {block.segments.map((s, i) =>
-            s.kind === 'insert' ? <Mark key={i} kind="insert" text={s.text} /> : s.kind === 'delete' ? <Mark key={i} kind="delete" text={s.text} /> : s.text,
+            s.kind === 'insert' ? <Mark key={i} kind="insert" text={s.text} block={block} part={`${i}`} /> : s.kind === 'delete' ? <Mark key={i} kind="delete" text={s.text} block={block} part={`${i}`} /> : s.text,
           )}
         </>
       );
@@ -36,16 +127,16 @@ export function SideText({ block, side }: { block: Block; side: 'original' | 're
     case 'equal':
       return <>{block.text}</>;
     case 'insert':
-      return side === 'revised' ? <Mark kind="insert" text={block.text} /> : null;
+      return side === 'revised' ? <Mark kind="insert" text={block.text} block={block} part="i" /> : null;
     case 'delete':
-      return side === 'original' ? <Mark kind="delete" text={block.text} /> : null;
+      return side === 'original' ? <Mark kind="delete" text={block.text} block={block} part="d" /> : null;
     case 'modify':
       return (
         <>
           {block.segments.map((s, i) => {
             if (s.kind === 'equal') return s.text;
-            if (side === 'original') return s.kind === 'delete' ? <Mark key={i} kind="delete" text={s.text} /> : null;
-            return s.kind === 'insert' ? <Mark key={i} kind="insert" text={s.text} /> : null;
+            if (side === 'original') return s.kind === 'delete' ? <Mark key={i} kind="delete" text={s.text} block={block} part={`${i}`} /> : null;
+            return s.kind === 'insert' ? <Mark key={i} kind="insert" text={s.text} block={block} part={`${i}`} /> : null;
           })}
         </>
       );

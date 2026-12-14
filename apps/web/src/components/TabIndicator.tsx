@@ -1,0 +1,24 @@
+// Ported from Prodometer (apps/desktop/src/ui/TabIndicator.tsx); design system §4 Tabs.
+// The line under the current tab. It is one element for the whole row of tabs, placed under
+// whichever tab has aria-current="page", so when the current tab changes it slides across
+// from the old one to the new one instead of jumping (components.css, "Tabs";
+// ui/slidingPlace.ts does the measuring).
+//
+// Put it as the last child of the `.tabs` element, which is its offset parent. `active` is
+// the current tab's id; a change to it re-measures.
+//
+// It moves by `transform`, not `left`, so layout motion (ui/layoutMotion.ts) sees no
+// change in its place and does not animate it a second time.
+
+import { useRef, type CSSProperties } from 'react';
+import { useSlidingPlace } from './slidingPlace.ts';
+
+export function TabIndicator({ active }: { active: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const place = useSlidingPlace(ref, '[aria-current="page"]', active);
+
+  // Hidden until it has been placed: it then appears under the tab rather than sliding in
+  // from the left edge, since an element that was not drawn has nothing to transition from.
+  const style: CSSProperties = place ? { width: place.width, transform: `translateX(${place.x}px)` } : { display: 'none' };
+  return <span ref={ref} className="tab-indicator" aria-hidden="true" style={style} />;
+}

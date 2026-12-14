@@ -1,19 +1,26 @@
 // The two document views. Side by side: the original and the revised draft, each paginated on its own pages, in
-// two scrolling desks kept in step by matching paragraphs. Inline: the revised draft with both drafts' changes.
+// two scrolling desks kept in step by matching paragraphs, a hairline between them. Stack: the revised draft with
+// both drafts' changes, the original's first page lying turned beneath it.
 import type { Block } from '@redline/diff-core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BlockText, SideText } from './RedlineView.tsx';
-import { DocPane, blockTops, flashBlock, type DocItem, type DocLayout } from './Pages.tsx';
+import { DocPane, blockTops, markCurrent, type DocItem, type DocLayout } from './Pages.tsx';
 
 export interface DraftView {
   name: string;
   layout: DocLayout;
 }
 
-/** Asks a view to bring a block into sight and light it up; `nonce` repeats the request for the same block. */
+/** Asks a view to bring a block into sight; `nonce` repeats the request for the same block. */
 export interface Focus {
   block: number;
   nonce: number;
+}
+
+/** A click on a changed paragraph picks that change. */
+function pickTarget(target: EventTarget | null): number | null {
+  const el = target instanceof Element ? target.closest('.doc-page .doc-p.changed[data-block]') : null;
+  return el ? Number(el.getAttribute('data-block')) : null;
 }
 
 type Side = 'original' | 'revised';
@@ -40,11 +47,16 @@ export function SideBySideView({
   original,
   revised,
   focus,
+  current,
+  onPick,
 }: {
   blocks: Block[];
   original: DraftView;
   revised: DraftView;
   focus: Focus | null;
+  /** The change being reviewed: stays lit in both drafts. */
+  current: number | null;
+  onPick: (block: number) => void;
 }) {
   const left = useMemo(() => sideItems(blocks, 'original'), [blocks]);
   const right = useMemo(() => sideItems(blocks, 'revised'), [blocks]);
@@ -101,7 +113,7 @@ export function SideBySideView({
     if (dst.scrollTop !== before) expected.current[to] = dst.scrollTop;
   }
 
-  // Bring a block into sight (in the revised draft if it's there, else the original) and light it up in both.
+  // Bring a block into sight, in the revised draft if it's there, else the original; the other desk follows.
   useEffect(() => {
     if (!focus || !ready) return;
     const [a, b] = desks.current;
@@ -109,24 +121,37 @@ export function SideBySideView({
     const y = main && blockTops(main).get(focus.block);
     if (!main || y == null) return;
     main.scrollTo({ top: y - main.clientHeight * FOCUS_LINE, behavior: glide() });
-    if (rootRef.current) flashBlock(rootRef.current, focus.block);
   }, [focus, ready]);
+
+  // Pages are redrawn when they repaginate, so the mark is set again then too.
+  useEffect(() => {
+    if (rootRef.current) markCurrent(rootRef.current, current);
+  }, [current, paged]);
 
   // Pointing at a paragraph lights up its counterpart in the other draft.
   const hovered = useRef<string | null>(null);
   function link(target: EventTarget | null) {
     const root = rootRef.current;
     if (!root) return;
-    const el = target instanceof Element ? target.closest('.page .doc-p[data-block]') : null;
+    const el = target instanceof Element ? target.closest('.doc-page .doc-p[data-block]') : null;
     const block = el?.getAttribute('data-block') ?? null;
     if (block === hovered.current) return;
     for (const old of root.querySelectorAll('.doc-p.linked')) old.classList.remove('linked');
     hovered.current = block;
-    if (block !== null) for (const p of root.querySelectorAll(`.page .doc-p[data-block="${block}"]`)) p.classList.add('linked');
+    if (block !== null) for (const p of root.querySelectorAll(`.doc-page .doc-p[data-block="${block}"]`)) p.classList.add('linked');
   }
 
   return (
-    <div className="viewer" ref={rootRef} onMouseOver={(e) => link(e.target)} onMouseLeave={() => link(null)}>
+    <div
+      className="viewer"
+      ref={rootRef}
+      onMouseOver={(e) => link(e.target)}
+      onMouseLeave={() => link(null)}
+      onClick={(e) => {
+        const block = pickTarget(e.target);
+        if (block !== null) onPick(block);
+      }}
+    >
       <DocPane
         name={original.name}
         role="Original"
@@ -136,6 +161,7 @@ export function SideBySideView({
         onPaged={() => setPaged(([l, r]) => [l + 1, r])}
         onScroll={() => follow(0)}
       />
+      <div className="viewer-divider" aria-hidden="true" />
       <DocPane
         name={revised.name}
         role="Revised"
@@ -149,7 +175,22 @@ export function SideBySideView({
   );
 }
 
-export function InlineView({ blocks, revised, focus }: { blocks: Block[]; revised: DraftView; focus: Focus | null }) {
+export function StackView({
+  blocks,
+  revised,
+  under,
+  focus,
+  current,
+  onPick,
+}: {
+  blocks: Block[];
+  revised: DraftView;
+  /** The page beneath: the original's first page. */
+  under: ReactNode;
+  focus: Focus | null;
+  current: number | null;
+  onPick: (block: number) => void;
+}) {
   const items = useMemo<DocItem[]>(
     () =>
       blocks.map((block, i) => ({
@@ -169,11 +210,20 @@ export function InlineView({ blocks, revised, focus }: { blocks: Block[]; revise
     const y = blockTops(d).get(focus.block);
     if (y === undefined) return;
     d.scrollTo({ top: y - d.clientHeight * FOCUS_LINE, behavior: glide() });
-    flashBlock(d, focus.block);
   }, [focus, paged > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (desk.current) markCurrent(desk.current, current);
+  }, [current, paged]);
+
   return (
-    <div className="viewer single">
+    <div
+      className="viewer single stack"
+      onClick={(e) => {
+        const block = pickTarget(e.target);
+        if (block !== null) onPick(block);
+      }}
+    >
       <DocPane
         name={revised.name}
         role="Redline"
@@ -181,6 +231,8 @@ export function InlineView({ blocks, revised, focus }: { blocks: Block[]; revise
         items={items}
         scrollRef={(el) => (desk.current = el)}
         onPaged={() => setPaged((n) => n + 1)}
+        under={under}
+        gutter={56}
       />
     </div>
   );

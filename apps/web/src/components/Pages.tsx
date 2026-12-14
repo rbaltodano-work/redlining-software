@@ -25,14 +25,14 @@ export interface DocItem {
   content: ReactNode;
 }
 
-const PX_PER_PT = 96 / 72;
+export const PX_PER_PT = 96 / 72;
 const FALLBACK_FAMILY = '"Times New Roman", Times, serif';
 /** Word's "single" line height for common fonts, as a multiple of the font size (ascent + descent + line gap). */
 const SINGLE_LINE: Record<string, number> = {
   calibri: 1.22, aptos: 1.2, cambria: 1.17, arial: 1.15, 'times new roman': 1.15, georgia: 1.14, garamond: 1.12,
 };
 
-function docVars(layout: DocLayout): CSSProperties {
+export function docVars(layout: DocLayout): CSSProperties {
   const { font, spacing } = layout;
   const family = font.family ? `"${font.family.replace(/["\\;]/g, '')}", ${FALLBACK_FAMILY}` : FALLBACK_FAMILY;
   const single = SINGLE_LINE[font.family?.toLowerCase() ?? ''] ?? 1.15;
@@ -176,7 +176,7 @@ export function PagedDocument({
   }, [laid, scale]);
 
   return (
-    <div className="paged" style={vars} data-scale={scale}>
+    <div className="paged" style={{ ...vars, '--page-scale': scale } as CSSProperties} data-scale={scale}>
       <div className="measure" ref={measureRef} style={{ width: textW }} aria-hidden="true">
         {items.map((item) => (
           <Para key={item.block} item={item} />
@@ -184,7 +184,7 @@ export function PagedDocument({
       </div>
       {laid?.pages.map((page, n) => (
         <div key={n} className="page-slot" style={{ width: pageW * scale, height: pageH * scale }}>
-          <div className="page" style={{ width: pageW, height: pageH, transform: `scale(${scale})` }}>
+          <div className="doc-page" style={{ width: pageW, height: pageH, transform: `scale(${scale})` }}>
             <div
               className="page-body"
               style={{ top: marginPt.top * PX_PER_PT, left: marginPt.left * PX_PER_PT, width: textW, height: page.end - page.start }}
@@ -211,6 +211,8 @@ export function DocPane({
   scrollRef,
   onPaged,
   onScroll,
+  under,
+  gutter = 12,
 }: {
   name: string;
   role: string;
@@ -219,10 +221,13 @@ export function DocPane({
   scrollRef: (el: HTMLDivElement | null) => void;
   onPaged?: () => void;
   onScroll?: () => void;
+  /** Drawn behind the first page, the size of a page: the page beneath in a stack. */
+  under?: ReactNode;
+  /** Room each side of the pages, for their shadow (and the turned page beneath). */
+  gutter?: number;
 }) {
   const [desk, setDesk] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
-  const [pageCount, setPageCount] = useState(0);
   const scrollRefRef = useRef(scrollRef);
   scrollRefRef.current = scrollRef;
   const onPagedRef = useRef(onPaged);
@@ -231,8 +236,7 @@ export function DocPane({
     setDesk(el);
     scrollRefRef.current(el);
   }, []);
-  const paged = useCallback((count: number) => {
-    setPageCount(count);
+  const paged = useCallback(() => {
     onPagedRef.current?.();
   }, []);
 
@@ -245,41 +249,25 @@ export function DocPane({
   }, [desk]);
 
   const pageW = layout.page.widthPt * PX_PER_PT;
-  const scale = width > 0 ? Math.min(1, (width - 48) / pageW) : 0;
-  const size = pageSizeName(layout.page);
+  const pageH = layout.page.heightPt * PX_PER_PT;
+  const scale = width > 0 ? Math.min(1, (width - gutter * 2) / pageW) : 0;
 
   return (
     <section className="doc-pane" aria-label={`${role}: ${name}`}>
-      <header className="doc-title">
-        <svg className="doc-icon" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M4 1.5h5.5L13 5v9.5H4z M9.5 1.5V5H13" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
-          <path d="M6 8h5M6 10h5M6 12h3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
-        </svg>
-        <span className="doc-name">{name}</span>
-        <span className="mini-tag">{role}</span>
-        <span className="doc-meta">
-          {pageCount > 0 && `${pageCount} ${pageCount === 1 ? 'page' : 'pages'} · `}
-          {size} · {Math.round(scale * 100)}%
-        </span>
-      </header>
       <div
         className="doc-desk"
         ref={deskRef}
         onScroll={onScroll}
       >
+        {scale > 0 && under && (
+          <div className="stack-under" style={{ width: pageW * scale, height: pageH * scale, left: `calc(50% - ${(pageW * scale) / 2}px)` }}>
+            {under}
+          </div>
+        )}
         {scale > 0 && <PagedDocument items={items} layout={layout} scale={scale} onPaged={paged} />}
       </div>
     </section>
   );
-}
-
-function pageSizeName(page: PageSetup): string {
-  const near = (a: number, b: number) => Math.abs(a - b) < 3;
-  if (near(page.widthPt, 595.3) && near(page.heightPt, 841.9)) return 'A4';
-  if (near(page.widthPt, 612) && near(page.heightPt, 792)) return 'Letter';
-  if (near(page.widthPt, 612) && near(page.heightPt, 1008)) return 'Legal';
-  const mm = (pt: number) => Math.round((pt / 72) * 25.4);
-  return `${mm(page.widthPt)} × ${mm(page.heightPt)} mm`;
 }
 
 /**
@@ -291,7 +279,7 @@ export function blockTops(desk: HTMLElement): Map<number, number> {
   const paged = desk.querySelector<HTMLElement>('.paged');
   if (!paged) return tops;
   const scale = Number(paged.dataset.scale) || 1;
-  for (const el of paged.querySelectorAll<HTMLElement>('.page .doc-p[data-block]')) {
+  for (const el of paged.querySelectorAll<HTMLElement>('.doc-page .doc-p[data-block]')) {
     const block = Number(el.dataset.block);
     const body = el.offsetParent as HTMLElement | null; // .page-body
     const slot = el.closest<HTMLElement>('.page-slot');
@@ -301,11 +289,9 @@ export function blockTops(desk: HTMLElement): Map<number, number> {
   return tops;
 }
 
-/** Lights up a block wherever it appears in `root` (both drafts, every page it spans). */
-export function flashBlock(root: ParentNode, block: number) {
-  for (const el of root.querySelectorAll<HTMLElement>(`.page .doc-p[data-block="${block}"]`)) {
-    el.classList.remove('flash');
-    void el.offsetWidth; // restart the animation if the same block is picked twice
-    el.classList.add('flash');
-  }
+/** Marks the change being reviewed wherever it appears in `root` (both drafts, every page it spans). */
+export function markCurrent(root: ParentNode, block: number | null) {
+  for (const el of root.querySelectorAll('.doc-p.current')) el.classList.remove('current');
+  if (block === null) return;
+  for (const el of root.querySelectorAll(`.doc-page .doc-p[data-block="${block}"]`)) el.classList.add('current');
 }
