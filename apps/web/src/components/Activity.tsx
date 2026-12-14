@@ -1,6 +1,7 @@
 // Activity: a timeline of the comparisons run in this tab, read like a chat: oldest at the top, newest just above
 // the note box at the bottom. Each entry says who compared which drafts, shows the first changes in a line each,
 // and the notes saved under it.
+import { User } from 'lucide-react';
 import { summarizeChanges, type ChangeSummary, type Redline } from '@redline/diff-core';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatUtc, plural } from './ui.tsx';
@@ -137,7 +138,7 @@ function FeedItem({
   return (
     <li className="feed-item">
       <span className="feed-icon" aria-hidden="true">
-        <PersonIcon />
+        <User size={16} strokeWidth={1.7} />
       </span>
       <div className="feed-body">
         <p className="feed-line">
@@ -235,12 +236,3 @@ function timeOfDay(date: Date): string {
   return dayLabel(date) === 'Today' ? full.slice(11) : full;
 }
 
-/** A generic person: there are no accounts or avatars yet. */
-function PersonIcon() {
-  return (
-    <svg width={16} height={16} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="10" cy="6.5" r="3" />
-      <path d="M4.5 16.5c.7-3 2.9-4.75 5.5-4.75s4.8 1.75 5.5 4.75" />
-    </svg>
-  );
-}

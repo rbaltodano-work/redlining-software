@@ -1,6 +1,7 @@
-/* Company design system v2 — components: the Hours Check style. Version: see VERSION.
+/* Company design system v3 — components: the Palatinate style. Version: see VERSION.
    Source of truth: ~/.claude/design-system (DESIGN.md §3–4, §6). Load after tokens.css. Copy into an app; don't
-   edit the copy. App-specific styles go in the app's own stylesheet, built from the tokens. */
+   edit the copy. App-specific styles go in the app's own stylesheet, built from the tokens.
+   Reference app: easement-map (apps/web/src/styles.css), Palatinate theme. */
 
 /* ------------------------------------------------------------------ utilities */
 .mono { font-family: var(--mono); font-size: 0.9em; }
@@ -14,130 +15,327 @@
 .stack-l { display: flex; flex-direction: column; gap: 16px; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.eyebrow { color: var(--ink-2); font-size: 14px; margin-bottom: 4px; }
+.grid-auto { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+/* Icons: Lucide outline SVGs. 20px in the rail, 16px (stroke 1.7) in menus and buttons. */
+.icon { display: inline-grid; place-items: center; flex: none; }
+.icon svg { width: 16px; height: 16px; }
 
 /* ------------------------------------------------------------------ shell
-   Sidebar (navigation) | main: top bar (breadcrumbs, data badge) · head (title, subtitle, actions) · tabs · content. */
-.shell { display: flex; height: 100vh; }
-.sidebar { flex: 0 0 236px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px;
-  padding: 18px 14px 16px; overflow-y: auto; }
-.wordmark { display: flex; align-items: center; gap: 10px; padding: 6px 8px 22px; color: var(--ink); text-decoration: none; }
-.logo-mark { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; color: var(--on-ink);
-  background: linear-gradient(145deg, var(--ink) 0%, var(--ink-2) 100%); box-shadow: var(--shadow-sm); }
-.wordmark-text { display: flex; flex-direction: column; line-height: 1.2; }
-.wordmark-text b { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
-.wordmark-text span { color: var(--dim); font-size: 12px; }
-.side-links { display: flex; flex-direction: column; gap: 2px; }
-.side-link { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: 1px solid transparent; border-radius: var(--r);
-  background: none; color: var(--text); font-size: 14px; text-decoration: none; cursor: pointer; text-align: left; }
-.side-link svg { color: var(--dim); flex: none; }
-.side-link:hover { background: var(--surface-2); }
-.side-link[aria-current="page"] { background: var(--card); border-color: var(--line); box-shadow: var(--shadow-sm); color: var(--ink); font-weight: 500; }
-.side-link[aria-current="page"] svg { color: var(--ink); }
-.side-section { margin-top: 24px; }
-.side-heading { color: var(--dim); font-size: 12.5px; padding: 0 12px 6px; }
-.side-empty { color: var(--dim); font-size: 12.5px; padding: 0 12px; }
+   A 64px icon rail at the left (navigation), then either a page (.page) or a full-bleed workspace (.workspace, e.g. a
+   map or canvas) with floating panels (.panel-float) over it. */
+.nav-rail { position: fixed; left: 0; top: 0; bottom: 0; z-index: 20; width: var(--rail-w);
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 16px 0;
+  background: var(--card); border-right: 1px solid var(--line); color: var(--ink-2); }
+.rail-logo { display: grid; place-items: center; width: 36px; height: 36px; margin-bottom: 10px; border-radius: 11px;
+  background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 15px; letter-spacing: -0.02em; }
+.rail-btn { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: none;
+  border-radius: var(--r-rail); background: none; color: var(--ink-2); text-decoration: none; }
+.rail-btn .icon svg { width: 20px; height: 20px; }
+.rail-btn:hover { background: var(--surface-2); color: var(--ink); }
+.rail-btn[aria-current="page"], .rail-btn.active, .rail-btn[aria-current="page"]:hover, .rail-btn.active:hover {
+  background: var(--rail-active); color: var(--on-rail-active); }
+.rail-spacer { flex: 1; }
+/* The button's name, a pill to its right on hover (after 250ms) or keyboard focus; not on the current place. */
+.rail-tip { position: absolute; left: calc(100% + 12px); top: 50%; translate: -4px -50%; padding: 5px 11px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--line-2); box-shadow: var(--shadow-float); color: var(--ink);
+  font: 500 12.5px/1.35 var(--sans); white-space: nowrap; opacity: 0; pointer-events: none; z-index: 30; }
+.rail-btn:hover .rail-tip, .rail-btn:focus-visible .rail-tip { opacity: 1; translate: 0 -50%; transition-delay: 250ms; }
+.rail-btn[aria-current="page"] .rail-tip, .rail-btn.active .rail-tip { opacity: 0; transition-delay: 0s; }
+/* Number badge (things waiting): red pill at the icon's bottom right, ringed in the rail's colour. */
+.rail-badge { position: absolute; left: 24px; bottom: 3px; display: grid; place-items: center; min-width: 17px; height: 17px;
+  padding: 0 4px; border-radius: 999px; background: var(--badge); color: #fff; box-shadow: 0 0 0 2px var(--card);
+  font: 600 10.5px/1 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+  transform-origin: 8.5px 50%; }
+.rail-btn[aria-current="page"] .rail-badge, .rail-btn.active .rail-badge { box-shadow: 0 0 0 2px var(--rail-active); }
 
-/* Sidebar tone (DESIGN.md §3, "Telling tools apart"): the one place a tool may differ in look, still monochrome.
-   Default: on the canvas (Hours Check). .panel: a white card floating beside the main area. .ink: inverted, ink
-   with on-ink text (in the dark theme it becomes the light one). Colours are mixes of tokens, no new hues. */
-.sidebar.panel { margin: 12px 0 12px 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card);
-  box-shadow: var(--shadow); }
-.sidebar.panel .side-link[aria-current="page"] { background: var(--surface-2); border-color: transparent; box-shadow: none; }
-.sidebar.ink { --side-fg: var(--on-ink); --side-dim: color-mix(in srgb, var(--on-ink) 55%, transparent);
-  background: var(--ink); color: var(--side-fg); }
-.sidebar.ink .wordmark, .sidebar.ink .wordmark-text b { color: var(--side-fg); }
-.sidebar.ink .wordmark-text span, .sidebar.ink .side-heading, .sidebar.ink .side-empty { color: var(--side-dim); }
-.sidebar.ink .logo-mark { background: var(--on-ink); color: var(--ink); box-shadow: none; }
-.sidebar.ink .side-link { color: color-mix(in srgb, var(--on-ink) 80%, transparent); }
-.sidebar.ink .side-link svg { color: var(--side-dim); }
-.sidebar.ink .side-link:hover { background: color-mix(in srgb, var(--on-ink) 8%, transparent); }
-.sidebar.ink .side-link[aria-current="page"] { background: color-mix(in srgb, var(--on-ink) 13%, transparent); border-color: transparent;
-  box-shadow: none; color: var(--side-fg); }
-.sidebar.ink .side-link[aria-current="page"] svg { color: var(--side-fg); }
-.sidebar.ink :focus-visible { outline-color: var(--side-fg); }
+.page { position: fixed; inset: 0 0 0 var(--nav-w); overflow-y: auto; background: var(--canvas); color: var(--text); }
+.page-inner { max-width: 1600px; margin: 0 auto; padding: 24px var(--space-page) 48px; display: flex; flex-direction: column; gap: 20px; }
+.page-back { align-self: flex-start; margin-bottom: -8px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
+.page-head-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.page-title { margin: 0 0 2px; font-size: 24px; font-weight: 600; line-height: 1.2; letter-spacing: -0.02em; color: var(--ink);
+  overflow-wrap: anywhere; }
+.page-sub { margin: 0; color: var(--dim); font-size: 13.5px; }
+.page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.page-section { display: flex; flex-direction: column; gap: 10px; }
+.page-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--ink); }
+.page-count { padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 12px;
+  font-weight: 500; font-variant-numeric: tabular-nums; }
+.page-empty { margin: 0; max-width: 640px; color: var(--dim); }
 
-.main { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
-.topbar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; padding: 0 32px; }
-.crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim); min-width: 0; overflow: hidden; white-space: nowrap; }
-.crumb { display: inline-flex; align-items: center; gap: 8px; }
-.crumb a { color: var(--dim); text-decoration: none; }
-.crumb a:hover { color: var(--ink); }
-.crumb [aria-current="page"] { color: var(--ink); }
-.crumb-sep { color: var(--faint); }
-.crumb-mark { width: 14px; height: 14px; border: 1.5px solid var(--faint); border-radius: 4px; position: relative; flex: none; }
-.crumb-mark::after { content: ""; position: absolute; inset: 3px; border-radius: 1px; background: var(--faint); }
-.head { flex: none; display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; padding: 8px 32px 22px; }
-.head-text { min-width: 0; }
-.head .sub { color: var(--dim); font-size: 15px; margin-top: 6px; }
-.head .path { color: var(--faint); font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; }
-.head-actions { display: flex; align-items: center; gap: 10px; flex: none; }
-.content { flex: 1; overflow-y: auto; padding: 4px 32px 56px; display: flex; flex-direction: column; gap: 16px; }
-/* flex-shrink 0: cards with overflow hidden would otherwise be squeezed to fit the window instead of letting the
-   page scroll. */
-.content > * { max-width: 1280px; width: 100%; flex-shrink: 0; }
-.data-badge { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line-2);
-  background: var(--card); font-size: 12.5px; font-weight: 500; color: var(--ink-2); white-space: nowrap; box-shadow: var(--shadow-sm); }
-.data-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
-.data-badge.real { color: var(--warn); border-color: var(--warn); }
-.data-badge.real::before { background: var(--warn); }
+.workspace { position: fixed; inset: 0 0 0 var(--rail-w); overflow: hidden; background: var(--canvas); }
+/* A floating panel over a workspace: flat panel colour, hairline, the float shadow, 20px corners. It slides in from
+   its edge. Its height follows its content up to the window (animate it, §6). */
+.panel-float { position: absolute; top: var(--panel-gap); left: var(--panel-gap); z-index: 3; width: 380px;
+  max-height: calc(100% - 2 * var(--panel-gap)); display: flex; flex-direction: column; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-panel); box-shadow: var(--shadow-float); }
+.panel-float.right { left: auto; right: var(--panel-gap); }
+.panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.panel-content { padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.panel-head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.panel-title { margin: 0; color: var(--ink); font-size: 26px; line-height: 1.15; font-weight: 500; letter-spacing: -0.025em;
+  overflow-wrap: anywhere; }
+.panel-sub { margin: 0; color: var(--dim); font-size: 14px; overflow-wrap: anywhere; }
+.panel-h { margin: 0; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; color: var(--ink); }
+/* A round floating control (zoom, help, layers) over a workspace. */
+.float-btn { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line);
+  border-radius: 50%; background: var(--card); color: var(--ink); box-shadow: var(--shadow-float); }
+.float-btn:hover { background: var(--surface); }
+/* A popover opened from a floating control: a panel-styled card beside it. */
+.popover { position: absolute; z-index: 5; display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; min-width: 280px;
+  border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--card); color: var(--text);
+  box-shadow: var(--shadow-lg); font-size: 13.5px; line-height: 1.45; }
+.popover-h { margin: 0; font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--ink); }
+.label { color: var(--dim); font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
+.note { margin: 0; font-size: 12.5px; color: var(--dim); }
+
+/* ------------------------------------------------------------------ sidebar (DESIGN.md §3 "The sidebar navigates")
+   From Prodometer. A column of named places at the left, on the ground colour with a hairline edge: the app's mark and
+   name, an optional search button, the places (icon + name), places with things under them (.nav-parent + .nav-sub,
+   joined by branch lines), and Settings or Help pinned to the foot. Its right edge (.sidebar-handle) is dragged to
+   resize it (200–360px) or fold it to its icons (--rail-w); scripts set --sidebar-w on <html> and .sidebar-folded on
+   the sidebar. Reference: Redline apps/web/src/components/Sidebar.tsx and sidebarWidth.ts. */
+@property --sidebar-w { syntax: "<length>"; inherits: true; initial-value: 232px; }
+@property --front { syntax: "<length>"; inherits: true; initial-value: 0px; }
+:root:has(.sidebar) { --nav-w: var(--sidebar-w); transition: --sidebar-w var(--t-move) var(--ease); }
+:root.sidebar-resizing { transition: none; cursor: col-resize; user-select: none; }
+.sidebar { position: fixed; left: 0; top: 0; bottom: 0; z-index: 20; width: var(--sidebar-w); display: flex; flex-direction: column;
+  gap: 20px; padding: 16px 12px; background: var(--canvas); border-right: 1px solid var(--line); color: var(--text);
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none; }
+.sidebar-brand { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 6px; flex: none; color: var(--ink);
+  font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+.sidebar-mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--accent);
+  color: var(--on-accent); font-size: 13.5px; font-weight: 600; }
+.sidebar-name { flex: 1; min-width: 0; overflow: hidden; }
+/* The way into search: a quiet field-like button above the places, its shortcut at the right. */
+.sidebar-search { display: flex; align-items: center; gap: 12px; flex: none; width: 100%; height: var(--nav-row); padding: 0 8px 0 12px;
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--card); box-shadow: var(--shadow-sm); color: var(--dim);
+  font: inherit; font-size: 13.5px; cursor: pointer; overflow: hidden; white-space: nowrap; }
+.sidebar-search:hover { border-color: var(--line-2); color: var(--ink); }
+.sidebar-search-label { flex: 1; text-align: left; }
+.nav { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.nav-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; height: var(--nav-row); padding: 0 12px;
+  border: 0; border-radius: var(--r); background: none; color: var(--dim); font: inherit; font-size: 14px; text-align: left;
+  text-decoration: none; cursor: pointer; }
+.nav-item:hover { background: var(--surface); color: var(--ink); }
+/* The current place is a neutral fill, never the accent. */
+.nav-item[aria-current="page"] { background: var(--surface-2); color: var(--ink); font-weight: 500; }
+.nav-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.nav-icon { flex: none; width: 18px; height: 18px; stroke-width: 1.7; color: var(--dim); }
+.nav-item:hover .nav-icon, .nav-item[aria-current="page"] .nav-icon { color: currentColor; }
+/* A name too long for its row trails off into the row's fill instead of ending in "…". */
+.nav-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap;
+  mask-image: linear-gradient(to right, black calc(100% - var(--label-fade)), transparent); }
+.nav-label.faint, .nav-item.faint { color: var(--faint); cursor: default; }
+.nav-item.faint:hover { background: none; }
+/* A count at the row's end: neutral, or a red badge for things waiting (as on the rail). */
+.nav-count { flex: none; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2);
+  font-size: 11.5px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.nav-count.attention { background: var(--badge); color: #fff; }
+.nav-item .status-dots { --dot-ring: var(--canvas); flex: none; }
+.nav-item:hover .status-dots { --dot-ring: var(--surface); }
+.nav-item[aria-current="page"] .status-dots { --dot-ring: var(--surface-2); }
+.sidebar-foot { margin-top: auto; }
+/* A place with things under it, with a plus at its right end shown on hover or keyboard focus. */
+.nav-group { position: relative; }
+.nav-parent { position: relative; }
+.nav-parent > .nav-item { padding-right: 40px; }
+.nav-parent:hover > .nav-item { background: var(--surface); color: var(--ink); }
+.nav-parent:hover > .nav-item .nav-icon { color: currentColor; }
+.nav-parent > .nav-item[aria-current="page"] { background: var(--surface-2); }
+.nav-add { position: absolute; top: 50%; right: 8px; translate: 0 -50%; display: grid; place-items: center; width: 24px; height: 24px;
+  padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--dim); cursor: pointer; opacity: 0;
+  transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.nav-add svg { width: 16px; height: 16px; stroke-width: 1.7; }
+.nav-parent:hover > .nav-add, .nav-parent:has(:focus-visible) > .nav-add { opacity: 1; }
+.nav-add:hover { background: var(--surface-2); color: var(--ink); }
+.nav-add:active { scale: 0.94; }
+/* A count on the place gives way to the plus while that shows. */
+.sidebar:not(.sidebar-folded) .nav-parent:is(:hover, :has(:focus-visible)) > .nav-item .nav-count { opacity: 0; }
+/* The things under a place hang from its icon by branch lines: a trunk from below the icon, a rounded branch into each
+   row. All the pieces reveal down to --front, so animating --front draws the whole tree from the icon and back.
+   Rows carry their place (--i), the list its length (--n). */
+.nav-sub { --gap: 2px; --branch-x: calc(12px + 9px - 1px); --branch-end: calc(12px + 18px); --branch: var(--line-2);
+  --pitch: calc(var(--nav-row) + var(--gap)); --tree-start: calc(4px - (var(--nav-row) - 18px) / 2 - var(--gap));
+  --tree-end: calc((var(--n, 1) - 1) * var(--pitch) + var(--nav-row) / 2); --front: var(--tree-end); margin-top: var(--gap); }
+.nav-sub > li { position: relative; }
+.nav-sub > li::before, .nav-sub > li:not(:last-child)::after { content: ""; position: absolute; left: var(--branch-x); pointer-events: none; }
+.nav-sub > li::before { --bottom: calc(var(--i, 0) * var(--pitch) + var(--nav-row) / 2); top: calc(-1 * var(--gap)); bottom: 50%;
+  width: calc(var(--branch-end) - var(--branch-x)); border-bottom-left-radius: 6px; box-shadow: inset 1px -1px 0 var(--branch);
+  clip-path: inset(0 0 max(0px, var(--bottom) - var(--front)) 0); }
+.nav-sub > li:first-child::before { top: var(--tree-start); }
+.nav-sub > li:not(:last-child)::after { --bottom: calc(var(--i, 0) * var(--pitch) + var(--nav-row)); top: calc(-1 * var(--gap)); bottom: 0;
+  width: 1px; box-shadow: inset 1px 0 0 var(--branch); clip-path: inset(0 0 max(0px, var(--bottom) - var(--front)) 0); }
+.nav-sub .nav-item { width: calc(100% - var(--branch-end)); margin-left: var(--branch-end); }
+/* Folding open: rows slide in 30ms apart (from the sixth on together) while the tree draws down; closing plays it
+   backwards, last row first, the list out of the flow at once so the places below slide up. The whole fold takes
+   --t-fold. Scripts set data-motion="opening" | "closing" and drop it when the animations end. */
+.nav-sub[data-motion] { --last: min(var(--n, 1) - 1, 5); --row-t: max(0ms, var(--t-fold) - var(--last) * 30ms); }
+.nav-sub[data-motion] > li > .nav-item { --step: min(var(--i, 0), 5); }
+.nav-sub[data-motion="opening"] { animation: tree-draw var(--t-fold) var(--ease) both; }
+.nav-sub[data-motion="opening"] > li > .nav-item { animation: menu-item-in var(--row-t) var(--ease) backwards; animation-delay: calc(var(--step) * 30ms); }
+.nav-sub[data-motion="closing"] { position: absolute; left: 0; right: 0; animation: tree-erase var(--t-fold) var(--ease-back) forwards; pointer-events: none; }
+.nav-sub[data-motion="closing"] > li > .nav-item { animation: menu-item-out var(--row-t) var(--ease-back) forwards;
+  animation-delay: calc((var(--last) - var(--step)) * 30ms); }
+@keyframes tree-draw { from { --front: var(--tree-start); } to { --front: var(--tree-end); } }
+@keyframes tree-erase { from { --front: var(--tree-end); } to { --front: var(--tree-start); } }
+@keyframes menu-item-out { to { opacity: 0; translate: -4px 0; } }
+/* The edge: drag to resize or fold. Its line darkens under the pointer and turns the focus blue while dragged or
+   focused. Fixed, so the sidebar's scrolling can't move or clip it. */
+.sidebar-handle { position: fixed; top: 0; bottom: 0; left: calc(var(--sidebar-w) - 4px); z-index: 21; width: 8px; cursor: col-resize;
+  touch-action: none; outline: none; }
+.sidebar-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent;
+  transition: background-color var(--t-fast) var(--ease); }
+.sidebar-handle:hover::after { background: var(--line-2); }
+:root.sidebar-resizing .sidebar-handle::after, .sidebar-handle:focus-visible::after { background: var(--focus); }
+/* Folded to its icons: names fade, the plus and the things under a place go, a count becomes a badge on the icon's
+   corner, and each row's name shows beside it (.sidebar-tip, the rail's pill tooltip). */
+.nav-label, .sidebar-name, .sidebar-search-label, .sidebar-search kbd { transition: opacity var(--t-fast) var(--ease); }
+.sidebar-folded :is(.nav-label, .sidebar-name, .sidebar-search-label, .sidebar-search kbd) { opacity: 0; }
+.sidebar-folded :is(.nav-add, .nav-sub) { display: none; }
+.sidebar-folded .nav-parent > .nav-item { padding-right: 12px; }
+.sidebar-folded .nav-count { position: absolute; top: 3px; left: 24px; min-width: 16px; padding: 0 4px; font-size: 10.5px; line-height: 16px;
+  box-shadow: 0 0 0 2px var(--canvas); }
+.sidebar-folded .nav-item:hover .nav-count { box-shadow: 0 0 0 2px var(--surface); }
+.sidebar-folded .nav-item[aria-current="page"] .nav-count { box-shadow: 0 0 0 2px var(--surface-2); }
+.sidebar-tip { position: fixed; z-index: 30; left: calc(var(--rail-w) + 8px); padding: 5px 11px; border-radius: 999px; background: var(--card);
+  border: 1px solid var(--line-2); box-shadow: var(--shadow-float); color: var(--ink); font: 500 12.5px/1.35 var(--sans); white-space: nowrap;
+  opacity: 0; pointer-events: none; translate: -4px -50%; transition: opacity var(--t-fast) var(--ease), translate var(--t-fast) var(--ease); }
+.sidebar-tip.shown { opacity: 1; translate: 0 -50%; transition-delay: 250ms; }
 
 /* ------------------------------------------------------------------ controls */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 6px 14px; border: 1px solid var(--line-2);
-  border-radius: var(--r); background: var(--card); color: var(--ink); font-size: 13.5px; font-weight: 500; cursor: pointer; white-space: nowrap;
-  text-decoration: none; box-shadow: var(--shadow-sm); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; padding: 6px 14px;
+  border: 1px solid var(--line-2); border-radius: var(--r); background: var(--card); color: var(--ink); font-size: 13.5px;
+  font-weight: 500; white-space: nowrap; text-decoration: none; box-shadow: var(--shadow-sm); }
+.btn .icon svg { width: 15px; height: 15px; }
 .btn:hover:not(:disabled) { background: var(--surface); border-color: var(--faint); }
-.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
-.btn.primary:hover:not(:disabled) { background: var(--ink-2); border-color: var(--ink-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.lg { min-height: 42px; padding: 0 18px; font-size: 14px; border-radius: 11px; }
 .btn.small { min-height: 30px; padding: 3px 11px; font-size: 12.5px; }
 .btn.block { width: 100%; }
+.btn.ghost { border-color: transparent; background: none; box-shadow: none; }
+.btn.ghost:hover:not(:disabled) { background: var(--surface-2); border-color: transparent; }
 .btn:disabled { opacity: 0.4; cursor: default; }
-.text-btn { border: 0; padding: 0; background: none; color: var(--ink); cursor: pointer; font-size: 13.5px; font-weight: 500;
+.icon-btn { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: none; border-radius: var(--r-sm);
+  background: none; color: var(--dim); }
+.icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+.text-btn { border: 0; padding: 0; background: none; color: var(--ink); font-size: 13.5px; font-weight: 500;
   text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 4px; align-self: flex-start; }
 .text-btn:hover { text-decoration-color: var(--ink); }
 .text-btn:disabled { opacity: 0.4; cursor: default; }
+/* Pill: a toggle-ish button that fills with the accent when on (filters, view switches in a panel). */
+.pill { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 5px 13px; border: 1px solid var(--line-2);
+  border-radius: var(--r); background: var(--card); color: var(--ink); font-size: 13.5px; font-weight: 500; box-shadow: var(--shadow-sm); }
+.pill:hover:not(:disabled) { background: var(--surface); border-color: var(--faint); }
+.pill.on, .pill[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-2); font-weight: 500; }
 .field-hint { color: var(--dim); font-size: 12.5px; font-weight: 400; }
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, .select-trigger, .field-box {
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), textarea, .select-trigger, .field-box {
   width: 100%; min-height: 38px; padding: 7px 12px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--card);
   color: var(--ink); font-size: 14px; font-weight: 400; box-shadow: var(--shadow-sm); }
 textarea { resize: vertical; line-height: 1.5; }
 input::placeholder, textarea::placeholder { color: var(--faint); }
-input:focus, textarea:focus, .select-trigger:focus-visible, .field-box:focus-within { outline: none; border-color: var(--ink-2); box-shadow: 0 0 0 3px var(--surface-2); }
-.select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
+input:focus, textarea:focus, .select-trigger:focus-visible, .field-box:focus-within { outline: none; border-color: var(--ink-2);
+  box-shadow: 0 0 0 3px var(--surface-2); }
+/* Search: a 40px field with a leading icon. */
+.search { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 14px; background: var(--card);
+  border: 1px solid var(--line-2); border-radius: var(--r); color: var(--dim); box-shadow: var(--shadow-sm); cursor: text; }
+.search input { flex: 1; min-width: 0; min-height: 0 !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; background: none !important; }
+.search:focus-within { border-color: var(--ink-2); box-shadow: 0 0 0 3px var(--surface-2); }
+.select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; }
+.select-trigger .select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-icon { flex: none; color: var(--menu-icon); }   /* trigger: the chosen option's icon */
+.select-chevron { flex: none; color: var(--dim); }
+
+/* Checkbox: a box that fills with the accent and draws a tick. */
 .box-check-input { position: absolute; opacity: 0; width: 18px; height: 18px; margin: 0; }
 .box-check { flex: none; width: 18px; height: 18px; border: 1.5px solid var(--line-2); border-radius: 5px; background: var(--card); position: relative; }
-.box-check-input:checked + .box-check { background: var(--ink); border-color: var(--ink); }
-.box-check-input:checked + .box-check::after { content: ""; position: absolute; left: 5px; top: 1.5px; width: 4px; height: 9px;
-  border: solid var(--on-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.box-check::after { content: ""; position: absolute; left: 5px; top: 1.5px; width: 4px; height: 9px;
+  border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0.3); opacity: 0; }
+.box-check-input:checked + .box-check { background: var(--accent); border-color: var(--accent); }
+.box-check-input:checked + .box-check::after { transform: rotate(45deg); opacity: 1; }
 .box-check-input:focus-visible + .box-check { outline: 2px solid var(--focus); outline-offset: 2px; }
 .check-row { position: relative; display: flex; align-items: flex-start; gap: 10px; font-size: 13.5px; color: var(--ink); cursor: pointer; }
 .check-row .box-check { margin-top: 1px; }
-.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; background: var(--surface-2); border-radius: 11px; }
-.segmented label, .segmented button { position: relative; text-align: center; padding: 7px 12px; border: 0; background: none; font-size: 13.5px; font-weight: 500;
-  cursor: pointer; color: var(--ink-2); border-radius: var(--r-sm); }
-.segmented label:hover, .segmented button:hover { color: var(--ink); }
-.segmented .on, .segmented [aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
-.segmented input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
 
-/* Tabs: pills under the page head. The selected tab is a small white card. An app may add one .tab-indicator to
-   slide that card between tabs (380ms --ease) instead of switching it. Optional "01" codes and count badges. */
-.tabs { position: relative; flex: none; display: flex; gap: 4px; padding: 0 32px 14px; overflow-x: auto; scrollbar-width: none; }
-.tab { position: relative; z-index: 1; display: inline-flex; align-items: center; padding: 8px 14px; border: 1px solid transparent; border-radius: var(--r);
-  background: none; color: var(--ink-2); font-size: 13.5px; white-space: nowrap; text-decoration: none; cursor: pointer; }
-.tab:hover { background: var(--surface-2); color: var(--ink); }
-.tab[aria-selected="true"] { background: var(--card); border-color: var(--line); box-shadow: var(--shadow-sm); color: var(--ink); font-weight: 500; }
-.tabs:has(.tab-indicator) .tab[aria-selected="true"] { background: none; border-color: transparent; box-shadow: none; }
-.tab-indicator { position: absolute; z-index: 0; top: 0; height: calc(100% - 14px); border: 1px solid var(--line); border-radius: var(--r);
-  background: var(--card); box-shadow: var(--shadow-sm); transition: left 380ms var(--ease), width 380ms var(--ease); pointer-events: none; }
-.tab-code { margin-right: 8px; color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; font-weight: 400; }
-.tab-count { margin-left: 8px; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--ink); color: var(--on-ink); font-size: 11px;
-  text-align: center; font-weight: 600; line-height: 18px; }
+/* Switch: on/off settings (show a layer, turn on a mode). A row with the label at the left and a 32×18 switch at the
+   right; the whole row toggles it. Track line-2 → accent; knob ink-2 → on-accent, sliding 14px. */
+.switch-list { display: flex; flex-direction: column; gap: 2px; }
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 -8px; padding: 6px 8px;
+  border-radius: var(--r); color: var(--ink); cursor: pointer; }
+.switch-row:hover { background: var(--surface); }
+.switch { appearance: none; flex: none; position: relative; width: 32px; height: 18px; margin: 0; border-radius: 9px;
+  background: var(--line-2); cursor: pointer; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--ink-2); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(14px); background: var(--on-accent); }
+.switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Segmented control: 2–4 exclusive choices (light/dark, a unit, which company). Track --seg-track; the chosen segment
+   --seg-on (surface-2 and the card in light mode; a muted grey-indigo pair in dark) with a hairline ring. */
+.segmented { display: flex; gap: 3px; padding: 3px; background: var(--seg-track); border-radius: 11px; }
+.segmented label, .segmented button { position: relative; flex: 1; min-width: 70px; text-align: center; padding: 4px 12px; border: 0;
+  background: none; font-size: 13px; font-weight: 500; color: var(--ink-2); border-radius: var(--r-sm); }
+.segmented label:hover, .segmented button:hover { color: var(--ink); }
+.segmented .on, .segmented [aria-pressed="true"], .segmented label:has(input:checked) { background: var(--seg-on); color: var(--ink);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+.segmented input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.segmented :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* Filter chips: which categories show (a legend you can click). On: a small card with its colour swatch. Off: dashed,
+   faint, struck through, swatch faded. Starts all on. */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: var(--r-sm);
+  border: 1px dashed var(--line-2); background: none; color: var(--faint); font-size: 13px; font-weight: 500;
+  text-decoration: line-through; text-decoration-color: var(--faint); }
+.chip:hover { border-color: var(--faint); }
+.chip.on, .chip[aria-pressed="true"] { border: 1px solid var(--line-2); background: var(--card); color: var(--ink-2);
+  text-decoration: none; box-shadow: var(--shadow-sm); }
+.chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* A data colour sample: --c is the colour. Solid for confirmed data, dashed border for approximate. */
+.swatch { display: inline-block; flex: none; width: 16px; height: 10px; border-radius: 3px; border: 2px solid var(--c, var(--data-1));
+  background: color-mix(in srgb, var(--c, var(--data-1)) 30%, transparent); }
+.chip .swatch { opacity: 0.35; }
+.chip.on .swatch, .chip[aria-pressed="true"] .swatch { opacity: 1; }
+.swatch.approximate { border-style: dashed; }
+.swatch.none { border-style: dotted; border-color: var(--faint); background: none; }
+
+/* Theme swatches: choosing a colour set. A 24px circle showing the set's four colours as a diagonal gradient (--a …
+   --d); the chosen one has a ring. The only gradient in the UI: it shows the palette, it isn't decoration. */
+.theme-swatches { display: flex; gap: 10px; padding: 3px 2px; }
+.theme-swatch { width: 24px; height: 24px; padding: 0; border: none; border-radius: 50%;
+  background: linear-gradient(135deg, var(--a) 12%, var(--b) 38%, var(--c) 62%, var(--d) 88%);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12), 0 0 0 0 var(--ink); }
+.theme-swatch:hover:not(.on) { scale: 1.08; }
+.theme-swatch.on, .theme-swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12), 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+.theme-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+
+/* Tabs: text tabs on a hairline; the chosen one is ink with a 2px accent underline. The underline is one element for
+   the whole row (.tab-indicator, the last child of .tabs, placed by script under the chosen tab), so choosing another
+   tab slides it across instead of jumping (DESIGN.md §4 "Tabs"). Without the indicator, each tab's own underline grows
+   from its middle. */
+.tabs { position: relative; display: flex; gap: 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.tab { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px 11px; border: none; background: none;
+  color: var(--dim); font: 500 14px/1.3 var(--sans); white-space: nowrap; text-decoration: none; }
+.tab:hover { color: var(--ink); }
+.tab::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px;
+  background: var(--accent); scale: 0 1; }
+.tab[aria-selected="true"], .tab.active { color: var(--ink); }
+.tab[aria-selected="true"]::after, .tab.active::after { scale: 1 1; }
+.tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-sm); }
+.tabs:has(> .tab-indicator) .tab::after { display: none; }
+.tab-indicator { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none;
+  transition: transform var(--t-move) var(--ease), width var(--t-move) var(--ease), background-color var(--t-fast) var(--ease); }
+.tab-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); font-size: 11.5px;
+  text-align: center; font-weight: 600; line-height: 18px; font-variant-numeric: tabular-nums; }
+.tab-panel { display: flex; flex-direction: column; gap: 14px; }
 
 /* ------------------------------------------------------------------ tags and notices
-   Tags: rounded 7px, tinted background, no border. Severity-style: text only. Status-style: a dot before the text.
-   Mini tags: white with a hairline border. */
+   Tags: rounded 7px, tinted background, no border. Severity-style: text only. Status-style: a dot before the text. */
 .tag, .status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 7px;
   font-size: 12.5px; font-weight: 500; line-height: 1.4; white-space: nowrap; background: var(--t-gray-bg); color: var(--t-gray-fg); }
 .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--t-gray-dot); }
@@ -146,52 +344,77 @@ input:focus, textarea:focus, .select-trigger:focus-visible, .field-box:focus-wit
 .tag.purple, .status.purple { background: var(--t-purple-bg); color: var(--t-purple-fg); } .status.purple::before { background: var(--t-purple-dot); }
 .tag.orange, .status.orange { background: var(--t-orange-bg); color: var(--t-orange-fg); } .status.orange::before { background: var(--t-orange-dot); }
 .tag.red, .status.red { background: var(--t-red-bg); color: var(--t-red-fg); }           .status.red::before { background: var(--t-red-dot); }
-.mini-tag { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 8px; border-radius: 7px; border: 1px solid var(--line-2);
-  background: var(--card); color: var(--ink-2); font-size: 11.5px; font-weight: 500; vertical-align: 1px; }
-.filter-tags { display: flex; flex-wrap: wrap; gap: 8px; }
-.filter-tags button { border: 0; cursor: pointer; font-family: inherit; }
-.filter-tags button[aria-pressed="false"] { opacity: 0.55; }
-.filter-tags button[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
-.filter-count { margin-left: 2px; font-variant-numeric: tabular-nums; opacity: 0.7; }
-/* Notices: a status message inside the page. Bold lead phrase, then what to do. */
+.mini-tag { display: inline-flex; align-items: center; margin-left: 4px; padding: 1px 7px; border-radius: 6px; font-size: 11.5px;
+  font-weight: 500; vertical-align: middle; background: var(--t-blue-bg); color: var(--t-blue-fg); white-space: nowrap; }
 .notice { padding: 11px 14px; border-radius: 12px; background: var(--info-bg); color: var(--text); font-size: 13.5px; }
 .notice.ok { background: var(--ok-bg); }
 .notice.warn { background: var(--warn-bg); }
 .notice.err { background: var(--err-bg); }
 .notice b { color: var(--ink); font-weight: 600; }
 .notice.err b { color: var(--err); }
+/* A one-line state bar inside a panel or popover ("3 of 120 hidden · Show all"). */
+.status-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 12px;
+  background: var(--surface); color: var(--ink-2); font-size: 13px; }
+.status-bar.warn { background: var(--t-orange-bg); color: var(--t-orange-fg); }
+
+/* Status dots: numbered circles for what is holding a thing up (DESIGN.md §4), each tucked 8px under the next, least
+   serious first so the most serious is drawn on top. A circle with another over it is widened on that side, so its
+   number stays in view. The ring is the colour behind the row (--dot-ring): set it where that differs from the card. */
+.status-dots { --dot-size: 20px; --dot-text: 11px; --dot-pad: 5px; --dot-overlap: 8px; --dot-ring: var(--card);
+  display: inline-flex; flex-shrink: 0; align-items: center; }
+.status-dots.sm { --dot-size: 18px; --dot-text: 10px; --dot-pad: 4px; }
+.status-dot { display: inline-grid; place-items: center; min-width: var(--dot-size); height: var(--dot-size); padding: 0 var(--dot-pad);
+  border-radius: 999px; box-shadow: 0 0 0 2px var(--dot-ring); background: var(--info); color: var(--on-ink);
+  font: 600 var(--dot-text)/1 var(--sans); font-variant-numeric: tabular-nums; }
+.status-dot:not(:last-child) { min-width: calc(var(--dot-size) + var(--dot-overlap)); padding-right: calc(var(--dot-pad) + var(--dot-overlap)); }
+.status-dot + .status-dot { margin-left: calc(-1 * var(--dot-overlap)); }
+.status-dot.warn { background: var(--warn); }
+.status-dot.err { background: var(--err); }
+
+/* A web address inside written text, drawn as a capsule naming what it points at ("Teams meeting", "PDF"), with an
+   icon; the whole address is its title and its href (DESIGN.md §4 "Links in written text"). */
+.link-capsule { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 22px; padding: 0 8px 0 6px;
+  border-radius: 999px; background: var(--t-blue-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t-blue-fg) 22%, transparent);
+  color: var(--t-blue-fg); font-size: 12.5px; font-weight: 500; line-height: 1; text-decoration: none; vertical-align: middle;
+  white-space: nowrap; }
+.link-capsule:hover { background: color-mix(in srgb, var(--t-blue-fg) 12%, var(--t-blue-bg));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--t-blue-fg) 40%, transparent); }
+.link-capsule svg { flex: none; width: 14px; height: 14px; stroke-width: 1.7; }
+.link-capsule-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ------------------------------------------------------------------ cards and tables */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); }
-.card.pad { padding: 18px 22px; }
-.card.stack { padding: 22px; }
-.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 18px 22px 12px; }
+.card.pad { padding: 16px 20px; }
+.card.stack { padding: 20px; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 20px 12px; }
 .card-head h2, .card.stack > h2 { font-size: 16px; }
 .card-sub { color: var(--dim); font-size: 13px; margin-top: 2px; }
-.card-body { padding: 0 22px 22px; }
-.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 22px 18px; }
-/* overflow: clip (not hidden) rounds the corners without becoming a scroll container, so table headers can stick. */
+.card-body { padding: 0 20px 20px; }
+.card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px 16px; }
+/* A band inside a card or panel: notes, a form. */
+.band { display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: var(--r-card); background: var(--surface);
+  border: 1px solid var(--line); }
 .table-card { overflow: clip; }
 .table-card .table thead th { position: sticky; top: -4px; z-index: 2; box-shadow: 0 1px 0 var(--line); }
-.table-caption { padding: 8px 22px; color: var(--dim); font-size: 12.5px; border-top: 1px solid var(--line); }
+.table-caption { padding: 8px 20px; color: var(--dim); font-size: 12.5px; border-top: 1px solid var(--line); }
 .table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
 .table th { text-align: left; font-weight: 500; font-size: 12.5px; color: var(--dim); padding: 9px 12px; background: var(--surface); white-space: nowrap;
   border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .table td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--text); }
 .table tr:last-child td { border-bottom: 0; }
-.table th:first-child, .table td:first-child { padding-left: 22px; }
-.table th:last-child, .table td:last-child { padding-right: 22px; }
+.table th:first-child, .table td:first-child { padding-left: 20px; }
+.table th:last-child, .table td:last-child { padding-right: 20px; }
 .table .num { text-align: right; white-space: nowrap; }
 .table tr.clickable { cursor: pointer; }
 .table tr.clickable:hover td { background: var(--surface); }
 .empty-state { padding: 32px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
 
-/* KPI cards: label and icon, a large value, one line of context. */
 .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.kpi { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; background: var(--card); border: 1px solid var(--line);
+.kpi { display: flex; flex-direction: column; gap: 14px; padding: 16px 20px; background: var(--card); border: 1px solid var(--line);
   border-radius: var(--r-card); box-shadow: var(--shadow); }
 .kpi-head { display: flex; justify-content: space-between; align-items: center; color: var(--ink-2); font-size: 14px; }
-.kpi-icon { width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-sm); border: 1px solid var(--line); color: var(--ink); }
+.kpi-icon { width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--r-sm); border: 1px solid var(--line); color: var(--menu-icon); }
 .kpi-value { font-size: 32px; line-height: 1.1; color: var(--ink); font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 .kpi-sub { margin-top: 6px; color: var(--dim); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kpi-sub.bad { color: var(--err); }
@@ -201,30 +424,26 @@ input:focus, textarea:focus, .select-trigger:focus-visible, .field-box:focus-wit
 .kv dt { color: var(--dim); }
 .kv dd { margin: 0; overflow-wrap: anywhere; color: var(--ink); }
 .meter { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; }
-.meter > div { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--ink) 0%, var(--grad-end) 100%); }
+.meter > div { height: 100%; border-radius: 3px; background: var(--meter); }
+.meter.ok > div { background: var(--ok); }
 
 /* ------------------------------------------------------------------ dialogs */
-.modal-backdrop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(20, 19, 17, 0.35);
-  backdrop-filter: blur(2px); padding: 16px; }
-.modal { width: min(480px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 24px;
+.modal-backdrop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: var(--backdrop);
+  backdrop-filter: blur(2px); }
+.modal { width: min(460px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 24px;
   background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow-lg); }
 .modal h2 { font-size: 18px; }
-/* Head: title, one dim line naming what the dialog acts on, a close button at the right. Foot: buttons at the right. */
 .modal-head { display: flex; align-items: flex-start; gap: 12px; }
 .modal-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .modal-sub { margin: 0; color: var(--dim); font-size: 13.5px; overflow-wrap: anywhere; }
 .modal-close { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin: -4px -6px 0 0; padding: 0; border: 0;
-  border-radius: var(--r-sm); background: none; color: var(--dim); cursor: pointer; }
+  border-radius: var(--r-sm); background: none; color: var(--dim); }
 .modal-close:hover { background: var(--surface-2); color: var(--ink); }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
-/* A dialog that holds a form (e.g. "New project"): wider. */
 .modal.lg { width: min(600px, 100%); padding: 28px; gap: 18px; }
 .modal.lg h2 { font-size: 24px; letter-spacing: -0.02em; }
-/* While it changes size (morph, §6) nothing inside may show a scrollbar or spill out. */
 .modal.morphing { overflow: hidden; }
 
-/* Choice list: rows to tick in a dialog ("Save to…"). The whole row is the hit area (a <label> around the checkbox),
-   never only the box. Box, optional icon tile, title and one dim line. A ticked row keeps a quiet surface band. */
 .choice-list { display: flex; flex-direction: column; gap: 2px; margin: 0 -10px; }
 .choice-h { margin: 6px 0 -6px; font-size: 12.5px; font-weight: 500; color: var(--dim); }
 .choice-row { position: relative; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 10px; border: 0;
@@ -235,39 +454,123 @@ input:focus, textarea:focus, .select-trigger:focus-visible, .field-box:focus-wit
 .choice-row:has(.box-check-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .choice-row .box-check-input { inset: 0; width: 100%; height: 100%; cursor: pointer; }
 .choice-icon { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-sm);
-  background: var(--surface-2); color: var(--ink); }
+  background: var(--surface-2); color: var(--menu-icon); }
 .choice-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .choice-title { font-size: 14px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .choice-sub { font-size: 12.5px; color: var(--dim); }
-/* The last row of a choice list that opens a form ("New project"): a plus in place of the box. */
 .choice-row.add { color: var(--ink-2); }
-.box-check-spacer { flex: none; width: 18px; } /* keeps the add row's icon in line with the boxes above */
+.box-check-spacer { flex: none; width: 18px; }
 .choice-row.add .choice-icon { background: none; border: 1px dashed var(--line-2); }
 
-/* Menus: a dropdown's list (and any pop-up menu) under its trigger. Options are rows with an icon, a label, an
-   optional dim note under it, an optional figure on the right, and a check on the chosen one. Icons (DESIGN.md §4):
-   Lucide outline, 16px, stroke 1.7, in ink-2, ink on the active row; level with the label's first line. An option
-   that does something rather than being a value ("Add contractor") sits below a divider, in ink, with a plus. */
-.select-trigger .select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.select-icon, .select-chevron { flex: none; color: var(--dim); }   /* trigger: the chosen option's icon, then the chevron */
-.select-menu { position: fixed; z-index: 50; overflow-y: auto; padding: 6px; background: var(--card); border: 1px solid var(--line);
-  border-radius: 12px; box-shadow: var(--shadow-lg); }
+/* ------------------------------------------------------------------ menus
+   A dropdown's list or any pop-up menu. Options: a 16px Lucide icon in the menu blue, a label (weight 500), an optional
+   dim note, an optional figure on the right, a check on the chosen one. Actions sit last below a divider. */
+.select-menu { position: fixed; z-index: 60; min-width: 216px; max-width: calc(100vw - 16px); overflow-y: auto; padding: 6px;
+  display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: var(--shadow-lg); color: var(--ink); font-size: 13.5px; line-height: 1.4; }
 .select-menu-head { padding: 6px 10px; color: var(--dim); font-size: 12.5px; }
-.select-option { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer; }
-.select-option.active { background: var(--surface-2); }
-.select-option[aria-disabled] { opacity: 0.45; cursor: default; }
-.select-option-icon { flex: none; align-self: flex-start; margin-top: 2px; color: var(--ink-2); }
-.select-option.active .select-option-icon, .select-option.action .select-option-icon { color: var(--ink); }
-.select-option-text { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--ink); font-size: 13.5px; }
-.select-option-note { color: var(--dim); font-size: 12.5px; }
+.select-option { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: none; border-radius: var(--r-sm);
+  background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.select-option:hover, .select-option:focus, .select-option.active { outline: none; background: var(--surface-2); }
+.select-option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.select-option[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.select-option-icon { flex: none; display: grid; place-items: center; color: var(--menu-icon); }
+.select-option-icon svg { width: 16px; height: 16px; stroke-width: 1.7; }
+.select-option:hover .select-option-icon, .select-option:focus .select-option-icon, .select-option.active .select-option-icon { color: var(--menu-icon-on); }
+.select-option-text { display: flex; flex-direction: column; flex: 1; min-width: 0; font-weight: 500; }
+.select-option-note { color: var(--dim); font-size: 12.5px; font-weight: 400; }
 .select-option-meta { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .select-option-check { flex: none; width: 14px; color: var(--ink); }
 .select-option.action { position: relative; margin-top: 6px; }
 .select-option.action::before { content: ""; position: absolute; left: 4px; right: 4px; top: -4px; border-top: 1px solid var(--line); }
 .select-option.action:first-child { margin-top: 0; }
 .select-option.action:first-child::before { display: none; }
-.select-option.action .select-option-text { font-weight: 500; }
+.select-option.danger, .select-option.danger .select-option-icon { color: var(--err); }
 .select-empty { padding: 8px 10px; color: var(--dim); }
+
+/* ------------------------------------------------------------------ date and month pickers
+   A dropdown field with a calendar icon; its pop-up is a menu card under the icon (right edges lined up): the month
+   or year between two steps, then a grid of days (7 columns, with a weekday row) or months (3 columns). Highlighted:
+   surface-2; chosen: filled bright; today: a dot; other months' days: faint, but they can be pointed at and picked;
+   can't be picked: faded. Pressing the month
+   turns the days into a page of twelve years (.date-years). A range field fills the days between its ends, week by
+   week (.date-band, into other months' days too), and counts them in its foot. Reference: easement-map apps/web/src/components/DatePicker.tsx.
+   What the highlights are drawn with: */
+.select-menu.date-menu { --date-fill: var(--bright, var(--ink)); --date-on-fill: var(--on-bright, var(--on-ink)); --date-hover: var(--surface-2);
+  --date-band: color-mix(in srgb, var(--ink) 8%, transparent); --date-ring: var(--focus); --date-gap: 2px;
+  width: 284px; min-width: 0; padding: 8px; transform-origin: top right; }
+.select-menu.date-menu.up { transform-origin: bottom right; }
+.date-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 0 6px; }
+.date-menu-title { color: var(--ink); font-size: 13.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+button.date-menu-title { height: 30px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; font-family: inherit;
+  cursor: pointer; }
+button.date-menu-title:hover { background: var(--surface-2); }
+/* The year page: twelve years in three columns, in the days' place. */
+.date-years { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.date-years:focus-visible { outline: none; }
+.date-year { display: flex; align-items: center; justify-content: center; height: 44px; border-radius: var(--r-sm); color: var(--ink);
+  font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.date-year.active { background: var(--date-hover); }
+.date-year.today { color: var(--date-ring); }
+.date-year.selected { background: var(--date-fill); color: var(--date-on-fill); }
+.date-years:focus-visible .date-year.active { outline: 2px solid var(--date-ring); outline-offset: -2px; }
+.date-year.off { opacity: 0.35; cursor: default; }
+.date-menu-step { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--dim); cursor: pointer; }
+.date-menu-step svg { width: 16px; height: 16px; stroke-width: 1.7; }
+.date-menu-step:hover:not(:disabled) { background: var(--surface-2); color: var(--ink); }
+.date-menu-step:disabled { opacity: 0.35; cursor: default; }
+.date-grid { position: relative; display: flex; flex-direction: column; gap: var(--date-gap, 2px); }
+.date-grid:focus-visible { outline: none; }
+/* The highlighted day carries the focus ring while the grid has the keyboard. */
+.date-grid:focus-visible .date-cell.active { outline: 2px solid var(--date-ring, var(--focus)); outline-offset: -2px; }
+.date-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--date-gap, 2px); }
+.date-grid.months .date-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.date-weekday { display: grid; place-items: center; height: 26px; color: var(--dim); font-size: 11.5px; font-weight: 500; }
+.date-cell { position: relative; display: flex; align-items: center; justify-content: center; height: 34px; border-radius: var(--r-sm);
+  color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; user-select: none; }
+.date-grid.months .date-cell { height: 38px; font-size: 13.5px; }
+.date-cell.outside { color: var(--faint); }
+.date-cell.outside:is(.active, .in-range) { color: var(--dim); }
+/* A chosen day's number is always on-fill (white), whatever month it is in. */
+.date-cell.outside:is(.selected, .edge) { color: var(--date-on-fill); }
+.date-cell.active { background: var(--surface-2); }
+.date-cell.selected { background: var(--date-fill); color: var(--date-on-fill); font-weight: 500; }
+.date-cell.selected.active { background: color-mix(in srgb, var(--date-fill) 86%, var(--card)); }
+.date-cell.today::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 4px; height: 4px; margin-left: -2px;
+  border-radius: 50%; background: currentColor; opacity: 0.55; }
+.date-cell.off { opacity: 0.35; cursor: default; }
+/* The chosen day's filled square, behind the numbers (.date-mark, placed by script). A pick glides it to the new day
+   while the calendar closes over the same time; with a mark, the chosen cell itself is not filled. */
+.date-mark { position: absolute; top: 0; left: 0; border-radius: var(--r-sm); background: var(--date-fill); pointer-events: none;
+  opacity: 0; scale: 0.6; transition: translate var(--t-move) var(--ease), opacity var(--t-fast) var(--ease),
+  scale var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+.date-mark[data-shown="true"] { opacity: 1; scale: 1; }
+.date-mark.active { background: color-mix(in srgb, var(--date-fill) 86%, var(--card)); }
+.date-grid:has(> .date-mark) .date-cell.selected { background: transparent; color: var(--date-on-fill); }
+.select-menu.date-menu.gliding.leaving { animation-duration: var(--t-move); }
+/* The day it leaves turns back almost at once; the day it reaches turns as it lands. */
+.date-grid.gliding .date-cell { transition: color var(--t-out) var(--ease) 60ms; cursor: default; }
+.date-grid.gliding .date-cell.selected { transition: color var(--t-fast) var(--ease) calc(var(--t-move) * 0.55); }
+/* Ranges. Each week has a band behind its days; the script sets where it starts (--from), how many days it covers
+   (--count) and how long it takes to get there (--ms after --delay), so a fill runs along one week and then drops to
+   the next at a steady pace (24ms a day). Ending before the start, the fill grows leftwards from the band's right edge
+   (--end). */
+.date-grid.range .date-row { position: relative; }
+.date-band { --pitch: calc((100% + var(--date-gap)) / 7); position: absolute; top: 0; bottom: 0; left: calc(var(--pitch) * var(--from));
+  width: calc(var(--pitch) * var(--count) - var(--date-gap) * min(var(--count), 1)); border-radius: var(--r-sm);
+  background: var(--date-band); pointer-events: none; transition: width var(--ms) linear var(--delay); }
+.date-band[data-moving="true"] { transition: width var(--ms) linear var(--delay), left var(--ms) linear var(--delay),
+  right var(--ms) linear var(--delay); }
+.date-band[data-dir="back"] { left: auto; right: calc(var(--pitch) * var(--end)); }
+/* The ends of the range are filled like a chosen day; the day under the pointer fills once the band reaches it (--wait). */
+.date-cell.edge { background: var(--date-fill); color: var(--date-on-fill); font-weight: 500; opacity: 1; }
+.date-cell.edge-cursor { transition-delay: var(--wait, 0ms); }
+/* The foot: a range's length ("1 Week & 3 Days" · "or 6 Business Days", the numbers rolling) and its buttons. */
+.date-menu-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.date-range-count { display: flex; flex: 1; justify-content: space-between; gap: 8px; align-self: center; padding: 0 4px;
+  color: var(--ink-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.date-range-business { color: var(--dim); }
 
 /* ------------------------------------------------------------------ narrow windows */
 @media (max-width: 1180px) {
@@ -275,83 +578,120 @@ input:focus, textarea:focus, .select-trigger:focus-visible, .field-box:focus-wit
   .grid-3 { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 800px) {
-  .shell { flex-direction: column; height: auto; min-height: 100vh; }
-  .sidebar { flex: none; }
-  .main { overflow: visible; }
-  .content { overflow: visible; padding: 4px 16px 48px; }
-  .topbar, .head, .tabs { padding-left: 16px; padding-right: 16px; }
-  .head { flex-direction: column; align-items: flex-start; }
+  .page-inner { padding: 16px 16px 40px; }
+  .page-head { flex-direction: column; align-items: flex-start; }
   .grid-2, .kpi-grid { grid-template-columns: minmax(0, 1fr); }
+  .panel-float { width: calc(100% - 2 * var(--panel-gap)); }
 }
 @media print {
-  .sidebar, .tabs, .head-actions, .topbar { display: none; }
+  .nav-rail, .sidebar, .sidebar-handle, .tabs, .page-actions { display: none; }
+  :root { --nav-w: 0px !important; }
   body { background: #fff; }
-  .shell, .main, .content { height: auto; overflow: visible; }
+  .page { position: static; overflow: visible; }
 }
 
 /* ------------------------------------------------------------------ motion (DESIGN.md §6)
-   Entrances rise 10px and fade in, a short stagger apart; exits play the same curve backwards. Fill-mode
-   `backwards`, so no transform lingers once an element lands. Figures never count up. Nothing moves under the
-   system's reduce-motion setting. */
-@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+   One curve (--ease); exits play it backwards (--ease-back). Fill-mode `backwards`, so no transform lingers once an
+   element lands. `translate` and `scale` (not `transform`) so a press and an entrance can run together. Figures never
+   count up. Nothing moves under the system's reduce-motion setting. */
+@keyframes rise { from { opacity: 0; translate: 0 10px; } }
 @keyframes fade { from { opacity: 0; } }
-@keyframes settle { from { opacity: 0; transform: scale(1.05); } }   /* pop-ups start slightly large */
-@keyframes settle-back { from { opacity: 0; transform: scale(1.05); } }
 @keyframes fade-back { from { opacity: 0; } }
-@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes page-in { from { opacity: 0; translate: 0 8px; } }
+@keyframes settle { from { opacity: 0; scale: 1.04; } }       /* pop-ups start slightly large */
+@keyframes settle-back { from { opacity: 0; scale: 1.04; } }
+@keyframes menu-item-in { from { opacity: 0; translate: -4px 0; } }
+@keyframes view-from-right { from { opacity: 0; translate: 20px 0; } }
+@keyframes view-from-left { from { opacity: 0; translate: -20px 0; } }
+@keyframes badge-in { 0% { opacity: 0; scale: 0.4; } 60% { opacity: 1; scale: 1.05; } 100% { opacity: 1; scale: 1; } }
+@keyframes badge-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 0.4; } }
+@keyframes grow-x { from { scale: 0 1; } }
 
-/* Interactive elements ease between states; buttons press in a little. */
-.btn, .text-btn, .side-link, .tab, .segmented label, .segmented button, .select-trigger, .select-option, .select-option-icon,
-.field-box, input, textarea,
-.table tr.clickable td, .status, .tag, .data-badge, .filter-tags button {
+/* State changes ease over 220ms; things press in a little. */
+.btn, .pill, .icon-btn, .text-btn, .rail-btn, .float-btn, .nav-item, .sidebar-search, .tab, .segmented label, .segmented button, .select-trigger, .select-option,
+.select-option-icon, .select-icon, .field-box, input, textarea, .search, .chip, .switch-row, .choice-row,
+.table tr.clickable td, .status, .tag, .modal-close, .date-cell, .date-menu-step {
   transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease),
-    box-shadow var(--t-fast) var(--ease), transform var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease), scale var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease),
     text-decoration-color var(--t-fast) var(--ease);
 }
-.btn:active:not(:disabled) { transform: scale(0.97); }
-.side-link:active, .tab:active { transform: scale(0.98); }
+.btn:active:not(:disabled), .pill:active:not(:disabled), .float-btn:active { scale: 0.97; }
+.nav-item:active:not(.faint) { scale: 0.98; }
+.rail-btn:active, .date-cell:active:not(.off), .date-menu-step:active:not(:disabled) { scale: 0.94; }
+.tab:active, .select-option:active, .chip:active { scale: 0.98; }
+.tab::after { transition: scale var(--t-fast) var(--ease); }
+.switch { transition: background-color var(--t-fast) var(--ease); }
+.switch::after { transition: transform var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+.theme-swatch { transition: box-shadow var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.rail-tip { transition: opacity var(--t-fast) var(--ease), translate var(--t-fast) var(--ease); }
+.box-check { transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.box-check::after { transition: transform var(--t-out) var(--ease-back), opacity calc(var(--t-out) * 0.75) var(--ease-back); }
+.box-check-input:checked + .box-check::after { transition: transform var(--t-fast) var(--ease) 40ms, opacity var(--t-out) var(--ease) 40ms; }
+.check-row:active .box-check, .choice-row:active .box-check { scale: 0.9; }
 
-/* Page head and content enter in a short stagger. */
-.head-text > * { animation: rise var(--t) var(--ease) backwards; }
-.head-text > :nth-child(2) { animation-delay: 40ms; }
-.head-text > :nth-child(3) { animation-delay: 80ms; }
-.head-actions { animation: fade var(--t) var(--ease) 120ms backwards; }
-.tabs .tab { animation: rise var(--t) var(--ease) backwards; }
-.tabs .tab:nth-child(2) { animation-delay: 30ms; } .tabs .tab:nth-child(3) { animation-delay: 60ms; }
-.tabs .tab:nth-child(4) { animation-delay: 90ms; } .tabs .tab:nth-child(n + 5) { animation-delay: 120ms; }
-.content > * { animation: rise var(--t) var(--ease) backwards; }
-.content > :nth-child(2) { animation-delay: 70ms; }
-.content > :nth-child(3) { animation-delay: 140ms; }
-.content > :nth-child(4) { animation-delay: 210ms; }
-.content > :nth-child(n + 5) { animation-delay: 260ms; }
-.kpi-grid > *, .grid-2 > *, .grid-3 > *, .stack-l > * { animation: rise var(--t) var(--ease) backwards; }
-.kpi-grid > :nth-child(2), .grid-2 > :nth-child(2), .grid-3 > :nth-child(2), .stack-l > :nth-child(2) { animation-delay: 60ms; }
-.kpi-grid > :nth-child(3), .grid-3 > :nth-child(3), .stack-l > :nth-child(3) { animation-delay: 120ms; }
-.kpi-grid > :nth-child(4), .stack-l > :nth-child(4) { animation-delay: 180ms; }
-.stack-l > :nth-child(n + 5) { animation-delay: 220ms; }
-/* Table rows arrive one after another (only the first screenful is staggered). */
+/* A page comes in: rises 8px. Its sections rise 10px, a short stagger apart. */
+.page-inner { animation: page-in var(--t-page) var(--ease) backwards; }
+.page-inner > * { animation: rise var(--t) var(--ease) backwards; }
+.page-inner > :nth-child(2) { animation-delay: 40ms; }
+.page-inner > :nth-child(3) { animation-delay: 80ms; }
+.page-inner > :nth-child(4) { animation-delay: 120ms; }
+.page-inner > :nth-child(n + 5) { animation-delay: 160ms; }
+.tab-panel { animation: fade var(--t) var(--ease) backwards; }
+.kpi-grid > *, .grid-2 > *, .grid-3 > *, .grid-auto > *, .stack-l > * { animation: rise var(--t) var(--ease) backwards; }
+.kpi-grid > :nth-child(2), .grid-2 > :nth-child(2), .grid-3 > :nth-child(2), .grid-auto > :nth-child(2), .stack-l > :nth-child(2) { animation-delay: 60ms; }
+.kpi-grid > :nth-child(3), .grid-3 > :nth-child(3), .grid-auto > :nth-child(3), .stack-l > :nth-child(3) { animation-delay: 120ms; }
+.kpi-grid > :nth-child(4), .grid-auto > :nth-child(n + 4), .stack-l > :nth-child(n + 4) { animation-delay: 180ms; }
 .table tbody tr { animation: fade var(--t) var(--ease) backwards; }
 .table tbody tr:nth-child(1) { animation-delay: 120ms; } .table tbody tr:nth-child(2) { animation-delay: 150ms; }
 .table tbody tr:nth-child(3) { animation-delay: 180ms; } .table tbody tr:nth-child(4) { animation-delay: 210ms; }
 .table tbody tr:nth-child(5) { animation-delay: 240ms; } .table tbody tr:nth-child(6) { animation-delay: 270ms; }
-.table tbody tr:nth-child(7) { animation-delay: 300ms; } .table tbody tr:nth-child(8) { animation-delay: 330ms; }
-.table tbody tr:nth-child(9) { animation-delay: 360ms; } .table tbody tr:nth-child(n + 10) { animation-delay: 390ms; }
+.table tbody tr:nth-child(7) { animation-delay: 300ms; } .table tbody tr:nth-child(n + 8) { animation-delay: 330ms; }
 .fade-in { animation: fade var(--t) var(--ease) backwards; }
 .meter > div { transform-origin: left; animation: grow-x var(--t-slow) var(--ease) 200ms backwards; }
 .notice, [role="alert"] { animation: rise var(--t) var(--ease) backwards; }
-/* Overlays settle in and leave the same way backwards (new keyframe names so the browser restarts them). */
-.modal-backdrop { animation: fade 200ms var(--ease); }
-.modal { animation: settle 200ms var(--ease); transform-origin: center; }
-.modal.leaving { animation: settle-back 200ms var(--ease) reverse forwards; }
-.modal-backdrop.leaving { animation: fade-back 200ms var(--ease) reverse both; pointer-events: none; }
-.select-menu { animation: settle 200ms var(--ease); transform-origin: top center; }
-.select-menu.leaving { animation: settle-back 200ms var(--ease) reverse forwards; pointer-events: none; }
-/* Morph: a dialog that turns into another (a list into its "New …" form) keeps its card and changes size over 380ms;
-   the new content fades in once the card has started to move (set .morphing while the size animates; .in on the
-   new content, not on first opening). */
-.modal-swap { display: contents; }
-.modal-swap.in > * { animation: fade 260ms var(--ease) 120ms backwards; }
 
+/* A panel's screens: a new one slides 20px in (from the right going deeper, .from-left going back) while its sections
+   rise in after it. A floating panel slides in from its edge. */
+.panel-view { animation: view-from-right var(--t-panel) var(--ease) backwards; }
+.panel-view.from-left { animation-name: view-from-left; }
+.panel-view > * { animation: rise var(--t) var(--ease) backwards; }
+.panel-view > :nth-child(2) { animation-delay: 50ms; }
+.panel-view > :nth-child(3) { animation-delay: 100ms; }
+.panel-view > :nth-child(n + 4) { animation-delay: 150ms; }
+.panel-float { transition: translate var(--t-move) var(--ease), height var(--t-height) var(--ease); }
+.panel-float.closed { translate: calc(-100% - var(--panel-gap) - 16px) 0; }
+.panel-float.right.closed { translate: calc(100% + var(--panel-gap) + 16px) 0; }
+
+/* Pop-ups settle in from 104% and leave the same way backwards (new keyframe names so the browser restarts them).
+   A menu's options then slide in 4px from the left, 50ms apart; from the sixth on they come together. A popover's
+   sections rise in, 30ms apart. */
+.select-menu, .popover { animation: settle var(--t-popup) var(--ease); transform-origin: top center; }
+.select-menu.leaving, .popover.leaving { animation: settle-back var(--t-popup) var(--ease) reverse forwards; pointer-events: none; }
+.select-menu:not(.leaving) > .select-option { animation: menu-item-in var(--t-item) var(--ease) backwards; }
+.select-menu:not(.leaving) > .select-option:nth-of-type(2) { animation-delay: 50ms; }
+.select-menu:not(.leaving) > .select-option:nth-of-type(3) { animation-delay: 100ms; }
+.select-menu:not(.leaving) > .select-option:nth-of-type(4) { animation-delay: 150ms; }
+.select-menu:not(.leaving) > .select-option:nth-of-type(5) { animation-delay: 200ms; }
+.select-menu:not(.leaving) > .select-option:nth-of-type(n + 6) { animation-delay: 250ms; }
+.popover:not(.leaving) > * { animation: rise var(--t-page) var(--ease) backwards; }
+.popover:not(.leaving) > :nth-child(2) { animation-delay: 35ms; }
+.popover:not(.leaving) > :nth-child(3) { animation-delay: 65ms; }
+.popover:not(.leaving) > :nth-child(n + 4) { animation-delay: 95ms; }
+.modal-backdrop { animation: fade var(--t-popup) var(--ease); }
+.modal { animation: settle var(--t-popup) var(--ease); transform-origin: center; }
+.modal.leaving { animation: settle-back var(--t-popup) var(--ease) reverse forwards; }
+.modal-backdrop.leaving { animation: fade-back var(--t-popup) var(--ease) reverse both; pointer-events: none; }
+.modal-swap { display: contents; }
+.modal-swap.in > * { animation: fade var(--t-swap) var(--ease) 120ms backwards; }
+/* Rail badges grow in past full size and settle; they shrink away backwards. */
+.rail-badge { animation: badge-in var(--t-panel) var(--ease) both; }
+.rail-badge.leaving { animation: badge-out var(--t-popup) var(--ease-back) forwards; }
+
+/* Reduce motion: tokens.css sets every duration to 0, so nothing moves but every animation still ends (and fires
+   animationend for scripts waiting on it). Delays go too, so nothing waits to appear. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after { animation-delay: 0s !important; transition-delay: 0s !important; }
+  .rail-tip { translate: 0 -50%; }
+  .sidebar-tip { translate: 0 -50%; }
+  .theme-swatch:hover:not(.on) { scale: none; }
 }

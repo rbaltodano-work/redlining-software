@@ -1,13 +1,23 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
-// Design system v2.3.0 (copies; don't edit here: change ~/.claude/design-system and sync). Font first, then the
+import { restoreSidebar } from './components/sidebarWidth.ts';
+import { restoreSettings } from './settings.ts';
+// Design system v3.6.0 (copies; don't edit here: change ~/.claude/design-system and sync). Font first, then the
 // system's tokens and components, then this app's own styles.
 import '@fontsource-variable/inter';
+// Headings are Libre Baskerville (Redline only, app.css "headings").
+import '@fontsource/libre-baskerville/400.css';
+import '@fontsource/libre-baskerville/600.css';
 import './styles/tokens.css';
 import './styles/components.css';
 import './styles/scrollbars.js';
 import './styles/app.css';
+
+// The remembered sidebar width, in place before the first paint.
+restoreSidebar();
+// The chosen theme and document setting, likewise.
+restoreSettings();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -11,6 +11,8 @@ import { strFromU8, unzipSync } from 'fflate';
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const ELEMENT_NODE = 1;
 
+export { findDocumentDate, type FoundDate, type IsoDate } from './dates.ts';
+
 /** A file that can't be read as a Word document. `message` is written for the user. */
 export class DocxReadError extends Error {
   override name = 'DocxReadError';
@@ -38,16 +40,23 @@ export interface ParagraphSpacing {
   lineExactPt?: number;
 }
 
+/** Dates Word keeps in the file's properties (docProps/core.xml), as `YYYY-MM-DD`. Either may be missing. */
+export interface DocxDates {
+  created?: string;
+  modified?: string;
+}
+
 export interface DocxDocument extends DocumentText {
   font: DocFont;
   page?: PageSetup;
   spacing: ParagraphSpacing;
+  saved: DocxDates;
 }
 
 /** A4 with 2.54 cm (1 inch) margins: Word's default page outside the US. */
 export const A4: PageSetup = { widthPt: 595.3, heightPt: 841.9, marginPt: { top: 72, right: 72, bottom: 72, left: 72 } };
 
-const WANTED = new Set(['word/document.xml', 'word/styles.xml', 'word/theme/theme1.xml']);
+const WANTED = new Set(['word/document.xml', 'word/styles.xml', 'word/theme/theme1.xml', 'docProps/core.xml']);
 
 export function readDocx(bytes: Uint8Array): DocxDocument {
   let xml: string;
@@ -82,10 +91,28 @@ export function readDocx(bytes: Uint8Array): DocxDocument {
     if (text.trim() !== '') paragraphs.push({ text });
   }
   const styles = parseXml(files['word/styles.xml']);
-  const doc: DocxDocument = { paragraphs, font: readFont(files), spacing: readSpacing(styles) };
+  const doc: DocxDocument = { paragraphs, font: readFont(files), spacing: readSpacing(styles), saved: readSaved(files) };
   const page = readPage(body);
   if (page) doc.page = page;
   return doc;
+}
+
+const DCTERMS = 'http://purl.org/dc/terms/';
+
+/** When Word says the file was created and last saved. Only the calendar date is kept. */
+function readSaved(files: Record<string, Uint8Array>): DocxDates {
+  const core = parseXml(files['docProps/core.xml']);
+  if (!core) return {};
+  const take = (name: string) => {
+    const v = core.getElementsByTagNameNS(DCTERMS, name)[0]?.textContent?.trim() ?? '';
+    return /^\d{4}-\d{2}-\d{2}/.test(v) && !v.startsWith('1601') ? v.slice(0, 10) : undefined;
+  };
+  const out: DocxDates = {};
+  const created = take('created');
+  const modified = take('modified');
+  if (created) out.created = created;
+  if (modified) out.modified = modified;
+  return out;
 }
 
 const twipsToPt = (v: string | null | undefined) => {

@@ -1,479 +1,416 @@
-// Layout follows the company design system (DESIGN.md §3): the sidebar navigates, the main area works.
-// Top bar with breadcrumbs, page head with one primary action, pill tabs, then cards.
-import { compareDocuments, type Block, type DocumentText, type Redline } from '@redline/diff-core';
-import { A4, DocxReadError, readDocx } from '@redline/docx';
-import { useState, type ReactNode } from 'react';
-import { Activity, type ActivityNote } from './components/Activity.tsx';
+// Layout follows the company design system (DESIGN.md §3): the sidebar navigates (Sidebar.tsx); each place is a page
+// (Compare) or a full-window screen (a project, Activity). The flow: choose two drafts → compare → step through the
+// changes → add the next draft. Each comparison belongs to a project: one deal's drafts over time. A project has
+// two views, with no tab bar: Home, where it stands (its drafts on a timeline among it), and Review, the comparison open. Projects are kept in
+// this browser (store.ts). Every screen's primary button is the next step.
+import { compareDocuments } from '@redline/diff-core';
+import { A4, DocxReadError, findDocumentDate, readDocx } from '@redline/docx';
+import { FilePlus } from 'lucide-react';
+import { flushSync } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Activity } from './components/Activity.tsx';
+import { ComparePage } from './components/ComparePage.tsx';
 import type { DocLayout } from './components/Pages.tsx';
-import { BlockText } from './components/RedlineView.tsx';
-import { InlineView, SideBySideView, type Focus } from './components/Viewers.tsx';
-import { Kpi, Notice, Tabs, formatCount, formatUtc, plural } from './components/ui.tsx';
+import type { ProjectTab } from './components/ProjectHeader.tsx';
+import { ProjectHome } from './components/ProjectHome.tsx';
+import { ReviewPage } from './components/ReviewPage.tsx';
+import { beginFlight, captureDraftPages, captureStack, flyToReview } from './components/pageFlight.ts';
+import { SettingsPage } from './components/SettingsPage.tsx';
+import { Sidebar } from './components/Sidebar.tsx';
+import {
+  isProjectDraft,
+  projectName,
+  sortDrafts,
+  type DocView,
+  type Draft,
+  type DraftDate,
+  type Project,
+  type ProjectDraft,
+  type Run,
+  type Slot,
+} from './model.ts';
 import { sampleLayout, sampleOriginal, sampleRevised } from './samples.ts';
+import { sampleRevision } from './sampleRevision.ts';
+import { load, save } from './store.ts';
 
-interface Draft {
-  name: string;
-  doc: DocumentText;
-  layout: DocLayout;
-}
-
-interface Result {
-  redline: Redline;
-  original: Draft;
-  revised: Draft;
-  comparedAt: Date;
-}
-
-/** A comparison run in this tab, with who ran it and the notes saved under it (the Activity tab). */
-interface Run extends Result {
-  id: number;
-  author: string;
-  notes: ActivityNote[];
-}
-
-/** The reviewer's name in Activity until there are accounts. */
+/** The reviewer's name in History until there are accounts. */
 const CURRENT_USER = 'You';
 
-type Slot = 'original' | 'revised';
-type Screen = 'new' | 'result';
-type TabId = 'side' | 'inline' | 'changes' | 'activity';
-type DocView = Exclude<TabId, 'changes' | 'activity'>;
-type ChangeKind = Exclude<Block['kind'], 'equal'>;
+type Screen = 'compare' | 'project' | 'activity' | 'settings';
 
-const SLOT_LABEL: Record<Slot, string> = { original: 'Original draft', revised: 'Revised draft' };
-const CHANGE_LABEL: Record<ChangeKind, string> = { modify: 'Edited', insert: 'Added', delete: 'Removed' };
-const CHANGE_COLOR: Record<ChangeKind, string> = { modify: 'blue', insert: 'green', delete: 'red' };
+const toIso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** A draft's date: the one its text gives, else when Word last saved it, else the file's own date. */
+function dateOf(doc: Parameters<typeof findDocumentDate>[0], saved: { modified?: string } | undefined, fileMs?: number): DraftDate {
+  const found = findDocumentDate(doc);
+  if (found) return { iso: found.date, source: 'document', text: found.text };
+  if (saved?.modified) return { iso: saved.modified, source: 'saved' };
+  return { iso: toIso(fileMs ?? Date.now()), source: 'file' };
+}
 
 export function App() {
   const [drafts, setDrafts] = useState<Record<Slot, Draft | null>>({ original: null, revised: null });
   const [loadError, setLoadError] = useState<{ slot: Slot; message: string } | null>(null);
-  // Every comparison run in this tab, oldest first; the one on screen is currentId.
+  // Projects, and every comparison of two of their drafts, oldest first.
+  const [projects, setProjects] = useState<Project[]>([]);
   const [runs, setRuns] = useState<Run[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [currentId, setCurrentId] = useState<number | null>(null);
-  const result = runs.find((r) => r.id === currentId) ?? null;
-  const [screen, setScreen] = useState<Screen>('new');
+  const current = runs.find((r) => r.id === currentId) ?? null;
+  const [projectId, setProjectId] = useState<number | null>(null);
+  const project = projects.find((p) => p.id === projectId) ?? null;
+  // The project the Compare page adds its revised draft to; null starts a new project.
+  const [addTo, setAddTo] = useState<number | null>(null);
+  const [screen, setScreen] = useState<Screen>('compare');
+  const [tab, setTab] = useState<ProjectTab>('review');
   // The document view last used, so the next comparison opens in it.
-  const [docView, setDocView] = useState<DocView>('side');
+  const [docView, setDocView] = useState<DocView>('stack');
+  // While the draft pages fly from the Compare page into the review (pageFlight.ts).
+  const [arriving, setArriving] = useState(false);
 
-  async function loadFile(slot: Slot, file: File | undefined) {
+  // Kept in this browser: read once, then written a moment after each change.
+  useEffect(() => {
+    void load().then((s) => {
+      setProjects(s.projects);
+      setRuns(s.runs);
+      setLoaded(true);
+    });
+  }, []);
+  const saveTimer = useRef(0);
+  useEffect(() => {
+    if (!loaded) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void save({ projects, runs }), 300);
+  }, [projects, runs, loaded]);
+
+  const nextId = (items: { id: number }[]) => items.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+  const allDrafts = () => projects.flatMap((p) => p.drafts);
+
+  async function readDraft(file: File): Promise<Draft> {
+    const doc = readDocx(new Uint8Array(await file.arrayBuffer()));
+    const layout: DocLayout = { font: doc.font, page: doc.page ?? A4, spacing: doc.spacing };
+    return { name: file.name.replace(/\.docx$/i, ''), doc, layout, date: dateOf(doc.paragraphs, doc.saved, file.lastModified) };
+  }
+
+  async function loadFiles(files: Partial<Record<Slot, File>>) {
     setLoadError(null);
-    if (!file) return;
-    try {
-      const doc = readDocx(new Uint8Array(await file.arrayBuffer()));
-      const layout: DocLayout = { font: doc.font, page: doc.page ?? A4, spacing: doc.spacing };
-      setDrafts((d) => ({ ...d, [slot]: { name: file.name, doc, layout } }));
-    } catch (err) {
-      const message = err instanceof DocxReadError ? err.message : 'The file couldn’t be opened. Try saving it again in Word.';
-      setDrafts((d) => ({ ...d, [slot]: null }));
-      setLoadError({ slot, message });
+    for (const slot of ['original', 'revised'] as const) {
+      const file = files[slot];
+      if (!file) continue;
+      try {
+        const draft = await readDraft(file);
+        setDrafts((d) => ({ ...d, [slot]: draft }));
+      } catch (err) {
+        const message = err instanceof DocxReadError ? err.message : 'The file couldn’t be opened. Try saving it again in Word as a .docx.';
+        setDrafts((d) => ({ ...d, [slot]: null }));
+        setLoadError({ slot, message });
+        return;
+      }
     }
   }
 
   function loadSamples() {
     setLoadError(null);
+    setAddTo(null);
     setDrafts({
-      original: { name: 'Equipment lease – draft 1', doc: sampleOriginal, layout: sampleLayout },
-      revised: { name: 'Equipment lease – draft 2', doc: sampleRevised, layout: sampleLayout },
+      original: { name: 'Equipment lease – draft 1', doc: sampleOriginal, layout: sampleLayout, sample: true, date: dateOf(sampleOriginal.paragraphs, undefined) },
+      revised: { name: 'Equipment lease – draft 2', doc: sampleRevised, layout: sampleLayout, sample: true, date: dateOf(sampleRevised.paragraphs, undefined) },
     });
+  }
+
+  /** The comparison of two drafts of a project: the one already made, or a new one. */
+  function runFor(projectId: number, original: ProjectDraft, revised: ProjectDraft, list = runs): { run: Run; isNew: boolean } {
+    const found = list.find((r) => r.originalId === original.id && r.revisedId === revised.id);
+    if (found) return { run: found, isNew: false };
+    return {
+      isNew: true,
+      run: {
+        id: nextId(list),
+        projectId,
+        originalId: original.id,
+        revisedId: revised.id,
+        author: CURRENT_USER,
+        notes: [],
+        seen: [],
+        at: null,
+        redline: compareDocuments(original.doc, revised.doc),
+        original,
+        revised,
+        comparedAt: new Date(),
+      },
+    };
   }
 
   function compare() {
     const { original, revised } = drafts;
     if (!original || !revised) return;
-    const id = (runs.at(-1)?.id ?? 0) + 1;
-    const run: Run = {
-      id,
-      author: CURRENT_USER,
-      notes: [],
-      redline: compareDocuments(original.doc, revised.doc),
-      original,
-      revised,
-      comparedAt: new Date(),
-    };
-    setRuns((rs) => [...rs, run]);
+    // Into the project being added to, or a new project named after the drafts.
+    let ids = nextId(allDrafts());
+    const now = new Date().toISOString();
+    const asProjectDraft = (d: Draft): ProjectDraft => (isProjectDraft(d) ? d : { ...d, id: ids++, addedAt: now });
+    const a = asProjectDraft(original);
+    const b = asProjectDraft(revised);
+    const target = addTo !== null ? projects.find((p) => p.id === addTo) : undefined;
+    const proj: Project = target
+      ? { ...target, drafts: sortDrafts([...target.drafts.filter((d) => d.id !== a.id && d.id !== b.id), a, b]) }
+      : { id: nextId(projects), name: projectName(revised.name), drafts: sortDrafts([a, b]) };
+    const { run, isNew } = runFor(proj.id, a, b);
+
+    // Copies of the two pages, taken before the Compare page goes, to fly into the review.
+    const carried = captureDraftPages();
+    if (carried) beginFlight();
+    // Rendered at once, so the flight can find the review's pages.
+    flushSync(() => {
+      setProjects((ps) => (target ? ps.map((p) => (p.id === proj.id ? proj : p)) : [...ps, proj]));
+      if (isNew) setRuns((rs) => [...rs, run]);
+      setCurrentId(run.id);
+      setProjectId(proj.id);
+      setAddTo(null);
+      setDrafts({ original: null, revised: null });
+      setArriving(carried !== null);
+      setDocView('stack'); // a new comparison opens on its list of changes
+      setTab('review');
+      setScreen('project');
+    });
+    if (carried) void flyToReview(carried, 'stack').finally(() => setArriving(false));
+  }
+
+  function select(runId: number, block: number) {
+    setRuns((rs) =>
+      rs.map((r) => (r.id === runId ? { ...r, at: block, seen: r.seen.includes(block) ? r.seen : [...r.seen, block] } : r)),
+    );
+  }
+
+  /** The usual next round: a new draft for this project, compared with its latest. */
+  function addDraft(p: Project) {
+    setDrafts({ original: p.drafts.at(-1) ?? null, revised: null });
+    setAddTo(p.id);
+    setLoadError(null);
+    setScreen('compare');
+  }
+
+  /**
+   * Between a project's Home and the Compare page, the latest draft's page moves: adding a draft, the Home preview grows
+   * into the Compare page's first page (the empty page for the new one appears beside it); going back, it shrinks back
+   * into the preview. A view transition (app.css "New draft"). The class stays while either screen is up, so neither
+   * page replays its own entrance once the transition ends. Straight there without the API or motion.
+   */
+  const morphing = useRef(false);
+  function morph(update: () => void) {
+    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
+    morphing.current = true;
+    document.documentElement.classList.add('morph-new-draft');
+    const t = document.startViewTransition(() => flushSync(update));
+    void t.finished.finally(() => (morphing.current = false));
+  }
+  useEffect(() => {
+    if (!morphing.current && screen !== 'compare' && !(screen === 'project' && tab === 'home')) {
+      document.documentElement.classList.remove('morph-new-draft');
+    }
+  }, [screen, tab]);
+  const growToCompare = (p: Project) => morph(() => addDraft(p));
+
+  /** Leaves the Compare page without adding a draft: back to the project's Home. */
+  function backFromAdding() {
+    const id = addTo;
+    if (id === null) return;
+    morph(() => {
+      setDrafts({ original: null, revised: null });
+      setAddTo(null);
+      setLoadError(null);
+      setProjectId(id);
+      setTab('home');
+      setScreen('project');
+    });
+  }
+
+  function openRun(id: number, block?: number) {
+    const run = runs.find((r) => r.id === id);
     setCurrentId(id);
-    setScreen('result');
+    if (run) setProjectId(run.projectId);
+    if (block !== undefined) select(id, block);
+    setTab('review');
+    setScreen('project');
+  }
+
+  /** From the timeline: the comparison of two drafts, made now if it hasn't been. */
+  function openPair(p: Project, original: ProjectDraft, revised: ProjectDraft) {
+    const { run, isNew } = runFor(p.id, original, revised);
+    if (isNew) setRuns((rs) => [...rs, run]);
+    setCurrentId(run.id);
+    setProjectId(p.id);
+    setDocView('stack');
+    setTab('review');
+    setScreen('project');
+  }
+
+  /**
+   * Settings' Start Over: every project and comparison gone, and one new project holding only the first sample draft,
+   * so a project can be seen at its start.
+   */
+  function startOver() {
+    const first: ProjectDraft = {
+      name: 'Equipment lease – draft 1',
+      doc: sampleOriginal,
+      layout: sampleLayout,
+      sample: true,
+      date: dateOf(sampleOriginal.paragraphs, undefined),
+      id: 1,
+      addedAt: new Date().toISOString(),
+    };
+    setProjects([{ id: 1, name: projectName(first.name), drafts: [first] }]);
+    setRuns([]);
+    setCurrentId(null);
+    setDrafts({ original: null, revised: null });
+    setAddTo(null);
+    openProject(1);
+  }
+
+  function openProject(id: number) {
+    setProjectId(id);
+    setTab('home');
+    setScreen('project');
+  }
+
+  /** The Review tab shows the project's comparison last open, or else its two latest drafts. */
+  function showTab(next: ProjectTab) {
+    if (next === 'review' && project && current?.projectId !== project.id) {
+      const [a, b] = project.drafts.slice(-2);
+      if (a && b) return openPair(project, a, b);
+    }
+    setTab(next);
+  }
+
+  /** Changes the review's view. Going side by side, the stack's two top pages fly apart into place. */
+  function setView(v: DocView) {
+    if (v === 'side' && docView === 'stack') {
+      const carried = captureStack();
+      if (carried) document.documentElement.classList.add('page-flight');
+      setDocView('side');
+      if (carried) void flyToReview(carried, 'side');
+    } else {
+      setDocView(v);
+    }
+  }
+
+  function setDraftDate(p: Project, draftId: number, iso: string) {
+    setProjects((ps) =>
+      ps.map((x) =>
+        x.id === p.id
+          ? { ...x, drafts: sortDrafts(x.drafts.map((d) => (d.id === draftId ? { ...d, date: { iso, source: 'edited' } } : d))) }
+          : x,
+      ),
+    );
+  }
+
+  function renameProject(p: Project, name: string) {
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, name } : x)));
+  }
+
+  function describeProject(p: Project, description: string) {
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, description } : x)));
   }
 
   function addNote(runId: number, text: string) {
     setRuns((rs) => rs.map((r) => (r.id === runId ? { ...r, notes: [...r.notes, { text, at: new Date() }] } : r)));
   }
 
-  const showing = screen === 'result' && result ? result : null;
+  const place = screen === 'project' && !project ? 'compare' : screen;
+  const reviewing = screen === 'project' && tab === 'review' && current && project && current.projectId === project.id ? current : null;
+  // Home, unless a comparison of this project is open in Review.
+  const home = screen === 'project' && !reviewing;
 
-  return (
-    <div className="shell">
-      {/* Ink sidebar: the design system's tone that tells Redline apart from Hours Check (DESIGN.md §3). */}
-      <aside className="sidebar ink">
-        <div>
-          <div className="wordmark">
-            <span className="logo-mark" aria-hidden="true">
-              <Icon d="M4 3h6l4 4v10H4z M10 3v4h4 M7 10h4 M7 13h2" size={16} />
-            </span>
-            <span className="wordmark-text">
-              <b>Redline</b>
-            </span>
-          </div>
-          <nav className="side-links">
-            <button className="side-link" aria-current={screen === 'new' ? 'page' : undefined} onClick={() => setScreen('new')}>
-              <Icon d="M10 4v12 M4 10h12" />
-              New Comparison
-            </button>
-          </nav>
-          <div className="side-section">
-            {result ? (
-              <button
-                className="side-link"
-                aria-current={screen === 'result' ? 'page' : undefined}
-                onClick={() => setScreen('result')}
-                title={`${result.revised.name} compared with ${result.original.name}`}
-              >
-                <span className={`side-dot ${changeCount(result.redline) > 0 ? 'blue' : 'green'}`} aria-hidden="true" />
-                <span className="side-text">
-                  <span className="side-name">{result.revised.name}</span>
-                  <span className="side-sub">{plural(changeCount(result.redline), 'change')}</span>
-                </span>
-              </button>
-            ) : (
-              <p className="side-empty">Comparisons you run show here until you close the tab.</p>
-            )}
-          </div>
-        </div>
-      </aside>
-
-      <main className="main">
-        <header className="topbar">
-          <nav className="crumbs" aria-label="Breadcrumbs">
-            <span className="crumb">
-              <span className="crumb-mark" aria-hidden="true" />
-              Redline
-            </span>
-            <span className="crumb-sep">/</span>
-            {showing ? (
-              <>
-                <span className="crumb">Comparison</span>
-                <span className="crumb-sep">/</span>
-                <span className="crumb">
-                  <span aria-current="page">{showing.revised.name}</span>
-                </span>
-              </>
-            ) : (
-              <span className="crumb">
-                <span aria-current="page">New Comparison</span>
-              </span>
-            )}
-          </nav>
-        </header>
-        {showing ? (
-          // Keyed by the run, so every comparison plays its entrance again.
-          <Results
-            key={showing.comparedAt.getTime()}
-            result={showing}
-            runs={runs}
-            docView={docView}
-            onDocView={setDocView}
-            onAddNote={addNote}
-            onOpen={setCurrentId}
-          />
-        ) : (
-          <NewComparison
-            drafts={drafts}
-            loadError={loadError}
-            onFile={(slot, file) => void loadFile(slot, file)}
-            onSamples={loadSamples}
-            onCompare={compare}
-          />
-        )}
-      </main>
-    </div>
-  );
-}
-
-function NewComparison({
-  drafts,
-  loadError,
-  onFile,
-  onSamples,
-  onCompare,
-}: {
-  drafts: Record<Slot, Draft | null>;
-  loadError: { slot: Slot; message: string } | null;
-  onFile: (slot: Slot, file: File | undefined) => void;
-  onSamples: () => void;
-  onCompare: () => void;
-}) {
-  const ready = drafts.original !== null && drafts.revised !== null;
   return (
     <>
-      <div className="head">
-        <div className="head-text">
-          <h1>Compare Drafts</h1>
-          <p className="sub">Marks every change between two drafts of a document: insertions highlighted green, deletions red and struck through.</p>
-        </div>
-      </div>
-      <div className="content">
-        <section className="card drafts-card">
-          <div className="card-head">
-            <div>
-              <h2>Drafts</h2>
-            </div>
-            <button className="text-btn" onClick={onSamples}>
-              Use sample drafts
-            </button>
-          </div>
-          <div className="card-body grid-2">
-            {(['original', 'revised'] as const).map((slot) => (
-              <FilePick key={slot} slot={slot} draft={drafts[slot]} onFile={(f) => onFile(slot, f)} />
-            ))}
-          </div>
-          <div className="card-foot">
-            <span className="dim small">
-              {!ready && 'Choose both drafts to compare them.'}
-            </span>
-            <button className="btn primary lg" disabled={!ready} onClick={onCompare}>
-              Compare Drafts
-            </button>
-          </div>
-        </section>
-        {loadError && (
-          <Notice kind="err" lead={`Couldn’t read the ${SLOT_LABEL[loadError.slot].toLowerCase()}.`}>
-            {loadError.message}
-          </Notice>
-        )}
-      </div>
-    </>
-  );
-}
+      <Sidebar
+        place={place}
+        projects={projects}
+        runs={runs}
+        currentProjectId={projectId}
+        onNewProject={() => {
+          setDrafts({ original: null, revised: null });
+          setAddTo(null);
+          setLoadError(null);
+          setScreen('compare');
+        }}
+        onOpenProject={openProject}
+        onSettings={() => setScreen('settings')}
+      />
 
-function FilePick({ slot, draft, onFile }: { slot: Slot; draft: Draft | null; onFile: (f: File | undefined) => void }) {
-  const [over, setOver] = useState(false);
-  return (
-    <div className="field">
-      {SLOT_LABEL[slot]}
-      <label
-        className={['file-pick', draft && 'chosen', over && 'over'].filter(Boolean).join(' ')}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          onFile(e.dataTransfer.files[0]);
-        }}
-      >
-        <input
-          type="file"
-          className="sr-only"
-          accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          onChange={(e) => {
-            onFile(e.target.files?.[0]);
-            e.target.value = ''; // so choosing the same file again reloads it
+      {screen === 'project' && project ? (
+        <main className="screen project-screen">
+          {home ? (
+            <ProjectHome
+              key={project.id}
+              project={project}
+              runs={runs}
+              onOpenPair={(a, b) => openPair(project, a, b)}
+              onSetDate={(draftId, iso) => setDraftDate(project, draftId, iso)}
+              onReview={() => showTab('review')}
+              onAddDraft={() => growToCompare(project)}
+              onRename={(name) => renameProject(project, name)}
+              onDescribe={(d) => describeProject(project, d)}
+            />
+          ) : reviewing ? (
+            // Keyed by the run, so every comparison plays its entrance again.
+            <ReviewPage
+              key={reviewing.id}
+              run={reviewing}
+              docView={docView}
+              onDocView={setView}
+              onSelect={(block) => select(reviewing.id, block)}
+              onCompareNext={() => addDraft(project)}
+              arriving={arriving}
+            />
+          ) : null}
+        </main>
+      ) : screen === 'settings' ? (
+        <SettingsPage onStartOver={startOver} />
+      ) : screen === 'activity' ? (
+        <main className="screen history">
+          <header className="page-head screen-head">
+            <div className="page-head-text">
+              <h1 className="page-title">Activity</h1>
+              <p className="page-sub">Comparisons and the notes written about them. Kept in this browser.</p>
+            </div>
+          </header>
+          {current ? (
+            <Activity
+              runs={runs}
+              currentId={current.id}
+              onAddNote={addNote}
+              onOpen={(id) => openRun(id)}
+              onJump={(block) => openRun(current.id, block)}
+            />
+          ) : (
+            <div className="card empty-state">
+              <p className="page-empty">Nothing compared yet. Comparisons and the notes you write about them show here.</p>
+              <button className="btn primary" onClick={() => setScreen('compare')}>
+                <FilePlus size={15} strokeWidth={1.7} aria-hidden="true" />
+                Compare drafts
+              </button>
+            </div>
+          )}
+        </main>
+      ) : (
+        <ComparePage
+          drafts={drafts}
+          loadError={loadError}
+          runs={runs}
+          addingTo={addTo !== null ? (projects.find((p) => p.id === addTo)?.name ?? null) : null}
+          onFiles={(files) => void loadFiles(files)}
+          onClear={(slot) => setDrafts((d) => ({ ...d, [slot]: null }))}
+          onSwap={() => setDrafts((d) => ({ original: d.revised, revised: d.original }))}
+          onSamples={loadSamples}
+          onCompare={compare}
+          onBack={backFromAdding}
+          onSampleRevision={() => {
+            const name = projects.find((p) => p.id === addTo)?.name || 'Sample';
+            setLoadError(null);
+            setDrafts((d) => (d.original ? { ...d, revised: sampleRevision(d.original, `${name} – sample draft`) } : d));
           }}
         />
-        <span className="file-icon" aria-hidden="true">
-          <Icon d="M5 2.5h6.5l4 4v11H5z M11.5 2.5v4h4 M7.5 10h5 M7.5 13h5" />
-        </span>
-        <span className="file-text">
-          <span className="file-name">{draft ? draft.name : 'Choose a .docx file'}</span>
-          <span className="file-sub">
-            {draft ? `${plural(draft.doc.paragraphs.length, 'paragraph')} · ${pageName(draft.layout)}` : 'or drop it here'}
-          </span>
-        </span>
-        <span className="btn small" aria-hidden="true">
-          {draft ? 'Change' : 'Browse'}
-        </span>
-      </label>
-    </div>
-  );
-}
-
-function pageName(layout: DocLayout): string {
-  const { font } = layout;
-  return [font.family, font.sizePt && `${font.sizePt} pt`].filter(Boolean).join(' ') || 'Default font';
-}
-
-function changeCount(redline: Redline): number {
-  const s = redline.stats;
-  return s.paragraphsModified + s.paragraphsInserted + s.paragraphsDeleted;
-}
-
-function Results({
-  result,
-  runs,
-  docView,
-  onDocView,
-  onAddNote,
-  onOpen,
-}: {
-  result: Run;
-  runs: Run[];
-  docView: DocView;
-  onDocView: (v: DocView) => void;
-  onAddNote: (runId: number, text: string) => void;
-  onOpen: (runId: number) => void;
-}) {
-  const { redline, original, revised, comparedAt } = result;
-  const s = redline.stats;
-  const changed = changeCount(redline);
-  const [tab, setTab] = useState<TabId>(docView);
-  const [focus, setFocus] = useState<Focus | null>(null);
-
-  function openTab(next: TabId) {
-    if (next === tab) return;
-    setTab(next);
-    if (next !== 'changes' && next !== 'activity') onDocView(next);
-  }
-
-  function jumpTo(block: number) {
-    openTab(docView);
-    setFocus((f) => ({ block, nonce: (f?.nonce ?? 0) + 1 }));
-  }
-
-  const tabs: { id: TabId; label: string; count?: number }[] = [
-    { id: 'side', label: 'Side by side' },
-    { id: 'inline', label: 'Inline redline' },
-    { id: 'changes', label: 'Changes', count: changed },
-    { id: 'activity', label: 'Activity' },
-  ];
-
-  return (
-    <>
-      <div className="head">
-        <div className="head-text">
-          <h1>{revised.name}</h1>
-          <p className="sub">
-            Compared with {original.name} · {formatUtc(comparedAt)}
-          </p>
-        </div>
-        <div className="head-actions">
-          {changed === 0 ? (
-            <span className="status green">No differences</span>
-          ) : (
-            <span className="change-tags">
-              {s.paragraphsModified > 0 && <span className="tag blue">{formatCount(s.paragraphsModified)} edited</span>}
-              {s.paragraphsInserted > 0 && <span className="tag green">{formatCount(s.paragraphsInserted)} added</span>}
-              {s.paragraphsDeleted > 0 && <span className="tag red">{formatCount(s.paragraphsDeleted)} removed</span>}
-            </span>
-          )}
-        </div>
-      </div>
-      <Tabs tabs={tabs} active={tab} onChange={openTab} />
-      <div key={tab} className={tab === 'changes' ? 'content' : 'content fill'} role="tabpanel">
-        {tab === 'side' && <SideBySideView blocks={redline.blocks} original={original} revised={revised} focus={focus} />}
-        {tab === 'inline' && <InlineView blocks={redline.blocks} revised={revised} focus={focus} />}
-        {tab === 'changes' && <ChangesTab result={result} onJump={jumpTo} docView={docView} />}
-        {tab === 'activity' && (
-          <Activity runs={runs} currentId={result.id} onAddNote={onAddNote} onOpen={onOpen} onJump={jumpTo} />
-        )}
-      </div>
+      )}
     </>
-  );
-}
-
-function ChangesTab({ result, onJump, docView }: { result: Result; onJump: (block: number) => void; docView: DocView }) {
-  const { redline, original, revised } = result;
-  const s = redline.stats;
-  const changed = changeCount(redline);
-  const blocks = redline.blocks;
-  const counts: Record<ChangeKind, number> = { modify: s.paragraphsModified, insert: s.paragraphsInserted, delete: s.paragraphsDeleted };
-  const [shown, setShown] = useState<Record<ChangeKind, boolean>>({ modify: true, insert: true, delete: true });
-  const rows = blocks.flatMap((block, index) => (block.kind !== 'equal' && shown[block.kind] ? [{ block, index }] : []));
-
-  return (
-    <>
-      <div className="kpi-grid">
-        <Kpi
-          label="Paragraphs changed"
-          value={formatCount(changed)}
-          sub={`of ${plural(blocks.length, 'paragraph')} across both drafts`}
-          help="Edited, added and removed paragraphs."
-          icon={<Icon d="M4 5h12 M4 10h12 M4 15h7" />}
-        />
-        <Kpi
-          label="Words inserted"
-          value={formatCount(s.wordsInserted)}
-          sub={`new in ${revised.name}`}
-          icon={<Icon d="M10 5v10 M5 10h10" />}
-        />
-        <Kpi
-          label="Words deleted"
-          value={formatCount(s.wordsDeleted)}
-          sub={`only in ${original.name}`}
-          icon={<Icon d="M5 10h10" />}
-        />
-        <Kpi
-          label="Paragraphs unchanged"
-          value={formatCount(blocks.length - changed)}
-          sub="same text in both drafts"
-          help="Paragraphs whose text is the same in both drafts. Spacing differences are ignored."
-          icon={<Icon d="M5 10.5l3 3 7-7" />}
-        />
-      </div>
-      <section className="card table-card">
-        <div className="card-head">
-          <div>
-            <h2>Changes</h2>
-            <p className="card-sub">Every paragraph that differs, in the order it appears.</p>
-          </div>
-          <div className="filter-tags" role="group" aria-label="Show changes of kind">
-            {(Object.keys(CHANGE_LABEL) as ChangeKind[]).map((k) => (
-              <button
-                key={k}
-                className={`tag ${CHANGE_COLOR[k]}`}
-                aria-pressed={shown[k]}
-                onClick={() => setShown({ ...shown, [k]: !shown[k] })}
-              >
-                {CHANGE_LABEL[k]} <span className="filter-count">{formatCount(counts[k])}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-        {changed === 0 ? (
-          <p className="card-body">The two drafts have the same text.</p>
-        ) : rows.length === 0 ? (
-          <p className="card-body">No changes of the kinds selected.</p>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th className="num" title="Paragraph number in the revised draft; for removed paragraphs, in the original">
-                  Paragraph
-                </th>
-                <th>Change</th>
-                <th>Text</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(({ block, index }) => (
-                <tr key={index} className="clickable" onClick={() => onJump(index)}>
-                  <td className="num">
-                    {block.kind === 'delete' ? `was ${formatCount(block.originalIndex + 1)}` : formatCount(block.revisedIndex + 1)}
-                  </td>
-                  <td>
-                    <span className={`tag ${CHANGE_COLOR[block.kind as ChangeKind]}`}>{CHANGE_LABEL[block.kind as ChangeKind]}</span>
-                  </td>
-                  <td className="redline-text">
-                    <BlockText block={block} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <p className="table-caption">
-          Select a row to see it in place on the {docView === 'side' ? 'Side by side' : 'Inline redline'} tab.
-        </p>
-      </section>
-    </>
-  );
-}
-
-/** A 20px outlined icon from one path. */
-function Icon({ d, size = 18 }: { d: string; size?: number }): ReactNode {
-  return (
-    <svg width={size} height={size} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={d} />
-    </svg>
   );
 }
