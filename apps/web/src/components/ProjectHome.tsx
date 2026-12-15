@@ -26,6 +26,7 @@ export function ProjectHome({
   onDescribe,
   onReview,
   onAddDraft,
+  onCompareExisting,
 }: {
   project: Project;
   runs: Run[];
@@ -38,6 +39,8 @@ export function ProjectHome({
   onReview: () => void;
   /** A newer draft for the project, compared with the latest: the preview grows into the Compare page's first page. */
   onAddDraft: () => void;
+  /** Two drafts already in the project: the Compare page with the latest on the right, the other picked on a timeline. */
+  onCompareExisting: () => void;
 }) {
   const latest = project.drafts.at(-1);
   const previous = project.drafts.at(-2);
@@ -45,7 +48,7 @@ export function ProjectHome({
   const actions = [
     { label: 'Review Draft', Icon: ListChecks, onClick: onReview, disabled: !canReview },
     { label: 'Add New Draft', Icon: FilePlus, onClick: onAddDraft, disabled: false },
-    { label: 'Compare Drafts', Icon: Columns2, onClick: () => fold.pass(), disabled: !canReview },
+    { label: 'Compare Existing', Icon: Columns2, onClick: onCompareExisting, disabled: !canReview },
   ];
   const scroller = useRef<HTMLElement>(null);
   const hero = useRef<HTMLDivElement>(null);

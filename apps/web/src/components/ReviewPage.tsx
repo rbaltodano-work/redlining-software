@@ -1,14 +1,17 @@
-// A project's Review tab. Stack: the list of changes on the left, one at a time, and on the right the revised draft, marked up,
-// lying on top of the original (its corner showing). The primary button is always the next step: "Next change"
-// while there are changes left, then "Add next draft". Clicking the corner of the page beneath lays the two
-// drafts side by side and closes the list; "Changes" (or Escape) brings it back. The top page is left to reading
-// and selecting text. J and K step through from anywhere.
-import { summarizeChanges, type Block, type ChangeSummary } from '@redline/diff-core';
-import { Check, ChevronUp, FilePlus } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
+// A project's Review tab. The list of changes stays on the left, one at a time. On the right, the drafts: stacked, the
+// revised draft marked up and lying on top of the original (its corner showing), or side by side. The primary button
+// is always the next step: "Next change" while there are changes left, then "Add next draft". Clicking the corner of
+// the page beneath lays the two drafts side by side, beside the list; Escape stacks them again. The top page is left
+// to reading and selecting text. J and K step through from anywhere.
+import { summarizeChanges, type Block } from '@redline/diff-core';
+import { ChevronUp, FilePlus, PenLine } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { DocView, Run } from '../model.ts';
+import { ALL_KINDS, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
+import { PanelHead } from './SidePanel.tsx';
 import { Notice, formatCount, plural } from './ui.tsx';
 import { PageSheet } from './DraftPage.tsx';
+import { ExportMenu } from './ExportMenu.tsx';
 import { SideBySideView, StackView, type Focus } from './Viewers.tsx';
 import { RevealContext, revealDelay, type Reveal } from './RedlineView.tsx';
 
@@ -19,25 +22,16 @@ const REVEAL_START_FLOWN = 800;
 const REVEAL_STEP = 60;
 const REVEAL_SPAN = 3000;
 
-type Kind = ChangeSummary['kind'];
-const KIND_LABEL: Record<Kind, string> = {
-  modify: 'Edited',
-  insert: 'Added',
-  delete: 'Removed',
-};
-const KIND_COLOR: Record<Kind, string> = {
-  modify: 'var(--t-blue-dot)',
-  insert: 'var(--t-green-dot)',
-  delete: 'var(--t-red-dot)',
-};
-const KINDS: Kind[] = ['modify', 'insert', 'delete'];
-
 export function ReviewPage({
   run,
   docView,
   onDocView,
   onSelect,
   onCompareNext,
+  onNewDraft,
+  resuming = false,
+  back,
+  numbers,
   arriving = false,
 }: {
   run: Run;
@@ -48,20 +42,30 @@ export function ReviewPage({
   onSelect: (block: number) => void;
   /** Starts a new comparison with this revised draft as the original. */
   onCompareNext: () => void;
-  /** The draft pages are still flying in: hold the drafts at their first page until they land. */
+  /** Opens the editor on the revised draft, to write the next draft by changing it. */
+  onNewDraft: () => void;
+  /** A new draft from this one is already under way in the editor: the button carries on with it. */
+  resuming?: boolean;
+  /** Where the button above the title goes: the screen Review was opened from. */
+  back: { label: string; onBack: () => void };
+  /** The two drafts' numbers in their project, for the panel's "Draft 4 · Compared with Draft 3". */
+  numbers?: { original: number; revised: number };
+  /** Pages are flying in (from Compare, or apart into side by side): hold the drafts at their first page until they
+   * land, so the copies land on pages that stay put; then the drafts glide to the current change. */
   arriving?: boolean;
 }) {
   const { redline, original, revised } = run;
   const summaries = useMemo(() => summarizeChanges(redline), [redline]);
   const seen = useMemo(() => new Set(run.seen), [run.seen]);
-  const [shown, setShown] = useState<Record<Kind, boolean>>({
-    modify: true,
-    insert: true,
-    delete: true,
-  });
+  const [shown, setShown] = useState<Record<Kind, boolean>>(ALL_KINDS);
   const visible = summaries.filter((s) => shown[s.kind]);
-  // Opened by the pages flying in: the screen and its pages skip their own entrance, now and when the flight ends.
+  // Opened by the pages flying in (from Compare): the changes start drawing a little later.
   const [flown] = useState(arriving);
+  // Pages have flown in, at opening or apart into side by side: from then on the screen and its pages skip their own
+  // entrance, so it neither plays under the copies (moving where they land) nor replays once they have. Set during
+  // render, so the side-by-side pages are drawn without it from the first frame.
+  const [flewIn, setFlewIn] = useState(arriving);
+  if (arriving && !flewIn) setFlewIn(true);
   const [t0] = useState(() => performance.now());
   // Kept across recomputes of the reveal, so marks already drawn don't play again.
   const [started] = useState(() => new WeakMap<Block, Map<string, number>>());
@@ -74,11 +78,6 @@ export function ReviewPage({
   }, [t0, flown, summaries, redline, started, last]);
   const [focus, setFocus] = useState<Focus | null>(run.at === null ? null : { block: run.at, nonce: 0 });
 
-  const counts = useMemo(() => {
-    const c: Record<Kind, number> = { modify: 0, insert: 0, delete: 0 };
-    for (const s of summaries) c[s.kind]++;
-    return c;
-  }, [summaries]);
   const reviewed = summaries.filter((s) => seen.has(s.block)).length;
   const allReviewed = summaries.length > 0 && reviewed === summaries.length;
 
@@ -152,95 +151,84 @@ export function ReviewPage({
   const position = index >= 0 ? `${formatCount(index + 1)} of ${formatCount(visible.length)}` : plural(visible.length, 'change');
 
   return (
-    <div className={flown ? 'review flown' : 'review'}>
-      <div className={docView === 'side' ? 'review-body spread' : 'review-body'}>
-        {docView === 'stack' && (
-          <aside className="changes-panel" aria-label="Changes">
-            <div className="changes-head">
-              <h1 className="review-doc-title">{revised.name}</h1>
+    <div className={flewIn ? 'review flown' : 'review'}>
+      <div className="review-body">
+        <aside className="changes-panel side-panel" aria-label="Changes">
+          <PanelHead
+            back={back}
+            title={<h1 className="side-title">{revised.name}</h1>}
+            sub={
+              numbers ? (
+                <>
+                  <span className="draft-tag">Draft {formatCount(numbers.revised)}</span>
+                  Compared with Draft {formatCount(numbers.original)}
+                </>
+              ) : (
+                <>Compared with {original.name}</>
+              )
+            }
+            actions={<ExportMenu run={run} />}
+            mode="review"
+            onMode={(m) => m === 'edit' && onNewDraft()}
+          />
+          {summaries.length > 0 && (
+            <section className="side-section">
+              <KindFilter summaries={summaries} shown={shown} onShown={setShown} />
+            </section>
+          )}
+          <h2 className="side-label side-label-list">
+            Changes <span className="side-count">{formatCount(summaries.length)}</span>
+          </h2>
+
+          {summaries.length === 0 ? (
+            <div className="changes-empty">
+              <Notice kind="ok" lead="No differences.">
+                The two drafts have the same text.
+              </Notice>
+            </div>
+          ) : visible.length === 0 ? (
+            <p className="changes-empty dim">No changes of the kinds selected.</p>
+          ) : (
+            <ol className="changes-list side-list" ref={listRef}>
+              {visible.map((s) => (
+                <RevealItem key={s.block} reveal={reveal} at={reveal.delays.get(redline.blocks[s.block]!) ?? 0}>
+                  <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} onOpen={() => open(s.block)} />
+                </RevealItem>
+              ))}
+            </ol>
+          )}
+
+          <div className="changes-foot side-foot">
+            <div className="changes-nav">
+              <span className="changes-pos">
+                {summaries.length > 0 && index >= 0 && <ProgressRing value={(index + 1) / visible.length} />}
+                {summaries.length > 0 && <span aria-label={index >= 0 ? `Change ${position}` : undefined}>{position}</span>}
+              </span>
               {summaries.length > 0 && (
-                <div className="kind-filter">
-                  <span className="kind-filter-label" id="kind-filter-label">
-                    Show
-                  </span>
-                  <div className="chips" role="group" aria-labelledby="kind-filter-label">
-                    {KINDS.filter((k) => counts[k] > 0).map((k) => (
-                      <button
-                        key={k}
-                        className={shown[k] ? 'chip on' : 'chip'}
-                        aria-pressed={shown[k]}
-                        style={{ '--c': KIND_COLOR[k] } as CSSProperties}
-                        onClick={() => setShown({ ...shown, [k]: !shown[k] })}
-                      >
-                        <span className="swatch" aria-hidden="true" />
-                        {KIND_LABEL[k]} <span className="kind-count">{formatCount(counts[k])}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {visible.length < summaries.length && (
-                    <div className="status-bar" aria-live="polite">
-                      <span>
-                        {formatCount(summaries.length - visible.length)} of {formatCount(summaries.length)} hidden
-                      </span>
-                      <button className="text-btn" onClick={() => setShown({ modify: true, insert: true, delete: true })}>
-                        Show all
-                      </button>
-                    </div>
-                  )}
-                </div>
+                <button
+                  className="icon-btn"
+                  onClick={go.current.prev}
+                  disabled={!prevChange}
+                  aria-label="Previous change"
+                  title="Previous change (K)"
+                >
+                  <ChevronUp size={16} strokeWidth={1.7} aria-hidden="true" />
+                </button>
+              )}
+              {summaries.length === 0 || (allReviewed && index === visible.length - 1) ? (
+                <button className="btn primary" onClick={onCompareNext}>
+                  <FilePlus size={15} strokeWidth={1.7} aria-hidden="true" />
+                  Add next draft
+                </button>
+              ) : (
+                <button className="btn primary" onClick={go.current.next} disabled={!nextChange}>
+                  {index === visible.length - 1 ? 'Next unreviewed' : 'Next change'}
+                  <kbd aria-hidden="true">J</kbd>
+                </button>
               )}
             </div>
-
-            {summaries.length === 0 ? (
-              <div className="changes-empty">
-                <Notice kind="ok" lead="No differences.">
-                  The two drafts have the same text.
-                </Notice>
-              </div>
-            ) : visible.length === 0 ? (
-              <p className="changes-empty dim">No changes of the kinds selected.</p>
-            ) : (
-              <ol className="changes-list" ref={listRef}>
-                {visible.map((s) => (
-                  <li key={s.block} style={{ animationDelay: revealDelay(reveal, reveal.delays.get(redline.blocks[s.block]!) ?? 0) }}>
-                    <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} onOpen={() => open(s.block)} />
-                  </li>
-                ))}
-              </ol>
-            )}
-
-            <div className="changes-foot">
-              <div className="changes-nav">
-                <span className="changes-pos">
-                  {summaries.length > 0 && index >= 0 && <ProgressRing value={(index + 1) / visible.length} />}
-                  {summaries.length > 0 && <span aria-label={index >= 0 ? `Change ${position}` : undefined}>{position}</span>}
-                </span>
-                {summaries.length > 0 && (
-                  <button
-                    className="icon-btn"
-                    onClick={go.current.prev}
-                    disabled={!prevChange}
-                    aria-label="Previous change"
-                    title="Previous change (K)"
-                  >
-                    <ChevronUp size={16} strokeWidth={1.7} aria-hidden="true" />
-                  </button>
-                )}
-                {summaries.length === 0 || (allReviewed && index === visible.length - 1) ? (
-                  <button className="btn primary" onClick={onCompareNext}>
-                    <FilePlus size={15} strokeWidth={1.7} aria-hidden="true" />
-                    Add next draft
-                  </button>
-                ) : (
-                  <button className="btn primary" onClick={go.current.next} disabled={!nextChange}>
-                    {index === visible.length - 1 ? 'Next unreviewed' : 'Next change'}
-                    <kbd aria-hidden="true">J</kbd>
-                  </button>
-                )}
-              </div>
-            </div>
-          </aside>
-        )}
+          </div>
+        </aside>
 
         <RevealContext.Provider value={reveal}>
         <section className="review-docs" aria-label="Drafts" onClick={docView === 'stack' ? onStackClick : undefined}>
@@ -249,7 +237,7 @@ export function ReviewPage({
               blocks={redline.blocks}
               original={original}
               revised={revised}
-              focus={focus}
+              focus={arriving ? null : focus}
               current={run.at}
               onPick={(b) => open(b, false)}
             />
@@ -258,11 +246,16 @@ export function ReviewPage({
               blocks={redline.blocks}
               revised={revised}
               under={<PageSheet draft={original} />}
-              focus={focus}
+              focus={arriving ? null : focus}
               current={run.at}
               onPick={(b) => open(b, false)}
             />
           )}
+          {/* The next draft, written here: the reviewed draft opens in the editor to be changed. */}
+          <button className="btn primary new-draft-btn" onClick={onNewDraft}>
+            <PenLine size={15} strokeWidth={1.7} aria-hidden="true" />
+            {resuming ? 'Continue New Draft' : 'Edit Into New Draft'}
+          </button>
         </section>
         </RevealContext.Provider>
       </div>
@@ -270,27 +263,13 @@ export function ReviewPage({
   );
 }
 
-/** One change: where it is, what changed in a line, and a tick once it has been opened. */
-function ChangeRow({ s, current, seen, onOpen }: { s: ChangeSummary; current: boolean; seen: boolean; onOpen: () => void }) {
-  return (
-    <button className={current ? 'change-row current' : 'change-row'} aria-current={current || undefined} onClick={onOpen}>
-      <span className="change-kind" style={{ '--c': KIND_COLOR[s.kind] } as CSSProperties} aria-hidden="true" />
-      <span className="change-main">
-        <span className="change-where">
-          <span className="change-where-text">{s.clause ?? `Paragraph ${s.paragraph}`}</span>
-          {s.kind !== 'modify' && <span className="mini-tag">{KIND_LABEL[s.kind]}</span>}
-        </span>
-        <span className="change-line">
-          {s.removed && <del>{s.removed}</del>}
-          {s.removed && s.added && <span className="change-arrow"> → </span>}
-          {s.added && <ins>{s.added}</ins>}
-        </span>
-      </span>
-      <span className="change-seen" title={seen ? 'Reviewed' : 'Not reviewed yet'}>
-        {seen ? <Check size={15} strokeWidth={2} aria-label="Reviewed" /> : <span className="sr-only">Not reviewed yet</span>}
-      </span>
-    </button>
-  );
+/** A row of the list, sliding 8px in from the left `at` ms after Review opened (app.css change-row-in). The delay is
+ * set once, when the row appears: rewritten on a later render, it would count from the animation's start and bring
+ * every row still waiting in at once. A row shown again later (a filter, the list reopening) is past its time and
+ * appears at once. */
+function RevealItem({ reveal, at, children }: { reveal: Reveal; at: number; children: ReactNode }) {
+  const [delay] = useState(() => revealDelay(reveal, at));
+  return <li style={{ animationDelay: delay }}>{children}</li>;
 }
 
 /** How far through the list: a small ring that fills clockwise from the top. */

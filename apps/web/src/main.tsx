@@ -9,6 +9,7 @@ import '@fontsource-variable/inter';
 // Headings are Libre Baskerville (Redline only, app.css "headings").
 import '@fontsource/libre-baskerville/400.css';
 import '@fontsource/libre-baskerville/600.css';
+import '@fontsource/libre-baskerville/700.css'; // the pages' draft tags (Figma, Project Kepler)
 import './styles/tokens.css';
 import './styles/components.css';
 import './styles/scrollbars.js';

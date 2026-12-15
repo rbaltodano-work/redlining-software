@@ -4,7 +4,7 @@
 // Known gaps (see docs/decisions.md): automatic list numbering ("1.", "(a)") is not in the text yet,
 // headers, footers, footnotes and comments are skipped, and existing tracked changes are read as if accepted.
 
-import type { DocumentText, Paragraph } from '@redline/diff-core';
+import { normalizeRuns, type DocumentText, type Paragraph, type TextRun } from '@redline/diff-core';
 import { DOMParser, type Element, type Node } from '@xmldom/xmldom';
 import { strFromU8, unzipSync } from 'fflate';
 
@@ -12,6 +12,7 @@ const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const ELEMENT_NODE = 1;
 
 export { findDocumentDate, type FoundDate, type IsoDate } from './dates.ts';
+export { writeRedlineDocx, type RedlineDocxOptions } from './write.ts';
 
 /** A file that can't be read as a Word document. `message` is written for the user. */
 export class DocxReadError extends Error {
@@ -86,9 +87,9 @@ export function readDocx(bytes: Uint8Array): DocxDocument {
   for (let i = 0; i < all.length; i++) {
     const p = all[i];
     if (!p) continue;
-    const text = paragraphText(p);
+    const para = paragraphContent(p);
     // Blank paragraphs are layout, not content; dropping them keeps spacing edits out of the redline.
-    if (text.trim() !== '') paragraphs.push({ text });
+    if (para.text.trim() !== '') paragraphs.push(para);
   }
   const styles = parseXml(files['word/styles.xml']);
   const doc: DocxDocument = { paragraphs, font: readFont(files), spacing: readSpacing(styles), saved: readSaved(files) };
@@ -238,40 +239,72 @@ function childNS(parent: Element, ns: string, localName: string): Element | unde
   return undefined;
 }
 
-/** Text of one w:p, without the text of paragraphs nested inside it (text boxes), which are read on their own. */
-function paragraphText(p: Element): string {
-  let out = '';
-  const walk = (node: Node) => {
+type Format = Omit<TextRun, 'text'>;
+const OFF = new Set(['0', 'false', 'off', 'none']);
+
+/** A run's own bold, italic and underline (w:rPr), on top of what it sits in. Formatting from styles isn't read. */
+function runFormat(r: Element, outer: Format): Format {
+  const rPr = childNS(r, W, 'rPr');
+  if (!rPr) return outer;
+  const f: Format = { ...outer };
+  const on = (name: string) => {
+    const el = childNS(rPr, W, name);
+    if (!el) return undefined;
+    const v = el.getAttributeNS(W, 'val');
+    return v === null || v === '' || !OFF.has(v.toLowerCase());
+  };
+  const b = on('b');
+  const i = on('i');
+  const u = on('u');
+  if (b !== undefined) f.bold = b;
+  if (i !== undefined) f.italic = i;
+  if (u !== undefined) f.underline = u;
+  return f;
+}
+
+/** Text of one w:p, with its runs' bold, italic and underline, without the text of paragraphs nested inside it
+ * (text boxes), which are read on their own. */
+function paragraphContent(p: Element): Paragraph {
+  const runs: TextRun[] = [];
+  const add = (text: string, f: Format) => runs.push({ text, ...f });
+  const walk = (node: Node, f: Format) => {
     for (let child = node.firstChild; child; child = child.nextSibling) {
       if (child.nodeType !== ELEMENT_NODE) continue;
       const el = child as Element;
       if (el.namespaceURI !== W) {
-        walk(el);
+        walk(el, f);
         continue;
       }
       switch (el.localName) {
         case 'p': // nested paragraph: counted separately
         case 'del': // tracked deletion: read the document as if changes were accepted
         case 'moveFrom':
+        case 'rPr':
+        case 'pPr':
+          break;
+        case 'r':
+          walk(el, runFormat(el, f));
           break;
         case 't':
-          out += el.textContent ?? '';
+          add(el.textContent ?? '', f);
           break;
         case 'tab':
-          out += '\t';
+          add('\t', f);
           break;
         case 'br':
         case 'cr':
-          out += '\n';
+          add('\n', f);
           break;
         case 'noBreakHyphen':
-          out += '-';
+          add('-', f);
           break;
         default:
-          walk(el);
+          walk(el, f);
       }
     }
   };
-  walk(p);
-  return out;
+  walk(p, {});
+  const text = runs.map((r) => r.text).join('');
+  const tidy = normalizeRuns(runs);
+  return tidy ? { text, runs: tidy } : { text };
 }

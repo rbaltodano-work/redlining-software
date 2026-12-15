@@ -4,8 +4,9 @@ import type { DocumentText, Redline } from '@redline/diff-core';
 import type { ActivityNote } from './components/Activity.tsx';
 import type { DocLayout } from './components/Pages.tsx';
 
-/** Where a draft's date came from: its own text, Word's "last saved" date, the file's date, or the reviewer. */
-export type DateSource = 'document' | 'saved' | 'file' | 'edited';
+/** Where a draft's date came from: its own text, Word's "last saved" date, the file's date, the reviewer, or the day
+ * it was written in Redline's editor. */
+export type DateSource = 'document' | 'saved' | 'file' | 'edited' | 'written';
 
 export interface DraftDate {
   /** `YYYY-MM-DD`: a calendar date, with no time or time zone. */

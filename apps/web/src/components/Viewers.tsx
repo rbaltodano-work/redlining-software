@@ -161,7 +161,6 @@ export function SideBySideView({
         onPaged={() => setPaged(([l, r]) => [l + 1, r])}
         onScroll={() => follow(0)}
       />
-      <div className="viewer-divider" aria-hidden="true" />
       <DocPane
         name={revised.name}
         role="Revised"
