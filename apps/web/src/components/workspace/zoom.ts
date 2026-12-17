@@ -10,6 +10,8 @@ export function zoom(update: () => void) {
   const root = document.documentElement;
   root.classList.add('ws-zoom');
   const t = document.startViewTransition(() => flushSync(update));
+  // A transition the browser skips (the window resized under it, say) has still changed the view: not an error.
+  t.ready.catch(() => {});
   void t.finished.finally(() => root.classList.remove('ws-zoom'));
 }
 

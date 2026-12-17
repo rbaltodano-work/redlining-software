@@ -8,9 +8,9 @@ import { Segmented, titleCase } from './ui.tsx';
 
 export type PanelMode = 'review' | 'edit';
 
-/** The three ways of looking at a draft on the Desk (Workspace): on its own, against another draft, or being rewritten
- * into the next one. One page, in one place; only the lens changes. */
-export type Lens = 'read' | 'compare' | 'write';
+/** The ways of looking at a draft on the Desk (Workspace): on its own, its changes sorted as a deck of cards, against
+ * another draft, or being rewritten into the next one. One draft, in one place; only the lens changes. */
+export type Lens = 'read' | 'triage' | 'compare' | 'write';
 
 /**
  * What the lens on screen offers the Desk around it, so the lens switch and the draft strip can move the reader

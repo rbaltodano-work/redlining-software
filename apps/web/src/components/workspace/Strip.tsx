@@ -2,15 +2,18 @@
 // is being read, compared or rewritten. The draft on the page stands tall; the draft it is compared with carries a
 // "vs" flag, and a line under the strip joins the two. A click looks at a draft (dragging along the strip flips
 // through them, the page staying at the same paragraph); Shift+click compares the draft on the page against that one.
-// Between two neighbours, what that round changed, which opens it. At the end, the draft being written and the place
-// for the next one.
+// Between two neighbours, a line: pointed at, a tip trailing the pointer says what that round changed, and a click
+// opens it. At the end, the draft being written and the place for the next one.
+// At rest it is the old timeline's line of dots, small, floating over the foot of the page; pointed at (or tabbed
+// into) it opens into the pages, and stays open while its "Next draft" menu is up (held).
 import { PenLine, Plus } from 'lucide-react';
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { Project, ProjectDraft, Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
 import type { Lens } from '../SidePanel.tsx';
-import { shortName } from '../TimelinePage.tsx';
-import { formatCount } from '../ui.tsx';
+import { Odometer, shortName } from '../TimelinePage.tsx';
+import { formatCount, plural } from '../ui.tsx';
 import { roundsOf } from './rounds.ts';
 import { useFlown } from './zoom.ts';
 
@@ -25,6 +28,7 @@ export function Strip({
   onOpenPair,
   onWrite,
   onAdd,
+  held = false,
 }: {
   project: Project;
   runs: Run[];
@@ -40,6 +44,8 @@ export function Strip({
   onWrite: (baseId: number) => void;
   /** The next draft: opens the menu to upload or write it. */
   onAdd: (anchor: HTMLElement) => void;
+  /** Keeps the strip open (its menu is up). */
+  held?: boolean;
 }) {
   const { drafts } = project;
   const flown = useFlown();
@@ -61,6 +67,11 @@ export function Strip({
     return () => window.removeEventListener('pointerup', up);
   }, []);
 
+  // The round under the pointer, for the tip; the pointer itself is kept in a ref, so following it renders nothing.
+  const [tipAt, setTipAt] = useState<number | null>(null);
+  const pointer = useRef({ x: 0, y: 0 });
+  const tipRound = tipAt === null ? undefined : rounds[tipAt - 1];
+
   // The draft on the page stays in sight on a long strip.
   const row = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -68,7 +79,7 @@ export function Strip({
   }, [subjectId, lens]);
 
   return (
-    <footer className={flown ? 'ws-strip flown' : 'ws-strip'} aria-label="This project's drafts">
+    <footer className={['ws-strip', flown && 'flown', held && 'held'].filter(Boolean).join(' ')} aria-label="This project's drafts">
       <div className="strip-row" ref={row}>
         {drafts.map((d, i) => {
           const round = rounds[i - 1];
@@ -82,10 +93,14 @@ export function Strip({
                 <button
                   className={comparing && i > lo && i <= hi ? 'strip-gap in-range' : 'strip-gap'}
                   onClick={() => onOpenPair(round.a, round.b)}
-                  title={`Compare ${name(round.b)} with ${name(round.a)}`}
+                  onPointerEnter={(e) => {
+                    pointer.current = { x: e.clientX, y: e.clientY };
+                    setTipAt(i);
+                  }}
+                  onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
+                  onPointerLeave={() => setTipAt((at) => (at === i ? null : at))}
+                  aria-label={`Compare ${name(round.b)} with ${name(round.a)}: ${formatCount(round.redline.stats.wordsInserted)} words added, ${formatCount(round.redline.stats.wordsDeleted)} removed`}
                 >
-                  <span className="added">+{formatCount(round.redline.stats.wordsInserted)}</span>
-                  <span className="removed">−{formatCount(round.redline.stats.wordsDeleted)}</span>
                   {round.unseen > 0 && <i className="strip-due" aria-label={`${round.unseen} changes not read yet`} />}
                 </button>
               )}
@@ -105,7 +120,7 @@ export function Strip({
                   else if (d.id !== subjectId || writing) onSubject(d.id);
                 }}
               >
-                <span className="strip-page vt" style={{ aspectRatio: String(d.layout.page.widthPt / d.layout.page.heightPt), '--vt': `d-${d.id}` } as CSSProperties}>
+                <span className="strip-page vt" style={{ '--ar': String(d.layout.page.widthPt / d.layout.page.heightPt), '--vt': `d-${d.id}` } as CSSProperties}>
                   <PageSheet draft={d} />
                 </span>
                 <span className="strip-label">
@@ -163,6 +178,76 @@ export function Strip({
           </button>
         </div>
       </div>
+      {tipRound && <GapTip key={tipAt} pointer={pointer} added={tipRound.redline.stats.wordsInserted} removed={tipRound.redline.stats.wordsDeleted} unseen={tipRound.unseen} to={name(tipRound.b)} />}
     </footer>
+  );
+}
+
+/**
+ * The round under the pointer, in the timeline's dark card (app.css .timeline-tip): its words added and removed, rolling
+ * like an odometer, the draft it led to, and how many of its changes are still to read. It rides above the pointer, trailing
+ * it as if on a short string (each frame it closes a share of the gap), kept inside the window. The Table's gaps use it
+ * too, with the draft the round came from and a line of detail (how many changes, how many days).
+ */
+export function GapTip({
+  pointer,
+  added,
+  removed,
+  unseen,
+  to,
+  from,
+  detail,
+}: {
+  pointer: MutableRefObject<{ x: number; y: number }>;
+  added: number;
+  removed: number;
+  unseen: number;
+  to: string;
+  /** The draft the round came from, shown before the arrow. */
+  from?: string;
+  /** A quieter line under the drafts. */
+  detail?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const at = { ...pointer.current };
+    let raf = 0;
+    const step = () => {
+      const t = pointer.current;
+      const k = reduce ? 1 : 0.2;
+      at.x += (t.x - at.x) * k;
+      at.y += (t.y - at.y) * k;
+      const w = el.offsetWidth;
+      el.style.left = `${Math.max(8, Math.min(at.x - w / 2, window.innerWidth - w - 8))}px`;
+      el.style.top = `${Math.max(8, at.y - el.offsetHeight - 16)}px`;
+      raf = requestAnimationFrame(step);
+    };
+    step();
+    return () => cancelAnimationFrame(raf);
+  }, [pointer]);
+  return createPortal(
+    <div className="timeline-tip strip-tip" ref={ref} aria-hidden="true">
+      <span className="timeline-diff">
+        {added === 0 && removed === 0 ? (
+          'No changes'
+        ) : (
+          <>
+            <span className="added">
+              +<Odometer value={added} />
+            </span>
+            <span className="removed">
+              −<Odometer value={removed} />
+            </span>
+          </>
+        )}
+      </span>
+      <span className="timeline-tip-date">{from ? `${from} → ${to}` : `→ ${to}`}</span>
+      {detail && <span className="timeline-source">{detail}</span>}
+      {unseen > 0 && <span className="strip-tip-due">{plural(unseen, 'change')} to read</span>}
+    </div>,
+    document.body,
   );
 }

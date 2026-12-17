@@ -8,7 +8,7 @@
 .ws { position: fixed; inset: 0; display: grid; grid-template-rows: var(--ws-bar-h) minmax(0, 1fr) auto; background: var(--canvas); color: var(--text); }
 .ws > .screen, .ws > .page, .ws > .ws-shelf, .ws > .ws-table { position: relative; inset: auto; grid-row: 2 / -1; min-height: 0; min-width: 0; }
 .ws > .page, .ws > .screen.merge-page { overflow-y: auto; }
-.ws > .screen.project-screen.ws-stage { grid-row: 2; position: relative; inset: auto; min-height: 0; padding-inline: 24px; animation: none; }
+.ws > .screen.project-screen.ws-stage { grid-row: 2 / -1; position: relative; inset: auto; min-height: 0; padding-inline: 24px; animation: none; }
 
 /* ------------------------------------------------------------------ the bar: where you are, the lens, settings */
 .ws-bar { grid-row: 1; position: relative; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px;
@@ -52,6 +52,14 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .ws-crumb-item:not(:last-child) .ws-crumb-sep, .ws-crumb-item:last-child .ws-crumb-sep { display: none; }
   .ws-lens-switch button { min-width: 0; padding-inline: 10px; }
   .ws-lens-switch button svg { display: none; }
+}
+/* A phone: the four lenses take the bar, the brand still the way home; the crumbs give way. */
+@media (max-width: 520px) {
+  .ws-bar { padding: 0 8px; gap: 6px; }
+  .ws-crumb-item { display: none; }
+  .ws-brand { margin-right: 0; }
+  .ws-lens-switch button { padding-inline: 8px; font-size: 12.5px; }
+  .ws-against { display: none; }
 }
 
 /* Something that didn't work (a file that isn't a draft): under the bar, gone at a click. */
@@ -123,7 +131,16 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .shelf-sample { margin-left: -6px; }
 
 /* ------------------------------------------------------------------ the Table: one project, its drafts in a row */
-.ws-table { overflow-y: auto; overflow-x: hidden; padding-bottom: 96px; }
+/* Two pages with the Crown Fold between them (useScrollGate): the drafts are the first screen, all of it, and the
+   Record is the next. The scroller fills the Table; its scroll bar is the page dots at the right edge (app.css
+   .page-dots). The fold moves the two pages frame by frame, each on its own layer. */
+.ws-table { position: relative; overflow: hidden; }
+.tb-scroll { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; scroll-behavior: auto; }
+.tb-scroll > * { will-change: translate; }
+/* At least the scroller's height, so the fold is at the bottom of the window; the row sits in the middle of what the
+   heading leaves, and the foot is kept clear for the arrow (Table.tsx FOOT). */
+.tb-first { position: relative; min-height: 100%; display: flex; flex-direction: column; padding-bottom: 72px; }
+.tb-first > .tb-row-wrap { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; }
 .tb-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px 48px; flex-wrap: wrap; padding: clamp(24px, 5vh, 48px) clamp(24px, 5vw, 72px) 0;
   animation: rise var(--t) var(--ease) backwards; }
 .tb-head-text { flex: 1 1 420px; min-width: 0; }
@@ -179,13 +196,24 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tb-gap-stat:hover { background: var(--surface); }
 .tb-gap-stat:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .tb-gap-stat .added, .tb-gap-stat .removed { font: 500 13px/1.3 var(--mono); }
-.tb-gap-stat .added, .strip-gap .added { color: var(--t-green-fg); }
-.tb-gap-stat .removed, .strip-gap .removed { color: var(--t-red-fg); }
+.tb-gap-stat .added { color: var(--t-green-fg); }
+.tb-gap-stat .removed { color: var(--t-red-fg); }
 .tb-gap-stat > .added, .tb-gap-stat > .removed { display: inline; }
 .tb-gap-stat { flex-flow: row wrap; justify-content: center; column-gap: 8px; }
 .tb-gap-count, .tb-gap-days { flex: 0 0 100%; }
 .tb-gap-count { display: inline-flex; justify-content: center; align-items: center; gap: 6px; color: var(--ink-2); }
 .tb-gap-days { color: var(--faint); font-size: 11.5px; }
+/* With the ribbons shelved (Table.tsx SHOW_RIBBONS): a dotted line across the gap at the pages' middle, clear of each
+   page; the whole gap, the pages' height, is its target. Pointed at, it darkens and the card follows the pointer. */
+.tb-gap-line { position: relative; display: block; width: 100%; height: var(--tb-h); padding: 0; border: 0; background: none; cursor: pointer; }
+.tb-gap-line::before { content: ""; position: absolute; left: 14px; right: 14px; top: 50%; translate: 0 -50%; border-top: 2px dotted var(--faint);
+  transition: border-color var(--t-fast) var(--ease); }
+.tb-gap-line:hover::before { border-top-color: var(--ink-2); }
+.tb-gap-line:focus-visible { outline: none; }
+.tb-gap-line:focus-visible::before { border-top-color: var(--ink-2); }
+.tb-gap-line:focus-visible::after { content: ""; position: absolute; left: 8px; right: 8px; top: 50%; height: 20px; translate: 0 -50%; border-radius: var(--r-sm); outline: 2px solid var(--focus); }
+.tb-gap-line .tb-gap-due { position: absolute; left: 50%; top: calc(50% - 14px); translate: -50% 0; }
+.tb-gap.wip .tb-gap-line::before { border-top-color: var(--mod-dot, #c08a1e); }
 
 /* The draft being written: its page as far as it has got, dashed in the ochre of an edit. */
 .tb-draft.wip .tb-page { box-shadow: none; outline: 1.5px dashed var(--mod-dot, #c08a1e); outline-offset: -1px; }
@@ -207,7 +235,15 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tb-legend-note { flex: 0 0 100%; text-align: center; color: var(--faint); }
 
 /* The Record: the history tools, one at a time, in the reading column. */
-.tb-record { max-width: 1040px; margin: clamp(40px, 8vh, 80px) auto 0; padding: 0 clamp(24px, 5vw, 72px); animation: rise var(--t) var(--ease) 300ms backwards; }
+/* Past the fold: faded, blurred and scaled in with the scrolling from its top centre (useScrollGate's reveal), close
+   under the first screen and resting a little down from the top. A screen tall at least, so it can always come up. */
+.tb-record { transform-origin: 50% 0; will-change: translate, scale, opacity, filter; box-sizing: border-box; max-width: 1040px; min-height: 100%;
+  margin: 24px auto 0; padding: 0 clamp(24px, 5vw, 72px) 96px; scroll-margin-top: 36px; }
+/* Its parts rise in once the fold is crossed (movement only: the section's own fade brings them in); until then
+   every entrance inside is held back. */
+.tb-record > * { will-change: translate; animation: lift var(--t) var(--ease) backwards; }
+.tb-record > :nth-child(2) { animation-delay: 60ms; }
+.tb-record:not(.revealed) * { animation: none; }
 .tb-record-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
 .tb-record-head h2 { margin: 0; color: var(--ink); font: 400 28px/1.15 var(--serif); letter-spacing: -0.015em; }
 .tb-record-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -223,7 +259,7 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 /* ------------------------------------------------------------------ the Desk: the page, and the strip at its foot */
 /* The stage keeps the review's own layout (app.css): the panel, then the drafts. Less clear room above and below the
    page than Review had alone: the bar and the strip already frame it. */
-.ws-stage .review { --desk-top: 40px; --desk-bottom: 56px; }
+.ws-stage .review { --desk-top: 40px; --desk-bottom: 72px; } /* clear of the strip's line of dots */
 .ws-stage .changes-panel { padding-block: 20px 16px; }
 @media (max-width: 1000px) {
   .ws > .screen.project-screen.ws-stage { position: relative; bottom: auto; min-height: 0; overflow-y: auto; }
@@ -245,53 +281,117 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .read-clause.on { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); }
 .read-clause:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
-/* The strip: every draft of the project, small, along the foot. */
-.ws-strip { grid-row: 3; position: relative; z-index: 5; border-top: 1px solid var(--line); background: var(--canvas); animation: strip-in var(--t-panel) var(--ease) backwards; }
+/* The strip: every draft of the project, small, along the foot. It floats over the page with no ground of its own
+   (owner's call): at rest it is the timeline's line of dots (app.css .timeline-dot), and pointed at, tabbed into or
+   held open by its menu it opens into the pages, the stats between them and the names under them. */
+/* Its own quicker timings (owner's call), from the tokens, so reduced motion still stills them. */
+.ws-strip { --t-strip: calc(var(--t-move) * 0.55); --t-strip-fast: calc(var(--t-fast) * 0.6); --dot: 14px; --line-gap: 6px; position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; justify-content: center; pointer-events: none;
+  animation: strip-in var(--t-panel) var(--ease) backwards; }
 @keyframes strip-in { from { opacity: 0; translate: 0 12px; } }
-.strip-row { display: flex; align-items: flex-end; padding: 12px 20px 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* A wash of the canvas behind it from the foot, so the dots, and the pages and their words once open, stand clear of
+   the page under them. At rest it is a small one, just round the line of dots; opened, it grows with the strip, and
+   shrinks back after it. */
+.ws-strip::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; z-index: -1; height: 190px; pointer-events: none;
+  background: radial-gradient(ellipse max(34vw, 460px) 100% at 50% 100%, var(--canvas) 45%, color-mix(in srgb, var(--canvas) 70%, transparent) 70%, transparent);
+  transform-origin: 50% 100%; scale: 0.5 0.42; transition: scale var(--t-strip) var(--ease) 90ms; }
+.ws-strip:is(:hover, .held, :has(:focus-visible))::before { scale: 1; transition-delay: 0ms; }
+.strip-row { display: flex; align-items: flex-end; max-width: 100%; padding: 12px 20px 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; pointer-events: auto;
+  transition: padding var(--t-strip) var(--ease); }
 .strip-row > :first-child { margin-left: auto; }
 .strip-row > :last-child { margin-right: auto; }
 .strip-cell { flex: none; display: flex; align-items: flex-end; }
-.strip-draft { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 76px; padding: 0; border: 0; background: none; color: var(--dim); font: inherit;
-  cursor: pointer; user-select: none; touch-action: pan-x; }
-.strip-page { position: relative; display: grid; place-items: center; height: 54px; aspect-ratio: 0.707; border-radius: 3px; background: #fff; overflow: hidden;
+.strip-draft { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--dim); font: inherit;
+  cursor: pointer; user-select: none; touch-action: pan-x; transition: gap var(--t-strip) var(--ease); }
+/* A page's width from its height and its shape (--ar, Strip.tsx), so it can shrink into a dot and back. */
+.strip-page { --h: 54px; position: relative; display: grid; place-items: center; width: calc(var(--h) * var(--ar, 0.707)); height: var(--h); border-radius: 3px; background: #fff; overflow: hidden;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 26%, #fff), 0 1px 3px rgba(40, 28, 12, 0.08); transform-origin: 50% 100%;
-  transition: height var(--t-move) var(--ease), box-shadow var(--t-fast) var(--ease), translate var(--t-fast) var(--ease), outline-color var(--t-fast) var(--ease); outline: 2px solid transparent; outline-offset: 2px; }
+  transition: width var(--t-strip) var(--ease), height var(--t-strip) var(--ease), border-radius var(--t-strip) var(--ease), background-color var(--t-strip) var(--ease),
+    box-shadow var(--t-strip-fast) var(--ease), translate var(--t-strip-fast) var(--ease), scale var(--t-strip-fast) var(--ease), outline-color var(--t-strip-fast) var(--ease); outline: 2px solid transparent; outline-offset: 2px; }
+.strip-page > * { transition: opacity var(--t-strip-fast) var(--ease); }
+/* The dot inside the ring, shown at rest. */
+.strip-page::after { content: ""; position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--ink-2); opacity: 0; scale: 0.4;
+  transition: opacity var(--t-strip-fast) var(--ease), scale var(--t-strip) var(--ease); pointer-events: none; }
 .strip-page .page-sheet .doc-p { animation: none; }
 .strip-draft:hover .strip-page { translate: 0 -3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 40%, #fff), 0 6px 14px rgba(40, 28, 12, 0.14); }
 .strip-draft:focus-visible { outline: none; }
 .strip-draft:focus-visible .strip-page { outline-color: var(--focus); }
 /* The draft on the page stands taller, ringed in the ink. */
-.strip-draft.subject .strip-page, .strip-draft.wip.on .strip-page { height: 70px; outline-color: var(--ink); box-shadow: 0 6px 16px rgba(40, 28, 12, 0.16); }
+.strip-draft.subject .strip-page, .strip-draft.wip.on .strip-page { --h: 70px; outline-color: var(--ink); box-shadow: 0 6px 16px rgba(40, 28, 12, 0.16); }
 .strip-draft.baseline .strip-page { outline-color: var(--sage-line, #9aa86a); }
 .strip-draft.from .strip-page { outline: 1.5px dashed var(--mod-dot, #c08a1e); }
-.strip-label { display: flex; align-items: center; gap: 5px; max-width: 100%; font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
+/* A draft is as wide as its page, so the lines meet the pages; its name is wider than that, centred under the page and
+   taking no room of its own (the negative margins), reaching halfway to each neighbour. */
+.strip-label { display: flex; align-items: center; justify-content: center; gap: 5px; width: 62px; margin-inline: -31px; max-height: 20px; font-size: 11.5px; line-height: 1.2; white-space: nowrap;
+  transition: max-height var(--t-strip) var(--ease), opacity var(--t-strip-fast) var(--ease); }
 .strip-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* With no ground under the strip, its words keep a halo of the canvas so they read over the page. */
+.strip-label { text-shadow: 0 0 2px var(--canvas), 0 0 4px var(--canvas), 0 0 8px var(--canvas); }
 .strip-label b { min-width: 17px; height: 17px; padding: 0 5px; font-size: 9.5px; }
 .strip-draft.subject .strip-label, .strip-draft.wip.on .strip-label { color: var(--ink); font-weight: 500; }
-.strip-flag { position: absolute; top: -9px; right: 6px; z-index: 1; box-shadow: 0 0 0 2px var(--canvas); animation: settle var(--t-popup) var(--ease) backwards; }
+.strip-flag { position: absolute; top: -9px; right: -14px; z-index: 1; box-shadow: 0 0 0 2px var(--canvas); animation: settle var(--t-popup) var(--ease) backwards;
+  transition: opacity var(--t-strip-fast) var(--ease), scale var(--t-strip-fast) var(--ease); }
 .strip-flag.from { background: #f3e2b8; color: #6b4505; }
-/* Between two neighbours: what the round changed. Between the two drafts being compared, a line joins them. */
-.strip-gap { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 58px; height: 54px; margin-bottom: 24px; padding: 0; border: 0;
-  border-radius: var(--r-sm); background: none; font: 500 11px/1.25 var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
-button.strip-gap:hover { background: var(--surface); }
-button.strip-gap:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.strip-gap::after { content: ""; position: absolute; left: -38px; right: -38px; bottom: -31px; height: 2px; border-radius: 2px; background: var(--sage-line, #9aa86a); opacity: 0; scale: 0 1;
-  transform-origin: 100% 50%; transition: opacity var(--t-fast) var(--ease), scale var(--t-move) var(--ease); pointer-events: none; }
+/* Between two neighbours: a line, open or at rest. Pointed at, it darkens and the tip trailing the pointer (Strip.tsx
+   GapTip) says what the round changed; a click opens it. Between the two drafts being compared, the line is sage. */
+.strip-gap { position: relative; display: block; width: calc(26px + 2 * var(--line-gap)); height: 54px; margin-bottom: 24px; padding: 0; border: 0; background: none; cursor: pointer;
+  transition: width var(--t-strip) var(--ease), height var(--t-strip) var(--ease), margin-bottom var(--t-strip) var(--ease); }
+button.strip-gap:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-sm); }
+/* The same short line open and at rest (owner's call): dot to dot, and page to page once the dots have grown, with a
+   little room (--line-gap) between it and each page. */
+button.strip-gap::before, .strip-gap::after { content: ""; position: absolute; left: var(--line-gap); right: var(--line-gap); top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; pointer-events: none;
+  transition: left var(--t-strip) var(--ease), right var(--t-strip) var(--ease), background-color var(--t-strip-fast) var(--ease), opacity var(--t-strip-fast) var(--ease), scale var(--t-strip) var(--ease); }
+button.strip-gap::before { background: var(--line-2); }
+button.strip-gap:hover::before { background: var(--ink-2); }
+.strip-gap::after { background: var(--sage-line, #9aa86a); opacity: 0; scale: 0 1; }
 .strip-gap.in-range::after { opacity: 1; scale: 1; }
-.strip-due { position: absolute; top: 6px; right: 8px; width: 6px; height: 6px; }
-.strip-gap.wip, .strip-gap.next { width: 28px; cursor: default; }
-.strip-gap.wip::before, .strip-gap.next::before { content: ""; width: 100%; border-top: 1.5px dotted var(--faint); }
+/* A round with changes still to read: the red dot just over its line. */
+.strip-due { position: absolute; top: calc(50% - 11px); right: calc(50% - 3px); width: 6px; height: 6px; }
+.strip-gap.wip, .strip-gap.next { width: calc(20px + 2 * var(--line-gap)); cursor: default; }
+.strip-gap.wip::before, .strip-gap.next::before { content: ""; position: absolute; left: var(--line-gap); right: var(--line-gap); top: 50%; translate: 0 -50%; border-top: 1.5px dotted var(--faint);
+  transition: left var(--t-strip) var(--ease), right var(--t-strip) var(--ease); }
 .strip-gap.wip::before { border-color: var(--mod-dot, #c08a1e); }
 .strip-draft.wip .strip-page { background: color-mix(in srgb, var(--mod-dot, #c08a1e) 10%, var(--canvas)); box-shadow: none; outline: 1.5px dashed var(--mod-dot, #c08a1e); outline-offset: -1px; color: #8a5a08; }
+.strip-draft.wip .strip-page::after { background: var(--mod-dot, #c08a1e); }
 .strip-draft.wip.on .strip-page { outline-style: solid; outline-offset: 2px; outline-width: 2px; }
 .strip-draft.next .strip-page { background: var(--slot-bg, var(--surface)); box-shadow: none; outline: 1.5px dashed var(--slot-line, var(--line-2)); outline-offset: -1px; color: var(--dim); }
+.strip-draft.next .strip-page::after { content: none; }
 .strip-draft.next:hover .strip-page { outline-color: var(--slot-line-hover, var(--faint)); color: var(--ink); }
+
+/* At rest: the line of dots. Each page shrinks into a ring with a dot inside; the draft on the page is the ink one,
+   ringed again, the draft it is compared with the sage one; the stats and names fold away. It closes a moment after
+   the pointer leaves, so passing out and back in doesn't flicker it. */
+.ws-strip:not(:hover, .held, :has(:focus-visible)) {
+  --line-gap: 0px;
+  .strip-row { padding: 18px 24px 22px; }
+  .strip-row, .strip-draft, .strip-page, .strip-gap, .strip-gap::before, .strip-gap::after, .strip-label { transition-delay: 90ms; }
+  .strip-draft { gap: 0; }
+  .strip-page { width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--canvas); box-shadow: inset 0 0 0 1.5px var(--ink-2); translate: none; }
+  .strip-page > * { opacity: 0; }
+  .strip-page::after { opacity: 1; scale: 1; }
+  .strip-draft.subject .strip-page { box-shadow: inset 0 0 0 1.5px var(--ink); outline: 1.5px solid var(--ink); outline-offset: 2px; scale: 1.1; }
+  .strip-draft.subject .strip-page::after { background: var(--ink); }
+  .strip-draft.baseline .strip-page { box-shadow: inset 0 0 0 1.5px var(--sage-line, #9aa86a); outline-color: transparent; }
+  .strip-draft.baseline .strip-page::after { background: var(--sage-line, #9aa86a); }
+  .strip-draft.wip .strip-page, .strip-draft.next .strip-page { box-shadow: none; outline-width: 1.5px; outline-offset: -1.5px; }
+  .strip-draft.wip.on .strip-page { outline-style: dashed; outline-offset: 2px; }
+  .strip-label { max-height: 0; opacity: 0; }
+  .strip-flag { opacity: 0; scale: 0.6; }
+  .strip-gap { height: var(--dot); margin-bottom: 0; }
+}
+/* The tip's line of changes still to read, after the red dot that marks them on the strip. */
+/* The tip arrives at full strength (no fade), its counts with a pop to 115% and back (owner's call), in place of the
+   timeline card's fade and blur-in. */
+.strip-tip { animation: none; }
+/* The counts' box hugs them, so they pop from their own centre. */
+.strip-tip .timeline-diff { align-self: flex-start; width: fit-content; transform-origin: 50% 50%; animation: strip-tip-pop calc(var(--t-move) * 1.1) cubic-bezier(0.3, 0, 0.2, 1); }
+@keyframes strip-tip-pop { 35% { scale: 1.15; } }
+.strip-tip-due { display: inline-flex; align-items: center; gap: 6px; color: color-mix(in srgb, var(--pal-cream) 75%, transparent); }
+.strip-tip-due::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--badge); }
 .ws-add-menu { min-width: 280px; transform-origin: 100% 100%; }
 
 @media (max-height: 640px) {
-  .strip-page { height: 38px; }
-  .strip-draft.subject .strip-page, .strip-draft.wip.on .strip-page { height: 48px; }
+  .strip-page { --h: 38px; }
+  .strip-draft.subject .strip-page, .strip-draft.wip.on .strip-page { --h: 48px; }
   .strip-gap { height: 38px; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -302,3 +402,149 @@ button.strip-gap:focus-visible { outline: 2px solid var(--focus); outline-offset
    The breadcrumb is the way back, and with no sidebar beside it the page sits in the middle. */
 .ws .merge-page { align-items: center; }
 .ws .merge-page .merge-back { display: none; }
+
+/* ------------------------------------------------------------------ the Triage lens (TriageView): a deck of changes
+   The panel says how far the sorting has got and lists what is flagged; beside it the deck, the top card in front and
+   the next two under it, each a little smaller and lower. The card is set in the draft's own font, on white paper as
+   the pages are. Dragged, it leans and tilts with the pointer, "Fine" (sage) or "Flag" (ochre) showing through as it
+   goes; let go far or fast enough and it flies off that side, the next card rising into its place. */
+.triage .changes-panel { gap: 18px; }
+.tri-tally { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: var(--surface); }
+.tri-tally-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tri-tally-line b { color: var(--ink); font: 400 22px/1 var(--serif); margin-right: 2px; }
+.tri-tally-line .btn { margin-right: -6px; }
+.tri-tally .meter > div { transition: width var(--t-move) var(--ease); animation: none; }
+.tri-tally-counts { display: flex; gap: 14px; margin: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tri-count { display: inline-flex; align-items: center; gap: 5px; }
+.tri-count.fine { color: var(--sage-ink, var(--t-green-fg)); }
+.tri-count.flag { color: #8a5a08; }
+.tri-empty { margin: 0; font-size: 13px; line-height: 1.5; }
+.tri-flagged .change-row { align-items: flex-start; }
+.tri-flag-icon { flex: none; margin-top: 3px; color: var(--mod-dot, #c08a1e); }
+.tri-flagged > li { animation: change-row-in var(--t-item) var(--ease) backwards; }
+.tri-note { color: var(--ink-2); font-style: italic; }
+.tri-help { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.6; }
+.tri-help + .tri-help { margin-top: -4px; }
+.tri-help kbd { margin: 0 1px; }
+/* No keys to press on a touch screen. */
+@media (hover: none) { .tri-help:first-child { display: none; } }
+
+.tri-stage { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 28px 0 40px; overflow: hidden; }
+.tri-deck { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: min(640px, 100%); }
+.tri-card { grid-area: 1 / 1; position: relative; display: flex; flex-direction: column; gap: 14px; min-height: 340px; padding: 26px 30px 20px; border-radius: 14px;
+  background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 26%, var(--card)), 0 14px 44px rgba(40, 28, 12, 0.12);
+  translate: 0 calc(var(--depth) * 14px); scale: calc(1 - var(--depth) * 0.04); transform-origin: 50% 100%; touch-action: pan-y; user-select: none;
+  transition: translate var(--t-move) var(--ease), scale var(--t-move) var(--ease), rotate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), box-shadow var(--t-fast) var(--ease); }
+.tri-card:not(.top) { opacity: calc(1 - var(--depth) * 0.25); pointer-events: none; }
+.tri-card:not(.top) > :not(.tri-card-head) { visibility: hidden; }
+.tri-card.top { cursor: grab; animation: tri-rise var(--t-move) var(--ease) backwards; }
+.tri-card.top:active { cursor: grabbing; }
+/* (min-width keeps a long clause name from widening the card past the deck) */
+.tri-card { min-width: 0; }
+@keyframes tri-rise { from { translate: 0 14px; scale: 0.96; } }
+.tri-card.out { pointer-events: none; animation: tri-out var(--t-move) var(--ease-back) forwards; }
+.tri-card.out.right { --to: 120%; --to-r: 22deg; }
+.tri-card.out.left { --to: -120%; --to-r: -22deg; }
+@keyframes tri-out { from { translate: var(--from, 0px) 0; rotate: var(--from-r, 0deg); } to { translate: var(--to) 40px; rotate: var(--to-r); opacity: 0; } }
+.tri-card.back.right { animation: tri-back-r var(--t-move) var(--ease) backwards; }
+.tri-card.back.left { animation: tri-back-l var(--t-move) var(--ease) backwards; }
+@keyframes tri-back-r { from { translate: 120% 40px; rotate: 22deg; opacity: 0; } }
+@keyframes tri-back-l { from { translate: -120% 40px; rotate: -22deg; opacity: 0; } }
+/* "Fine" and "Flag" show through as the card is dragged toward them. */
+.tri-stamp { position: absolute; top: 22px; z-index: 2; padding: 4px 12px; border: 2px solid; border-radius: 8px; font: 700 13px/1.2 var(--sans); letter-spacing: 0.08em;
+  text-transform: uppercase; pointer-events: none; rotate: -8deg; }
+.tri-stamp.fine { left: 22px; border-color: var(--sage-line, #9aa86a); background: color-mix(in srgb, var(--tag-sage) 70%, #fff); color: #33451a; }
+.tri-stamp.flag { right: 22px; rotate: 8deg; border-color: var(--mod-dot, #c08a1e); background: #f8ecd0; color: #6b4505; }
+.tri-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 8px; }
+.tri-card-head .change-kind { margin-top: 0; }
+.tri-card-title { min-width: 0; margin: 0; color: var(--ink); font: 400 22px/1.2 var(--serif); letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tri-card-head .mini-tag { flex: none; margin-left: auto; }
+.tri-signals { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 0; padding: 0; list-style: none; }
+.tri-signal { padding: 3px 9px; border-radius: 99px; background: var(--surface); color: var(--ink-2); font: 500 12px/1.4 var(--sans); }
+.tri-signal.definition, .tri-signal.term { background: var(--t-purple-bg); color: var(--t-purple-fg); }
+.tri-signal.money, .tri-signal.time { background: color-mix(in srgb, var(--tag-sage) 70%, #fff); color: #33451a; }
+.tri-signal.risk, .tri-signal.modal { background: #f8ecd0; color: #6b4505; }
+.tri-signal.warn { background: var(--t-red-bg); color: var(--t-red-fg); }
+.tri-text { flex: 1; display: flex; flex-direction: column; gap: var(--doc-after, 8pt); max-height: 46vh; overflow-y: auto; scrollbar-width: none; }
+.tri-para, .tri-near { margin: 0; font: var(--doc-size) / var(--doc-line) var(--doc-font); color: var(--ink); user-select: text; }
+.tri-near { color: var(--faint); font-size: calc(var(--doc-size) * 0.92); animation: fade var(--t-page) var(--ease) backwards; }
+.tri-near :is(ins, del) { background: none; color: inherit; text-decoration: none; padding: 0; }
+.tri-near del { display: none; }
+.tri-moved-note { display: block; margin-bottom: 6px; color: var(--t-purple-fg); font: 500 12px/1.4 var(--sans); }
+.tri-context { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; color: var(--dim); font-size: 12.5px; }
+.tri-context svg { transition: rotate var(--t-fast) var(--ease); }
+.tri-context[aria-expanded="true"] svg { rotate: 180deg; }
+.tri-quiet-lead { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--dim); }
+.tri-quiet { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--surface); list-style: none; font-size: 13.5px; }
+.tri-quiet li { display: flex; align-items: center; gap: 6px; }
+.tri-quiet-where { color: var(--ink); }
+.tri-card-foot { display: flex; flex-direction: column; gap: 12px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
+.tri-note-field:not(#\9) { height: 34px; border-color: var(--line-2); background: var(--surface); color: var(--ink); font-size: 13px; }
+.tri-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tri-pos { color: var(--faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tri-btn { min-width: 120px; justify-content: center; }
+.tri-btn.flag:hover { border-color: var(--mod-dot, #c08a1e); background: #fbf3df; color: #6b4505; }
+.tri-btn.fine:hover { border-color: var(--sage-line, #9aa86a); background: color-mix(in srgb, var(--tag-sage) 40%, #fff); color: #33451a; }
+/* Everything sorted. */
+.tri-done { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 440px; text-align: center; animation: rise var(--t-page) var(--ease) backwards; }
+.tri-done h2 { margin: 6px 0 0; color: var(--ink); font: 400 30px/1.15 var(--serif); letter-spacing: -0.015em; }
+.tri-done p { margin: 0; font-size: 14px; line-height: 1.55; }
+.tri-done-mark { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--tag-sage); color: #122a00; animation: settle var(--t-popup) var(--ease) backwards; }
+.tri-done-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
+/* Narrow (a phone): the deck first, the tally and what's flagged under it. */
+@media (max-width: 1000px) {
+  .triage .review-body { display: flex; flex-direction: column; }
+  .triage .tri-stage { order: -1; }
+  .triage .changes-panel .changes-list { max-height: none; flex: none; }
+  .triage .side-head { display: none; }
+  .tri-stage { padding-inline: 4px; }
+  .tri-card { padding: 20px 18px 16px; min-height: 300px; }
+  .tri-btn { min-width: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tri-card, .tri-card.top, .tri-card.out, .tri-card.back.left, .tri-card.back.right { animation: none; transition: none; }
+}
+
+/* ------------------------------------------------------------------ the chooser in front of the Desk (Chooser.tsx)
+   A trial (App.tsx SHOW_CHOOSER). The draft's first page on the right, as it arrives from the Table; on the left what
+   it is and the four ways in, each a row with its icon, name and a line, the suggested one on a card with the ink ring. */
+.ws > .ws-choose { grid-row: 2 / -1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 520px); justify-content: center; align-items: center;
+  gap: clamp(32px, 6vw, 96px); padding: clamp(24px, 5vh, 56px) clamp(24px, 5vw, 72px); }
+.choose-main { display: flex; flex-direction: column; min-width: 0; animation: rise var(--t-page) var(--ease) backwards; }
+.choose-eyebrow { margin: 0 0 10px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.choose-title { margin: 0; color: var(--ink); font: 400 clamp(30px, 3.4vw, 46px)/1.08 var(--serif); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.choose-since { margin: 12px 0 0; color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+.choose-since .added, .choose-since .removed { font: 500 13.5px/1.3 var(--mono); }
+.choose-since .added { color: var(--t-green-fg); }
+.choose-since .removed { color: var(--t-red-fg); }
+.choose-label { margin-top: 32px; margin-bottom: 10px; }
+.choose-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 4px; border-radius: 16px; background: var(--surface); list-style: none; }
+.choose-list > li { animation: change-row-in var(--t-item) var(--ease) calc(120ms + var(--i, 0) * 50ms) backwards; }
+.choose-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 0; border-radius: 12px;
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.choose-option:hover:not(:disabled) { background: var(--surface-2); }
+.choose-option:active:not(:disabled) { scale: 0.99; }
+.choose-option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.choose-option.suggested { background: var(--card); box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); }
+.choose-option.suggested:hover { box-shadow: 0 0 0 1px var(--line-2), var(--shadow-sm); }
+.choose-option:disabled { opacity: 0.45; cursor: default; }
+.choose-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--surface-2); color: var(--menu-icon, var(--ink-2)); }
+.choose-option.suggested .choose-icon { background: var(--tag-sage); color: #122a00; }
+.choose-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.choose-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); font: 400 19px/1.2 var(--serif); }
+.choose-name .mini-tag { margin-left: 2px; font-family: var(--sans); }
+.choose-state { color: var(--dim); font: 12.5px/1.3 var(--sans); font-variant-numeric: tabular-nums; }
+.choose-state::before { content: "· "; }
+.choose-desc { color: var(--dim); font-size: 13px; line-height: 1.45; }
+.choose-option kbd { color: var(--dim); }
+.choose-hint { margin: 14px 0 0; font-size: 12.5px; }
+.choose-hint kbd { margin: 0 1px; }
+.choose-preview { display: grid; place-items: center; min-width: 0; }
+.choose-page { position: relative; display: block; width: min(100%, 440px, calc((100vh - var(--ws-bar-h) - 96px) * 0.707)); border-radius: 4px; background: #fff; overflow: hidden; text-align: left;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 18px 50px rgba(40, 28, 12, 0.14); animation: tb-page-in var(--t) var(--ease) 80ms backwards; }
+.ws-choose.flown .choose-page, .ws-choose.flown .page-sheet .doc-p { animation: none; }
+@media (max-width: 900px) {
+  .ws > .ws-choose { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .choose-preview { display: none; }
+}

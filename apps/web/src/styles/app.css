@@ -1181,7 +1181,7 @@ h1, .page-title, .panel-title { font-weight: 400; }
    <html data-doc-theme="app"> and documents take the app's theme. The light neutral ground's values, restated on each
    document surface so everything inside (text, numbers, links, the change tints) reads as on light paper. */
 :root:not([data-doc-theme="app"]) :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet,
-  .stack-under, .timeline-peek) {
+  .stack-under, .timeline-peek, .tri-card) {
   color-scheme: light;
   --card: #ffffff; --surface: #eeece7; --surface-2: #e3e0da; --line: #e9e7e2; --line-2: #d8d5ce;
   --ink: var(--dark); --ink-2: #54504a; --text: var(--dark); --dim: #6b6760; --faint: #a19d95;
@@ -1195,9 +1195,9 @@ h1, .page-title, .panel-title { font-weight: 400; }
 }
 /* Taking the app's theme, documents are still the one white thing in light mode: white, not the parchment. */
 @media (prefers-color-scheme: light) { :root[data-doc-theme="app"]:not([data-theme="dark"]) :is(.doc-page, .page-sheet,
-  .draft-page.filled, .project-home-sheet, .editor-sheet, .stack-under, .timeline-peek) { --card: #ffffff; } }
+  .draft-page.filled, .project-home-sheet, .editor-sheet, .stack-under, .timeline-peek, .tri-card) { --card: #ffffff; } }
 :root[data-doc-theme="app"][data-theme="light"] :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet,
-  .stack-under, .timeline-peek) { --card: #ffffff; }
+  .stack-under, .timeline-peek, .tri-card) { --card: #ffffff; }
 
 /* ------------------------------------------------------------------ settings */
 .settings { max-width: 720px; }
@@ -1338,3 +1338,5 @@ del.moved { --hl: color-mix(in srgb, var(--t-purple-bg) 50%, transparent); color
   .blame-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .blame-since, .blame-edits { display: none; }
 }
+/* Flagged in Triage (TriageView), to read properly: an ochre flag before the tick. */
+.change-flag { flex: none; width: 14px; margin-top: 2px; color: var(--mod-dot, #c08a1e); }

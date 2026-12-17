@@ -106,6 +106,16 @@ export interface Run {
   seen: number[];
   /** The change on screen, or null before the first. */
   at: number | null;
+  /** Changes sorted in Triage: passed as fine, or flagged to read properly, with a note. Kept apart from `seen`: a
+   * change passed at a swipe has been sorted, not reviewed. */
+  triage?: TriageMark[];
+}
+
+/** A change as sorted in Triage. */
+export interface TriageMark {
+  block: number;
+  mark: 'fine' | 'flag';
+  note?: string;
 }
 
 export function changeCount(redline: Redline): number {

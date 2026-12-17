@@ -66,6 +66,8 @@ export function ReviewPage({
   const { redline, original, revised } = run;
   const summaries = useMemo(() => summarizeChanges(redline), [redline]);
   const seen = useMemo(() => new Set(run.seen), [run.seen]);
+  // Flagged in Triage, to read properly here.
+  const flags = useMemo(() => new Map((run.triage ?? []).filter((m) => m.mark === 'flag').map((m) => [m.block, m])), [run.triage]);
   const [shown, setShown] = useState<Record<Kind, boolean>>(ALL_KINDS);
   // Edits that changed no words (spacing, quotes, a clause number, formatting), hidden from the list when asked.
   const [noiseHidden, setNoiseHidden] = useState(false);
@@ -251,7 +253,7 @@ export function ReviewPage({
               <ol className={visible.length === 0 ? 'changes-list side-list empty' : 'changes-list side-list'} ref={listRef}>
                 {summaries.map((s) => (
                   <RevealItem key={s.block} reveal={reveal} at={reveal.delays.get(redline.blocks[s.block]!) ?? 0} hidden={!isShown(s)}>
-                    <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} onOpen={() => open(s.block)} />
+                    <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} flag={flags.get(s.block)} onOpen={() => open(s.block)} />
                   </RevealItem>
                 ))}
               </ol>

@@ -4,9 +4,10 @@
 //   Table   one project: its drafts in a row as pages, each round's changes drawn between them
 //   Desk    one draft on the page, the row shrunk to a strip along the foot
 //
-// The bar at the top says where you are and is the way back out. On the Desk the same page, in the same place, is
-// looked at through one of three lenses: Read (the draft as it is), Compare (marked up against any earlier draft; the
-// one before it unless another is picked) and Write (changed into the next draft). There is no Compare page and no
+// The bar at the top says where you are and is the way back out. On the Desk the same draft, in the same place, is
+// looked at through one of four lenses: Read (the draft as it is), Triage (its changes as a deck of cards, to sort
+// before reading), Compare (marked up against any earlier draft; the one before it unless another is picked) and
+// Write (changed into the next draft). There is no Compare page and no
 // upload step: a draft joins a project by being dropped on it, and is compared with the one before it from then on.
 // Projects are kept in this browser (store.ts).
 import { type Paragraph } from '@redline/diff-core';
@@ -23,8 +24,10 @@ import { SettingsPage } from './components/SettingsPage.tsx';
 import { shortName } from './components/TimelinePage.tsx';
 import { Notice, formatCount, titleCase } from './components/ui.tsx';
 import { AddMenu, addIcons } from './components/workspace/AddMenu.tsx';
+import { Chooser } from './components/workspace/Chooser.tsx';
 import { zoom } from './components/workspace/zoom.ts';
 import { ReadView } from './components/workspace/ReadView.tsx';
+import { TriageView } from './components/workspace/TriageView.tsx';
 import { Shelf } from './components/workspace/Shelf.tsx';
 import { Strip } from './components/workspace/Strip.tsx';
 import { Table } from './components/workspace/Table.tsx';
@@ -41,6 +44,7 @@ import {
   type Project,
   type ProjectDraft,
   type Run,
+  type TriageMark,
 } from './model.ts';
 import { sampleLayout, sampleOriginal, sampleRevised } from './samples.ts';
 import { sampleRevision } from './sampleRevision.ts';
@@ -52,8 +56,15 @@ const openingView = (): DocView => (window.innerWidth > WIDE ? 'side' : 'stack')
 
 /** The reviewer's name until there are accounts. */
 const CURRENT_USER = 'You';
+/** The Desk's strip of drafts along the foot (Strip.tsx): shelved for now (owner's call, 2026-12-17), its code kept.
+ *  Set to true to bring it back. Without it, drafts are reached by the breadcrumb, `[` and `]`. */
+const SHOW_STRIP = false;
+/** The chooser in front of the Desk (Chooser.tsx): a trial (owner's call, 2026-12-17). A draft that arrives or is
+ *  picked on the Table opens on it, to choose Read, Triage, Compare or Write. Set to false to go straight to the Desk
+ *  (Compare, or Read for a first draft), as before; the lens switch is the same either way. */
+const SHOW_CHOOSER = true;
 
-type Screen = 'shelf' | 'table' | 'desk' | 'merge' | 'settings';
+type Screen = 'shelf' | 'table' | 'choose' | 'desk' | 'merge' | 'settings';
 
 /** The next draft being written in the editor: changes to one of a project's drafts, kept until saved or discarded. */
 interface WorkingDraft {
@@ -138,12 +149,12 @@ export function App() {
   const picked = baseline === 'prev' ? undefined : drafts.find((d) => d.id === baseline);
   const against = subject ? (picked && drafts.indexOf(picked) < at ? picked : (drafts[at - 1] ?? null)) : null;
   const writingHere = !!(project && subject && working?.projectId === project.id && working.baseId === subject.id);
-  const lensNow: Lens = lens === 'write' ? (writingHere ? 'write' : 'read') : lens === 'compare' && !against ? 'read' : lens;
+  const lensNow: Lens = lens === 'write' ? (writingHere ? 'write' : 'read') : (lens === 'compare' || lens === 'triage') && !against ? 'read' : lens;
   const run = subject && against ? (runs.find((r) => r.originalId === against.id && r.revisedId === subject.id) ?? null) : null;
 
-  // A pair looked at through Compare for the first time becomes a comparison, so its reading progress can be kept.
+  // A pair looked at through Compare or Triage for the first time becomes a comparison, so its progress can be kept.
   useEffect(() => {
-    if (screen !== 'desk' || lensNow !== 'compare' || !project || !subject || !against || run) return;
+    if (screen !== 'desk' || (lensNow !== 'compare' && lensNow !== 'triage') || !project || !subject || !against || run) return;
     setRuns((rs) => (rs.some((r) => r.originalId === against.id && r.revisedId === subject.id) ? rs : [...rs, newRun(nextId(rs), project.id, against, subject)]));
   }, [screen, lensNow, project, subject, against, run]);
 
@@ -168,7 +179,8 @@ export function App() {
     });
   }
 
-  /** A draft onto the Desk: compared with the one before it, or read if it is the first. */
+  /** A draft onto the Desk: compared with the one before it, or read if it is the first. With the chooser on, it
+   * opens there first, to pick the lens. */
   function openDraft(p: Project, draft: ProjectDraft, how?: Lens) {
     zoom(() => {
       setProjectId(p.id);
@@ -176,6 +188,18 @@ export function App() {
       setBaseline('prev');
       setLens(how ?? 'compare');
       setDocView(openingView());
+      setScreen(SHOW_CHOOSER && !how ? 'choose' : 'desk');
+    });
+  }
+
+  /** From the chooser onto the Desk, through the lens chosen. */
+  function choose(to: Lens) {
+    if (!project || !subject) return;
+    if ((to === 'compare' || to === 'triage') && !against) return;
+    zoom(() => {
+      if (to === 'write') startWriting(project, subject.id);
+      setHandoff(null);
+      setLens(to);
       setScreen('desk');
     });
   }
@@ -237,6 +261,28 @@ export function App() {
     setRuns((rs) => rs.map((r) => (r.id === runId ? { ...r, at: block, seen: r.seen.includes(block) ? r.seen : [...r.seen, block] } : r)));
   }
 
+  /** Triage: changes passed as fine or flagged (with a note), or taken back (null). Kept apart from what was read. */
+  function markTriage(runId: number, blocks: number[], mark: TriageMark['mark'] | null, note?: string) {
+    setRuns((rs) =>
+      rs.map((r) => {
+        if (r.id !== runId) return r;
+        const kept = (r.triage ?? []).filter((m) => !blocks.includes(m.block));
+        return { ...r, triage: mark ? [...kept, ...blocks.map((block) => ({ block, mark, ...(note && { note }) }))] : kept };
+      }),
+    );
+  }
+
+  /** From Triage to Compare, at a flagged change, to read it properly: opening it there counts as reading it. */
+  function readFlagged(runId: number, block: number) {
+    const go = () => {
+      select(runId, block);
+      setHandoff(null);
+      setLens('compare');
+    };
+    if (lensRef.current) lensRef.current.leave(go);
+    else go();
+  }
+
   /** Changes Compare's view: the stack's two top pages move apart into place side by side, and back. */
   function setView(v: DocView) {
     if (v === docView) return;
@@ -294,7 +340,7 @@ export function App() {
       setBaseline('prev');
       setLens('compare');
       setDocView(openingView());
-      setScreen('desk');
+      setScreen(SHOW_CHOOSER ? 'choose' : 'desk');
     });
   }
 
@@ -460,25 +506,33 @@ export function App() {
 
   // ------------------------------------------------------------------ keys, and files dropped anywhere
 
-  const keys = useRef({ step: (_by: number) => {}, lens: (_to: Lens) => {}, out: () => {} });
+  const keys = useRef({ step: (_by: number) => {}, lens: (_to: Lens) => {}, choose: (_to: Lens) => {}, out: () => {} });
   keys.current = {
+    choose,
     step: (by) => {
       const to = drafts[at + by];
       if (to) pickSubject(to.id);
     },
-    lens: (to) => (to !== 'compare' || against) && switchLens(to),
+    lens: (to) => ((to !== 'compare' && to !== 'triage') || against) && switchLens(to),
     out: () => project && openTable(project.id),
   };
   useEffect(() => {
-    if (screen !== 'desk') return;
+    if (screen !== 'desk' && screen !== 'choose') return;
     function onKey(e: KeyboardEvent) {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       const t = e.target;
       if (t instanceof HTMLElement && (t.closest('input, textarea, select, [role="listbox"], [role="menu"]') || t.isContentEditable)) return;
+      if (screen === 'choose') {
+        const to = ({ r: 'read', t: 'triage', c: 'compare', w: 'write' } as const)[e.key.toLowerCase() as 'r'];
+        if (!to) return;
+        e.preventDefault();
+        return keys.current.choose(to);
+      }
       if (e.key === '[') keys.current.step(-1);
       else if (e.key === ']') keys.current.step(1);
       else if (e.key === 'r' || e.key === 'R') keys.current.lens('read');
       else if (e.key === 'c' || e.key === 'C') keys.current.lens('compare');
+      else if (e.key === 't' || e.key === 'T') keys.current.lens('triage');
       else if (e.key === 'w' || e.key === 'W') keys.current.lens('write');
       else return;
       e.preventDefault();
@@ -487,7 +541,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [screen]);
 
-  const inProject = (screen === 'table' || screen === 'desk') && project;
+  const inProject = (screen === 'table' || screen === 'choose' || screen === 'desk') && project;
   const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
   const dropProps = {
     onDragOver: (e: DragEvent) => {
@@ -514,7 +568,7 @@ export function App() {
   else if (project && screen !== 'shelf') {
     crumbs.push({ label: titleCase(project.name) || 'New Project', onClick: screen === 'table' ? undefined : () => openTable(project.id) });
     if (screen === 'merge') crumbs.push({ label: 'Combine Markups' });
-    if (screen === 'desk' && subject) crumbs.push({ label: lensNow === 'write' && working ? titleCase(shortName(working.name, project.name)) : name(subject) });
+    if ((screen === 'desk' || screen === 'choose') && subject) crumbs.push({ label: screen === 'desk' && lensNow === 'write' && working ? titleCase(shortName(working.name, project.name)) : name(subject) });
   }
   const editing = lensNow === 'write' && working ? working : null;
   const rounds = screen === 'desk' && project ? roundsOf(project, runs) : [];
@@ -533,6 +587,8 @@ export function App() {
         middle={
           screen === 'desk' && project && subject ? (
             <LensSwitch lens={lensNow} onLens={switchLens} project={project} subject={subject} against={against} onAgainst={pickBaseline} />
+          ) : screen === 'choose' && project && subject ? (
+            <LensSwitch lens={null} onLens={choose} project={project} subject={subject} against={against} onAgainst={pickBaseline} />
           ) : null
         }
       />
@@ -565,6 +621,19 @@ export function App() {
           onSetDraft={(id, info) => setDraftInfo(project, id, info)}
           onRestore={(paragraph, text) => restoreWording(project, paragraph, text)}
         />
+      ) : screen === 'choose' && project && subject ? (
+        <Chooser
+          key={subject.id}
+          draft={subject}
+          number={at + 1}
+          total={drafts.length}
+          round={against && drafts.indexOf(against) === at - 1 ? (roundsOf(project, runs)[at - 1] ?? null) : null}
+          run={run}
+          previousName={against ? name(against) : null}
+          writing={project.inProgress?.find((w) => w.baseId === subject.id) ?? null}
+          onChoose={choose}
+          onBack={() => openTable(project.id)}
+        />
       ) : screen === 'desk' && project && subject ? (
         <>
           <main className={lensNow === 'write' ? 'screen project-screen ws-stage' : 'screen project-screen ws-stage page-flies'} style={{ '--vt-subject': `d-${subject.id}` } as CSSProperties}>
@@ -595,6 +664,18 @@ export function App() {
                 onSave={(paragraphs) => saveProgress(project, editing, paragraphs)}
                 onFinish={(paragraphs) => finishWorking(project, editing, paragraphs)}
               />
+            ) : lensNow === 'triage' && against ? (
+              run && (
+                <TriageView
+                  key={run.id}
+                  run={run}
+                  revised={subject}
+                  numbers={{ original: drafts.indexOf(against) + 1, revised: at + 1 }}
+                  lens={lensRef}
+                  onMark={(blocks, mark, note) => markTriage(run.id, blocks, mark, note)}
+                  onOpen={(block) => readFlagged(run.id, block)}
+                />
+              )
             ) : lensNow === 'compare' && against ? (
               run && (
                 // Keyed by the comparison, so each plays its entrance (unless come to from another lens or draft).
@@ -635,7 +716,7 @@ export function App() {
               />
             )}
           </main>
-          <Strip
+          {SHOW_STRIP && <Strip
             project={project}
             runs={runs}
             subjectId={subject.id}
@@ -651,7 +732,8 @@ export function App() {
             }}
             onWrite={(baseId) => write(project, baseId)}
             onAdd={setAdding}
-          />
+            held={adding?.closest('.ws-strip') != null}
+          />}
           {adding && (
             <AddMenu
               anchor={adding}

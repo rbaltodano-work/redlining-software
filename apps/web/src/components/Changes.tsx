@@ -2,7 +2,7 @@
 // changed paragraph (where, what changed in a line, a tick once reviewed). A moved paragraph says where it went or came
 // from; an edit that changed no words says what it did change (spacing, quotes...), and those can be hidden (git diff -w).
 import type { ChangeSummary, Noise } from '@redline/diff-core';
-import { Check } from 'lucide-react';
+import { Check, Flag } from 'lucide-react';
 import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { formatCount } from './ui.tsx';
 
@@ -130,12 +130,15 @@ export function ChangeRow({
   s,
   current,
   seen,
+  flag,
   onOpen,
 }: {
   s: ChangeSummary;
   current: boolean;
   /** Reviewed or not; left out where there's nothing to review (the editor). */
   seen?: boolean;
+  /** Flagged in Triage, to read properly: with its note, if one was written. */
+  flag?: { note?: string };
   onOpen: () => void;
 }) {
   return (
@@ -158,6 +161,11 @@ export function ChangeRow({
           </span>
         )}
       </span>
+      {flag && (
+        <span className="change-flag" title={flag.note ? `Flagged in Triage: ${flag.note}` : 'Flagged in Triage'}>
+          <Flag size={13} strokeWidth={2} aria-label={flag.note ? `Flagged: ${flag.note}` : 'Flagged'} />
+        </span>
+      )}
       {seen !== undefined && (
         <span className="change-seen" title={seen ? 'Reviewed' : 'Not reviewed yet'}>
           {seen ? <Check size={15} strokeWidth={2} aria-label="Reviewed" /> : <span className="sr-only">Not reviewed yet</span>}

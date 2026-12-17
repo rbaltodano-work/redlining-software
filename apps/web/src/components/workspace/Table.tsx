@@ -2,23 +2,29 @@
 // changes of that round drawn as ribbons from where they were in the earlier draft to where they are in the later
 // one. A page's edge stands for the whole draft, top to bottom, so the ribbons show where in the document each round
 // was fought, and how much. A page opens its draft on the Desk; a ribbon opens that change; the figures under a gap
-// open the round. After the latest draft: the draft being written here (if any), then the place the next one goes,
+// open the round. (The ribbons are shelved for now, behind SHOW_RIBBONS: a dotted line stands between the pages, its
+// card saying what the round changed.) After the latest draft: the draft being written here (if any), then the place the next one goes,
 // dropped in as a file or written from the latest. Under the row, the Record: the history read as Git reads a
 // repository's (HistoryTools), one view at a time.
 import { summarizeChanges, type ChangeSummary, type Paragraph } from '@redline/diff-core';
-import { ArrowRight, FlaskConical, GitMerge, ListChecks, PenLine, Upload } from 'lucide-react';
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { ArrowDown, ArrowRight, FlaskConical, GitMerge, ListChecks, PenLine, Upload } from 'lucide-react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { changeCount, formatDay, formatSaved, sideLabel, type DraftSide, type Project, type ProjectDraft, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
 import { DraftSides, ReopenedPoints, SearchDrafts, WhoWroteWhat } from '../HistoryTools.tsx';
 import { EditableName } from '../ProjectHeader.tsx';
-import { EditableDescription } from '../ProjectHome.tsx';
+import { EditableDescription, PageDots } from '../ProjectHome.tsx';
 import { shortName } from '../TimelinePage.tsx';
 import { formatCount, plural } from '../ui.tsx';
+import { useScrollGate } from '../useScrollGate.ts';
 import { bandsOf, daysBetween, redlineOf, roundsOf, type Band, type Round } from './rounds.ts';
+import { GapTip } from './Strip.tsx';
 import { useFlown } from './zoom.ts';
 
 const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** The ribbons between the pages, their figures under them and the legend: shelved for now (owner's call, 2026-12-17),
+ *  their code kept. In their place a dotted line, whose card says what the round changed. Set to true to bring them back. */
+const SHOW_RIBBONS = false;
 
 type Record_ = 'clauses' | 'reopened' | 'search' | 'wording' | 'drafts';
 
@@ -69,6 +75,9 @@ export function Table({
   // The row fits the window when it can: the pages take the height that lets every draft show at once, between a
   // floor (below which the row scrolls sideways instead, opening at its latest end) and what the window's height allows.
   const wrap = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLElement>(null);
+  const legend = useRef<HTMLParagraphElement>(null);
   const [size, setSize] = useState<{ h: number; gap: number } | null>(null);
   const ratios = useMemo(() => {
     const ratio = (d: ProjectDraft) => d.layout.page.widthPt / d.layout.page.heightPt;
@@ -82,14 +91,18 @@ export function Table({
     const fit = () => {
       const w = el.clientWidth;
       const gap = clamp(72, w * 0.09, 148);
-      const tallest = clamp(220, window.innerHeight * 0.44, 440);
+      // The drafts are the first screen, all of it (the Record is past the fold): the pages get the height it has
+      // left under the heading, less the row's own spacing and captions, the legend and the arrow at the foot.
+      const screen = scroller.current?.clientHeight ?? window.innerHeight;
+      const taken = (head.current?.offsetHeight ?? 0) + (parseFloat(getComputedStyle(el).marginTop) || 0) + ROW_CHROME + (legend.current ? legend.current.offsetHeight + 20 : 0) + FOOT;
+      const tallest = clamp(200, screen - taken, 520);
       const room = w - 2 * clamp(24, w * 0.05, 72) - (ratios.length - 2) * gap - clamp(36, w * 0.04, 64);
       const h = Math.round(clamp(Math.min(tallest, 250), room / ratios.reduce((n, r) => n + r, 0), tallest));
       setSize((s) => (s && s.h === h && s.gap === gap ? s : { h, gap }));
     };
     fit();
     const ro = new ResizeObserver(fit);
-    ro.observe(el);
+    for (const part of [el, scroller.current, head.current]) if (part) ro.observe(part);
     window.addEventListener('resize', fit);
     return () => {
       ro.disconnect();
@@ -115,6 +128,46 @@ export function Table({
     return () => r.removeEventListener('scroll', read);
   }, [size, ratios]);
 
+  // Scrolling sideways along the row is the row's own: it doesn't push at the fold under it.
+  useEffect(() => {
+    const r = row.current;
+    if (!r) return;
+    const sideways = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) e.stopPropagation();
+    };
+    r.addEventListener('wheel', sideways, { passive: true });
+    return () => r.removeEventListener('wheel', sideways);
+  }, []);
+
+  // The Crown Fold (useScrollGate): the drafts are one page and the Record the next, as on a watch. Scrolling at the
+  // fold pushes the page with the Record peeking in; far enough in one go and it glides over, short of it and it
+  // springs back. The same going back up from the Record's top.
+  const firstScreen = useRef<HTMLDivElement>(null);
+  const record = useRef<HTMLElement>(null);
+  const dots = useRef<HTMLDivElement>(null);
+  const arrow = useRef<HTMLButtonElement>(null);
+  const [revealed, setRevealed] = useState(false);
+  const fold = useScrollGate(
+    scroller,
+    firstScreen,
+    record,
+    () => setRevealed(true),
+    () => setRevealed(false),
+    (p, top, rest) => {
+      if (arrow.current) arrow.current.style.opacity = p > 0 ? String(Math.max(0, 1 - p * 4)) : '';
+      const d = dots.current;
+      const el = scroller.current;
+      if (!d || !el) return;
+      // The Record's own scrolling: how much of it shows, and how far down it the page is.
+      const span = el.scrollHeight - rest;
+      const room = span - el.clientHeight;
+      d.style.setProperty('--open', String(Math.round(p * 1000) / 1000));
+      d.style.setProperty('--size', String(span > 0 ? Math.min(1, el.clientHeight / span) : 1));
+      d.style.setProperty('--at', String(room > 0 ? Math.min(1, Math.max(0, (top - rest) / room)) : 0));
+      d.dataset.page = p > 0.5 ? '2' : '1';
+    },
+  );
+
   // The next step, as the one primary button: carry on writing, else read what the latest draft changed, else write.
   const writing = working.at(-1);
   const step = writing
@@ -130,178 +183,206 @@ export function Table({
 
   return (
     <main className={flown ? 'ws-table flown' : 'ws-table'}>
-      <header className="tb-head">
-        <div className="tb-head-text">
-          <h1 className="tb-title">
-            <EditableName name={project.name} onRename={onRename} />
-          </h1>
-          <EditableDescription text={project.description ?? ''} onChange={onDescribe} />
-        </div>
-        <div className="tb-head-side">
-          <p className="tb-facts">
-            <span>{plural(drafts.length, 'draft')}</span>
-            {span > 0 && <span>{plural(span, 'day')}</span>}
-            {toReview > 0 && <span className="tb-facts-due">{plural(toReview, 'change')} unread</span>}
-          </p>
-          <div className="tb-actions">
-            {drafts.length >= 3 && (
-              <button className="btn" onClick={onCombine} title="Two markups of the same draft, combined into the next one">
-                <GitMerge size={15} strokeWidth={1.7} aria-hidden="true" />
-                Combine Markups
-              </button>
+      <div className="tb-scroll" ref={scroller}>
+        <div className="tb-first" ref={firstScreen}>
+          <header className="tb-head" ref={head}>
+            <div className="tb-head-text">
+              <h1 className="tb-title">
+                <EditableName name={project.name} onRename={onRename} />
+              </h1>
+              <EditableDescription text={project.description ?? ''} onChange={onDescribe} />
+            </div>
+            <div className="tb-head-side">
+              <p className="tb-facts">
+                <span>{plural(drafts.length, 'draft')}</span>
+                {span > 0 && <span>{plural(span, 'day')}</span>}
+                {toReview > 0 && <span className="tb-facts-due">{plural(toReview, 'change')} unread</span>}
+              </p>
+              <div className="tb-actions">
+                {drafts.length >= 3 && (
+                  <button className="btn" onClick={onCombine} title="Two markups of the same draft, combined into the next one">
+                    <GitMerge size={15} strokeWidth={1.7} aria-hidden="true" />
+                    Combine Markups
+                  </button>
+                )}
+                {step && (
+                  <button className="btn primary" onClick={step.go}>
+                    <step.Icon size={15} strokeWidth={1.7} aria-hidden="true" />
+                    {step.label}
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          <section
+            className={['tb-row-wrap', more.start && 'more-start', more.end && 'more-end'].filter(Boolean).join(' ')}
+            ref={wrap}
+            aria-label="Every draft, oldest first"
+            style={size ? ({ '--tb-h': `${size.h}px`, '--tb-gap': `${size.gap}px` } as CSSProperties) : { visibility: 'hidden' }}
+          >
+            <div className="tb-row" ref={row}>
+              {drafts.map((d, i) => {
+                const round = rounds[i - 1];
+                return (
+                  <Fragment key={d.id}>
+                    {round && <Gap round={round} name={name} onOpenPair={onOpenPair} />}
+                    <article className={d === latest ? 'tb-draft latest' : 'tb-draft'} style={{ '--i': i } as CSSProperties}>
+                      <button
+                        className="tb-page vt"
+                        style={{ aspectRatio: String(d.layout.page.widthPt / d.layout.page.heightPt), '--vt': `d-${d.id}` } as CSSProperties}
+                        onClick={() => onOpenDraft(d)}
+                        aria-label={`Open ${d.name}`}
+                      >
+                        <PageSheet draft={d} />
+                      </button>
+                      <footer className="tb-caption">
+                        <span className="tb-name">
+                          <span className="tb-number">{formatCount(i + 1)}</span>
+                          <span className="tb-name-text" title={d.name}>
+                            {name(d)}
+                          </span>
+                          {d.side && <span className={`side-tag ${d.side}`}>{sideLabel(d.side)}</span>}
+                        </span>
+                        <span className="tb-date">{formatDay(d.date.iso)}</span>
+                        {d.milestone && <span className="tb-milestone">{d.milestone}</span>}
+                      </footer>
+                    </article>
+                  </Fragment>
+                );
+              })}
+
+              {working.map((w) => {
+                const base = drafts.find((d) => d.id === w.baseId);
+                if (!base) return null;
+                const redline = redlineOf(base.doc, wipDoc(w.paragraphs));
+                return (
+                  <Fragment key={`wip-${w.baseId}`}>
+                    {SHOW_RIBBONS ? (
+                      <div className="tb-gap wip">
+                        {base === latest && <Ribbons bands={bandsOf(redline)} summaries={[]} onOpen={() => onWrite(w.baseId)} />}
+                        <button className="tb-gap-stat" onClick={() => onWrite(w.baseId)}>
+                          <span className="added">+{formatCount(redline.stats.wordsInserted)}</span>
+                          <span className="removed">−{formatCount(redline.stats.wordsDeleted)}</span>
+                          <span className="tb-gap-count">so far</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <GapLine
+                        className="wip"
+                        added={redline.stats.wordsInserted}
+                        removed={redline.stats.wordsDeleted}
+                        from={name(base)}
+                        to={shortName(w.name, project.name)}
+                        detail="Being written: so far"
+                        label={`Continue writing ${w.name}`}
+                        onClick={() => onWrite(w.baseId)}
+                      />
+                    )}
+                    <article className="tb-draft wip">
+                      <button
+                        className="tb-page"
+                        style={{ aspectRatio: String(base.layout.page.widthPt / base.layout.page.heightPt) }}
+                        onClick={() => onWrite(w.baseId)}
+                        aria-label={`Continue writing ${w.name}`}
+                      >
+                        <PageSheet draft={{ ...base, name: w.name, doc: wipDoc(w.paragraphs) }} />
+                        <span className="tb-wip-tag">
+                          <PenLine size={13} strokeWidth={1.8} aria-hidden="true" />
+                          Being written
+                        </span>
+                      </button>
+                      <footer className="tb-caption">
+                        <span className="tb-name">
+                          <span className="tb-name-text" title={w.name}>
+                            {shortName(w.name, project.name)}
+                          </span>
+                        </span>
+                        <span className="tb-date">
+                          From {name(base)} · saved {formatSaved(w.savedAt)}
+                        </span>
+                      </footer>
+                    </article>
+                  </Fragment>
+                );
+              })}
+
+              {/* Where the next draft goes: a file dropped or chosen, or written here from the latest. */}
+              <div className="tb-gap next" aria-hidden="true" />
+              <article className="tb-draft next">
+                <label
+                  className={over ? 'tb-page tb-slot over' : 'tb-page tb-slot'}
+                  style={{ aspectRatio: String(latest.layout.page.widthPt / latest.layout.page.heightPt) }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setOver(true);
+                  }}
+                  onDragLeave={() => setOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setOver(false);
+                    if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]);
+                  }}
+                >
+                  <input
+                    ref={picker}
+                    type="file"
+                    className="sr-only"
+                    multiple
+                    accept={DOCX}
+                    aria-label="Add a draft from a Word file"
+                    onChange={(e) => {
+                      if (e.target.files?.length) onFiles([...e.target.files]);
+                      e.target.value = '';
+                    }}
+                  />
+                  <span className="tb-slot-cta">
+                    <Upload size={24} strokeWidth={1.4} aria-hidden="true" />
+                    <b>Drop the Next Draft</b>
+                    <span>or click to choose a .docx</span>
+                  </span>
+                </label>
+                <footer className="tb-caption tb-next-actions">
+                  {working.length === 0 && (
+                    <button className="btn small" onClick={() => onWrite(latest.id)}>
+                      <PenLine size={13} strokeWidth={1.7} aria-hidden="true" />
+                      Write It Here
+                    </button>
+                  )}
+                  <button className="btn small ghost" onClick={onSample} title="A made-up next draft, to try things out">
+                    <FlaskConical size={13} strokeWidth={1.7} aria-hidden="true" />
+                    Sample
+                  </button>
+                </footer>
+              </article>
+            </div>
+            {SHOW_RIBBONS && (
+              <p className="tb-legend" ref={legend}>
+                <span className="tb-key modify">Edited</span>
+                <span className="tb-key insert">Added</span>
+                <span className="tb-key delete">Removed</span>
+                <span className="tb-key moved">Moved</span>
+                <span className="tb-legend-note">A page’s edge is the whole draft, top to bottom. Each ribbon is one change: where it was, and where it went.</span>
+              </p>
             )}
-            {step && (
-              <button className="btn primary" onClick={step.go}>
-                <step.Icon size={15} strokeWidth={1.7} aria-hidden="true" />
-                {step.label}
-              </button>
-            )}
-          </div>
+          </section>
+          <button className="project-home-more tb-more" ref={arrow} onClick={fold.pass} aria-label="The Record: this project's history">
+            <ArrowDown size={26} strokeWidth={1} aria-hidden="true" />
+          </button>
         </div>
-      </header>
 
-      <section
-        className={['tb-row-wrap', more.start && 'more-start', more.end && 'more-end'].filter(Boolean).join(' ')}
-        ref={wrap}
-        aria-label="Every draft, oldest first"
-        style={size ? ({ '--tb-h': `${size.h}px`, '--tb-gap': `${size.gap}px` } as CSSProperties) : { visibility: 'hidden' }}
-      >
-        <div className="tb-row" ref={row}>
-          {drafts.map((d, i) => {
-            const round = rounds[i - 1];
-            return (
-              <Fragment key={d.id}>
-                {round && <Gap round={round} name={name} onOpenPair={onOpenPair} />}
-                <article className={d === latest ? 'tb-draft latest' : 'tb-draft'} style={{ '--i': i } as CSSProperties}>
-                  <button
-                    className="tb-page vt"
-                    style={{ aspectRatio: String(d.layout.page.widthPt / d.layout.page.heightPt), '--vt': `d-${d.id}` } as CSSProperties}
-                    onClick={() => onOpenDraft(d)}
-                    aria-label={`Open ${d.name}`}
-                  >
-                    <PageSheet draft={d} />
-                  </button>
-                  <footer className="tb-caption">
-                    <span className="tb-name">
-                      <span className="tb-number">{formatCount(i + 1)}</span>
-                      <span className="tb-name-text" title={d.name}>
-                        {name(d)}
-                      </span>
-                      {d.side && <span className={`side-tag ${d.side}`}>{sideLabel(d.side)}</span>}
-                    </span>
-                    <span className="tb-date">{formatDay(d.date.iso)}</span>
-                    {d.milestone && <span className="tb-milestone">{d.milestone}</span>}
-                  </footer>
-                </article>
-              </Fragment>
-            );
-          })}
-
-          {working.map((w) => {
-            const base = drafts.find((d) => d.id === w.baseId);
-            if (!base) return null;
-            const redline = redlineOf(base.doc, wipDoc(w.paragraphs));
-            return (
-              <Fragment key={`wip-${w.baseId}`}>
-                <div className="tb-gap wip">
-                  {base === latest && <Ribbons bands={bandsOf(redline)} summaries={[]} onOpen={() => onWrite(w.baseId)} />}
-                  <button className="tb-gap-stat" onClick={() => onWrite(w.baseId)}>
-                    <span className="added">+{formatCount(redline.stats.wordsInserted)}</span>
-                    <span className="removed">−{formatCount(redline.stats.wordsDeleted)}</span>
-                    <span className="tb-gap-count">so far</span>
-                  </button>
-                </div>
-                <article className="tb-draft wip">
-                  <button
-                    className="tb-page"
-                    style={{ aspectRatio: String(base.layout.page.widthPt / base.layout.page.heightPt) }}
-                    onClick={() => onWrite(w.baseId)}
-                    aria-label={`Continue writing ${w.name}`}
-                  >
-                    <PageSheet draft={{ ...base, name: w.name, doc: wipDoc(w.paragraphs) }} />
-                    <span className="tb-wip-tag">
-                      <PenLine size={13} strokeWidth={1.8} aria-hidden="true" />
-                      Being written
-                    </span>
-                  </button>
-                  <footer className="tb-caption">
-                    <span className="tb-name">
-                      <span className="tb-name-text" title={w.name}>
-                        {shortName(w.name, project.name)}
-                      </span>
-                    </span>
-                    <span className="tb-date">
-                      From {name(base)} · saved {formatSaved(w.savedAt)}
-                    </span>
-                  </footer>
-                </article>
-              </Fragment>
-            );
-          })}
-
-          {/* Where the next draft goes: a file dropped or chosen, or written here from the latest. */}
-          <div className="tb-gap next" aria-hidden="true" />
-          <article className="tb-draft next">
-            <label
-              className={over ? 'tb-page tb-slot over' : 'tb-page tb-slot'}
-              style={{ aspectRatio: String(latest.layout.page.widthPt / latest.layout.page.heightPt) }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setOver(true);
-              }}
-              onDragLeave={() => setOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setOver(false);
-                if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]);
-              }}
-            >
-              <input
-                ref={picker}
-                type="file"
-                className="sr-only"
-                multiple
-                accept={DOCX}
-                aria-label="Add a draft from a Word file"
-                onChange={(e) => {
-                  if (e.target.files?.length) onFiles([...e.target.files]);
-                  e.target.value = '';
-                }}
-              />
-              <span className="tb-slot-cta">
-                <Upload size={24} strokeWidth={1.4} aria-hidden="true" />
-                <b>Drop the Next Draft</b>
-                <span>or click to choose a .docx</span>
-              </span>
-            </label>
-            <footer className="tb-caption tb-next-actions">
-              {working.length === 0 && (
-                <button className="btn small" onClick={() => onWrite(latest.id)}>
-                  <PenLine size={13} strokeWidth={1.7} aria-hidden="true" />
-                  Write It Here
-                </button>
-              )}
-              <button className="btn small ghost" onClick={onSample} title="A made-up next draft, to try things out">
-                <FlaskConical size={13} strokeWidth={1.7} aria-hidden="true" />
-                Sample
-              </button>
-            </footer>
-          </article>
-        </div>
-        <p className="tb-legend">
-          <span className="tb-key modify">Edited</span>
-          <span className="tb-key insert">Added</span>
-          <span className="tb-key delete">Removed</span>
-          <span className="tb-key moved">Moved</span>
-          <span className="tb-legend-note">A page’s edge is the whole draft, top to bottom. Each ribbon is one change: where it was, and where it went.</span>
-        </p>
-      </section>
-
-      <TheRecord project={project} rounds={rounds} onOpenPair={onOpenPair} onSetDraft={onSetDraft} onRestore={onRestore} />
+        <TheRecord ref={record} revealed={revealed} project={project} rounds={rounds} onOpenPair={onOpenPair} onSetDraft={onSetDraft} onRestore={onRestore} />
+      </div>
+      <PageDots ref={dots} onFirst={fold.back} onNext={fold.pass} labels={['The drafts', 'The Record']} />
     </main>
   );
 }
+
+/** What a row of pages takes besides the pages (px): its padding (28 + 8) and a caption under each page (12 + 52). */
+const ROW_CHROME = 100;
+/** The foot of the first screen, kept clear for the arrow that says the Record is below (px). */
+const FOOT = 72;
 
 const wipDocs = new WeakMap<Paragraph[], { paragraphs: Paragraph[] }>();
 /** A draft in progress as a document, the same object each time (so its comparison is worked out once). */
@@ -311,7 +392,8 @@ function wipDoc(paragraphs: Paragraph[]) {
   return doc;
 }
 
-/** Between two drafts: the round's ribbons, and under them its figures, which open it. */
+/** Between two drafts: the round's ribbons, and under them its figures, which open it (or, with the ribbons shelved, a
+ *  dotted line whose card says the same). */
 function Gap({
   round,
   name,
@@ -321,11 +403,25 @@ function Gap({
   name: (d: ProjectDraft) => string;
   onOpenPair: (a: ProjectDraft, b: ProjectDraft, block?: number) => void;
 }) {
-  const bands = useMemo(() => bandsOf(round.redline), [round.redline]);
-  const summaries = useMemo(() => summarizeChanges(round.redline), [round.redline]);
+  const bands = useMemo(() => (SHOW_RIBBONS ? bandsOf(round.redline) : []), [round.redline]);
+  const summaries = useMemo(() => (SHOW_RIBBONS ? summarizeChanges(round.redline) : []), [round.redline]);
   const { wordsInserted, wordsDeleted } = round.redline.stats;
   const total = changeCount(round.redline);
   const days = daysBetween(round.a, round.b);
+  const when = days === 0 ? 'Same day' : `${plural(days, 'day')} later`;
+  if (!SHOW_RIBBONS)
+    return (
+      <GapLine
+        added={wordsInserted}
+        removed={wordsDeleted}
+        unseen={round.unseen}
+        from={name(round.a)}
+        to={name(round.b)}
+        detail={total === 0 ? when : `${plural(total, 'change')} · ${when.toLowerCase()}`}
+        label={`Compare ${name(round.b)} with ${name(round.a)}: ${total === 0 ? 'no changes' : `${plural(total, 'change')}, ${formatCount(wordsInserted)} words added, ${formatCount(wordsDeleted)} removed`}`}
+        onClick={() => onOpenPair(round.a, round.b)}
+      />
+    );
   return (
     <div className="tb-gap">
       <Ribbons bands={bands} summaries={summaries} onOpen={(block) => onOpenPair(round.a, round.b, block)} />
@@ -346,8 +442,56 @@ function Gap({
             </span>
           </>
         )}
-        <span className="tb-gap-days">{days === 0 ? 'Same day' : `${plural(days, 'day')} later`}</span>
+        <span className="tb-gap-days">{when}</span>
       </button>
+    </div>
+  );
+}
+
+/**
+ * Between two pages, a dotted line across the gap at the middle of the pages. Pointed at, it darkens and the strip's
+ * card (Strip.tsx GapTip) trails the pointer: the words added and removed, the two drafts, and a line of detail. The
+ * whole gap, the pages' height, is the target; a click opens the round. A red dot over the line: changes still to read.
+ */
+function GapLine({
+  added,
+  removed,
+  unseen = 0,
+  from,
+  to,
+  detail,
+  label,
+  onClick,
+  className,
+}: {
+  added: number;
+  removed: number;
+  unseen?: number;
+  from: string;
+  to: string;
+  detail: string;
+  label: string;
+  onClick: () => void;
+  className?: string;
+}) {
+  const [tip, setTip] = useState(false);
+  const pointer = useRef({ x: 0, y: 0 });
+  return (
+    <div className={['tb-gap', className].filter(Boolean).join(' ')}>
+      <button
+        className="tb-gap-line"
+        onClick={onClick}
+        onPointerEnter={(e) => {
+          pointer.current = { x: e.clientX, y: e.clientY };
+          setTip(true);
+        }}
+        onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
+        onPointerLeave={() => setTip(false)}
+        aria-label={label}
+      >
+        {unseen > 0 && <i className="tb-gap-due" aria-label={`${plural(unseen, 'change')} not read yet`} />}
+      </button>
+      {tip && <GapTip pointer={pointer} added={added} removed={removed} unseen={unseen} from={from} to={to} detail={detail} />}
     </div>
   );
 }
@@ -412,12 +556,17 @@ const RECORD: { id: Record_; label: string; hint: string }[] = [
 
 /** The history tools under the row, one at a time. */
 function TheRecord({
+  ref,
+  revealed,
   project,
   rounds,
   onOpenPair,
   onSetDraft,
   onRestore,
 }: {
+  ref: RefObject<HTMLElement | null>;
+  /** The fold has been crossed to it: its parts rise in (and can again, once the page is back on the drafts). */
+  revealed: boolean;
   project: Project;
   rounds: Round[];
   onOpenPair: (a: ProjectDraft, b: ProjectDraft, block?: number) => void;
@@ -441,7 +590,7 @@ function TheRecord({
   };
 
   return (
-    <section className="tb-record" aria-label="The record">
+    <section className={revealed ? 'tb-record revealed' : 'tb-record'} ref={ref} aria-label="The record">
       <header className="tb-record-head">
         <h2>The Record</h2>
         <div className="tb-record-tabs" role="tablist" aria-label="What to read from the history">
