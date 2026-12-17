@@ -1,0 +1,304 @@
+/* The workspace (App.tsx): one space at three distances. The Shelf (every project), the Table (one project's drafts
+   in a row, each round's changes drawn between them) and the Desk (one draft on the page, the row shrunk to a strip
+   at the foot), under one bar that says where you are. Colours come from the tokens and app.css's own; nothing new. */
+
+/* Nothing navigates at the left any more: the bar at the top does. */
+:root { --nav-w: 0px; --ws-bar-h: 52px; }
+
+.ws { position: fixed; inset: 0; display: grid; grid-template-rows: var(--ws-bar-h) minmax(0, 1fr) auto; background: var(--canvas); color: var(--text); }
+.ws > .screen, .ws > .page, .ws > .ws-shelf, .ws > .ws-table { position: relative; inset: auto; grid-row: 2 / -1; min-height: 0; min-width: 0; }
+.ws > .page, .ws > .screen.merge-page { overflow-y: auto; }
+.ws > .screen.project-screen.ws-stage { grid-row: 2; position: relative; inset: auto; min-height: 0; padding-inline: 24px; animation: none; }
+
+/* ------------------------------------------------------------------ the bar: where you are, the lens, settings */
+.ws-bar { grid-row: 1; position: relative; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px;
+  padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--canvas); }
+.ws-crumbs { display: flex; align-items: center; min-width: 0; }
+.ws-brand { flex: none; margin-right: 8px; padding: 0; border: 0; border-radius: 9px; background: none; cursor: pointer; transition: scale var(--t-fast) var(--ease); }
+.ws-brand:active { scale: 0.94; }
+.ws-brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ws-brand .sidebar-mark { font-family: var(--serif); }
+.ws-crumb-item { display: inline-flex; align-items: center; min-width: 0; animation: crumb-in var(--t-page) var(--ease) backwards; }
+@keyframes crumb-in { from { opacity: 0; translate: -8px 0; } }
+/* The way home never shortens; the names after it give way first. */
+.ws-crumb-item:first-child { flex: none; }
+.ws-crumb-sep { flex: none; margin: 0 1px; color: var(--faint); }
+.ws-crumb { min-width: 0; max-width: 30ch; padding: 5px 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--dim); font: 500 13.5px/1.3 var(--sans);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+button.ws-crumb:hover { background: var(--surface); color: var(--ink); }
+button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.ws-crumb.here { color: var(--ink); cursor: default; }
+.ws-bar-mid { display: flex; justify-content: center; min-width: 0; }
+.ws-bar-end { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.ws-bar-end .icon-btn.on { background: var(--surface-2); color: var(--ink); }
+
+/* The lens: the design system's segmented control, and beside Compare the draft compared against. */
+.ws-lens { display: flex; align-items: center; gap: 10px; animation: rise var(--t-page) var(--ease) backwards; }
+.ws-lens-switch button { min-width: 96px; }
+.ws-lens-switch button:disabled { opacity: 0.38; cursor: default; }
+.ws-lens-switch button:disabled:hover { color: inherit; }
+.ws-against { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 5px; border: 1px solid var(--line-2); border-radius: 99px; background: var(--card);
+  color: var(--ink); font: 500 13px/1 var(--sans); white-space: nowrap; cursor: pointer; animation: settle var(--t-popup) var(--ease) backwards;
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
+.ws-against:hover:not(:disabled), .ws-against.on { border-color: var(--faint); background: var(--surface); }
+.ws-against:disabled { cursor: default; padding-right: 12px; }
+.ws-against:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ws-against svg { color: var(--dim); }
+.ws-against-vs, .strip-flag { display: inline-grid; place-items: center; padding: 3px 7px; border-radius: 99px; background: var(--tag-sage); color: #122a00;
+  font: 700 10.5px/1.2 var(--serif); letter-spacing: 0.01em; }
+@media (max-width: 760px) {
+  .ws-bar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
+  .ws-crumb-item:not(:last-child) .ws-crumb { display: none; }
+  .ws-crumb-item:not(:last-child) .ws-crumb-sep, .ws-crumb-item:last-child .ws-crumb-sep { display: none; }
+  .ws-lens-switch button { min-width: 0; padding-inline: 10px; }
+  .ws-lens-switch button svg { display: none; }
+}
+
+/* Something that didn't work (a file that isn't a draft): under the bar, gone at a click. */
+.ws-notice { position: absolute; top: calc(var(--ws-bar-h) + 12px); left: 50%; z-index: 40; translate: -50% 0; max-width: min(560px, calc(100vw - 32px)); cursor: pointer;
+  box-shadow: var(--shadow-float); border-radius: var(--r); animation: rise var(--t-page) var(--ease) backwards; }
+.ws-notice .notice { background: var(--card); }
+
+/* Files held over the window: the whole space is the place to drop them. */
+.ws-drop { position: absolute; inset: var(--ws-bar-h) 0 0; z-index: 45; display: grid; place-items: center; padding: 24px; pointer-events: none;
+  background: color-mix(in srgb, var(--canvas) 86%, transparent); backdrop-filter: blur(6px); animation: fade var(--t-out) var(--ease) backwards; }
+.ws-drop > span { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 56px; border: 2px dashed var(--sage-line, #9aa86a); border-radius: var(--r-panel);
+  background: color-mix(in srgb, var(--tag-sage) 22%, var(--canvas)); color: var(--dim); font-size: 13.5px; text-align: center; }
+.ws-drop b { color: var(--ink); font: 400 24px/1.2 var(--serif); letter-spacing: -0.01em; }
+.ws-drop svg { color: var(--sage-ink, var(--ink-2)); }
+
+/* ------------------------------------------------------------------ zooming between the three
+   While `.ws-zoom` is on <html> (App's zoom), each draft's page is named, wherever it is drawn: on a pile, in the
+   Table's row, on the strip. The browser carries each from where it was to where the next view has it. On the Desk
+   the draft on the page gives its name to the page itself rather than to its place on the strip, so the page picked
+   on the Table grows into the Desk's while the others drop into the strip. */
+:root.ws-zoom .vt { view-transition-name: var(--vt); }
+:root.ws-zoom .ws-stage.page-flies ~ .ws-strip .strip-draft.subject .vt { view-transition-name: none; }
+:root.ws-zoom .ws-stage.page-flies .viewer > .doc-pane:last-child .measure + .page-slot > .doc-page { view-transition-name: var(--vt-subject); }
+:root.ws-zoom::view-transition-group(*) { animation-duration: var(--t-flight); animation-timing-function: var(--ease); }
+:root.ws-zoom::view-transition-old(root), :root.ws-zoom::view-transition-new(root) { animation-duration: var(--t-page); }
+/* A page changes shape on the way (a thumbnail to a whole page): the old and new looks each fill the moving box. */
+:root.ws-zoom::view-transition-old(*), :root.ws-zoom::view-transition-new(*) { height: 100%; width: 100%; object-fit: fill; }
+:root.ws-zoom::view-transition-old(root), :root.ws-zoom::view-transition-new(root) { object-fit: none; }
+/* A view arrived at by zoom is marked `.flown` for as long as it is up (zoom.ts useFlown): what landed by flight
+   doesn't play its own entrance under the flight, or again once it has landed. */
+.ws-table.flown :is(.tb-draft, .tb-gap), .ws-shelf.flown .shelf-project, .ws-strip.flown .strip-cell,
+:is(.ws-table, .ws-shelf, .ws-strip).flown .page-sheet .doc-p { animation: none !important; }
+
+/* ------------------------------------------------------------------ the Shelf: every project, a pile each */
+.ws-shelf { overflow-y: auto; padding: clamp(32px, 7vh, 72px) clamp(24px, 6vw, 96px) 96px; }
+.shelf-head { animation: rise var(--t) var(--ease) backwards; }
+.shelf-head h1 { margin: 0 0 12px; color: var(--ink); font: 400 clamp(34px, 4vw, 52px)/1.08 var(--serif); letter-spacing: -0.02em; }
+.shelf-head p { margin: 0; max-width: 540px; color: var(--dim); font-size: 15px; line-height: 1.6; }
+.shelf-grid { --pile-w: 176px; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--pile-w) + 44px), 1fr)); gap: 56px 32px; align-items: start; margin-top: 44px; }
+.shelf-grid.empty { --pile-w: 240px; grid-template-columns: minmax(0, 300px); }
+.shelf-project { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; animation: rise var(--t) var(--ease) calc(var(--i, 0) * 60ms + 80ms) backwards; }
+.shelf-project:focus-visible { outline: 2px solid var(--focus); outline-offset: 8px; border-radius: 6px; }
+.shelf-pile { position: relative; display: block; width: var(--pile-w); margin: 14px 0 16px; }
+.shelf-sheet, .shelf-top { position: absolute; inset: 0; display: block; border-radius: 4px; background: #fff; transform-origin: 0 100%;
+  transition: rotate var(--t-move) var(--ease), translate var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); }
+.shelf-sheet { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 1px 2px rgba(0, 0, 0, 0.05); rotate: calc(var(--n) * 2deg); translate: calc(var(--n) * 4px) calc(var(--n) * -2px); }
+.shelf-top { overflow: hidden; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 6px 24px rgba(40, 28, 12, 0.1); }
+.shelf-project:hover .shelf-sheet { rotate: calc(var(--n) * 3.6deg); translate: calc(var(--n) * 8px) calc(var(--n) * -3px); }
+.shelf-project:hover .shelf-top { translate: 0 -5px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 14px 36px rgba(40, 28, 12, 0.16); }
+.shelf-top .page-sheet .doc-p { animation: none; }
+/* Pages drawn inside buttons keep the document's own alignment. */
+.shelf-top, .tb-page, .strip-page { text-align: left; }
+.shelf-writing, .tb-wip-tag { position: absolute; left: 8px; bottom: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px;
+  background: #f3e2b8; color: #6b4505; font: 500 11.5px/1.4 var(--sans); box-shadow: 0 0 0 1px rgba(192, 138, 30, 0.35); }
+.shelf-name { max-width: 100%; color: var(--ink); font: 400 21px/1.2 var(--serif); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.shelf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.shelf-due, .tb-facts-due { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
+.shelf-due::before, .tb-facts-due::before, .tb-gap-due, .strip-due { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--badge); }
+.shelf-new-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 14px; animation: rise var(--t) var(--ease) backwards; }
+.shelf-new { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: var(--pile-w); aspect-ratio: 0.707; padding: 16px;
+  border: 1.5px dashed var(--slot-line, var(--line-2)); border-radius: 6px; background: var(--slot-bg, var(--surface)); color: var(--dim); font-size: 12.5px; line-height: 1.45; text-align: center;
+  cursor: pointer; transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.shelf-new:hover { border-color: var(--slot-line-hover, var(--faint)); }
+.shelf-new.over, .tb-slot.over { border-color: var(--sage-ink, var(--ink)); background: color-mix(in srgb, var(--tag-sage) 30%, var(--canvas)); scale: 1.02; }
+.shelf-new:focus-within, .tb-slot:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
+.shelf-new svg, .tb-slot svg { margin-bottom: 6px; color: var(--menu-icon); }
+.shelf-new b, .tb-slot b { color: var(--ink); font: 400 17px/1.2 var(--serif); }
+.shelf-sample { margin-left: -6px; }
+
+/* ------------------------------------------------------------------ the Table: one project, its drafts in a row */
+.ws-table { overflow-y: auto; overflow-x: hidden; padding-bottom: 96px; }
+.tb-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px 48px; flex-wrap: wrap; padding: clamp(24px, 5vh, 48px) clamp(24px, 5vw, 72px) 0;
+  animation: rise var(--t) var(--ease) backwards; }
+.tb-head-text { flex: 1 1 420px; min-width: 0; }
+.tb-title { margin: 0 0 10px; color: var(--ink); font: 400 clamp(34px, 4.4vw, 60px)/1.05 var(--serif); letter-spacing: -0.02em; }
+.tb-title .project-name { outline: none; }
+.tb-head-text .project-home-desc { max-width: 520px; margin: 0; }
+.tb-head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+.tb-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tb-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* The row: pages of one height, the gaps between them as wide as the ribbons need; it scrolls sideways when the
+   drafts outgrow the window, its ends fading out. */
+.tb-row-wrap { --tb-h: clamp(220px, 44vh, 440px); --tb-gap: clamp(72px, 9vw, 148px); margin-top: clamp(20px, 4vh, 40px); }
+.tb-row { display: flex; align-items: flex-start; width: 100%; padding: 28px clamp(24px, 5vw, 72px) 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tb-row-wrap.more-start .tb-row { mask-image: linear-gradient(to right, transparent, #000 64px); }
+.tb-row-wrap.more-end .tb-row { mask-image: linear-gradient(to left, transparent, #000 64px); }
+.tb-row-wrap.more-start.more-end .tb-row { mask-image: linear-gradient(to right, transparent, #000 64px, #000 calc(100% - 64px), transparent); }
+.tb-row > :first-child { margin-left: auto; }
+.tb-row > :last-child { margin-right: auto; }
+.tb-draft { flex: none; display: flex; flex-direction: column; gap: 12px; animation: tb-page-in var(--t) var(--ease) calc(var(--i, 0) * 70ms + 60ms) backwards; }
+@keyframes tb-page-in { from { opacity: 0; translate: 0 14px; scale: 1.03; } }
+.tb-page { position: relative; display: block; height: var(--tb-h); padding: 0; border: 0; border-radius: 4px; background: #fff; overflow: hidden; cursor: pointer;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 8px 28px rgba(40, 28, 12, 0.09);
+  transition: translate var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); }
+button.tb-page:hover { translate: 0 -6px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 34%, #fff), 0 18px 44px rgba(40, 28, 12, 0.16); }
+button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.tb-caption { display: flex; flex-direction: column; gap: 3px; width: 0; min-width: 100%; }
+.tb-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font-size: 13.5px; font-weight: 500; }
+.tb-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-number, .strip-label b { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--tag-sage); color: #122a00;
+  font: 700 10.5px/1 var(--serif); font-variant-numeric: tabular-nums; }
+.tb-date { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tb-milestone { align-self: flex-start; max-width: 100%; padding: 1px 8px; border-radius: 99px; background: var(--pill-bg, var(--surface-2)); color: var(--pill-fg, var(--ink-2)); font-size: 11.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-draft.latest .tb-page { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 12px 40px rgba(40, 28, 12, 0.14); }
+
+/* A gap: the round's ribbons, as tall as the pages they join, and its figures under them. */
+.tb-gap { flex: none; position: relative; display: flex; flex-direction: column; gap: 12px; width: var(--tb-gap); animation: fade var(--t) var(--ease) 240ms backwards; }
+.tb-gap.next { width: clamp(36px, 4vw, 64px); }
+.tb-ribbons { display: block; width: 100%; height: var(--tb-h); overflow: visible; }
+.tb-band { cursor: pointer; opacity: 0.62; transform-box: fill-box; transform-origin: 0 50%; outline: none; animation: band-in var(--t-slow) var(--ease) calc(360ms + var(--n, 0) * 30ms) backwards;
+  transition: opacity var(--t-fast) var(--ease); }
+@keyframes band-in { from { opacity: 0; scale: 0 1; } }
+.tb-band.modify { fill: var(--mod-dot, #c08a1e); }
+.tb-band.insert { fill: var(--t-green-dot); }
+.tb-band.delete { fill: var(--t-red-dot); }
+.tb-band.moved { fill: var(--t-purple-dot); }
+.tb-ribbons:hover .tb-band { opacity: 0.28; }
+.tb-ribbons .tb-band:hover, .tb-band:focus-visible { opacity: 1; }
+.tb-gap.wip .tb-band { opacity: 0.4; }
+.tb-gap-stat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--dim);
+  font: 12.5px/1.35 var(--sans); font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.tb-gap-stat:hover { background: var(--surface); }
+.tb-gap-stat:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.tb-gap-stat .added, .tb-gap-stat .removed { font: 500 13px/1.3 var(--mono); }
+.tb-gap-stat .added, .strip-gap .added { color: var(--t-green-fg); }
+.tb-gap-stat .removed, .strip-gap .removed { color: var(--t-red-fg); }
+.tb-gap-stat > .added, .tb-gap-stat > .removed { display: inline; }
+.tb-gap-stat { flex-flow: row wrap; justify-content: center; column-gap: 8px; }
+.tb-gap-count, .tb-gap-days { flex: 0 0 100%; }
+.tb-gap-count { display: inline-flex; justify-content: center; align-items: center; gap: 6px; color: var(--ink-2); }
+.tb-gap-days { color: var(--faint); font-size: 11.5px; }
+
+/* The draft being written: its page as far as it has got, dashed in the ochre of an edit. */
+.tb-draft.wip .tb-page { box-shadow: none; outline: 1.5px dashed var(--mod-dot, #c08a1e); outline-offset: -1px; }
+.tb-draft.wip .tb-page .page-sheet { opacity: 0.72; }
+/* Where the next draft goes. */
+.tb-slot { display: grid; place-items: center; border: 1.5px dashed var(--slot-line, var(--line-2)); background: var(--slot-bg, var(--surface)); box-shadow: none; color: var(--dim);
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.tb-slot:hover { border-color: var(--slot-line-hover, var(--faint)); }
+.tb-slot-cta { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 14px; font-size: 12.5px; line-height: 1.4; text-align: center; }
+.tb-next-actions { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.tb-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; margin: 20px 0 0; padding: 0 24px; color: var(--dim); font-size: 12.5px;
+  animation: fade var(--t) var(--ease) 500ms backwards; }
+.tb-key { display: inline-flex; align-items: center; gap: 6px; }
+.tb-key::before { content: ""; width: 14px; height: 6px; border-radius: 99px; opacity: 0.75; }
+.tb-key.modify::before { background: var(--mod-dot, #c08a1e); }
+.tb-key.insert::before { background: var(--t-green-dot); }
+.tb-key.delete::before { background: var(--t-red-dot); }
+.tb-key.moved::before { background: var(--t-purple-dot); }
+.tb-legend-note { flex: 0 0 100%; text-align: center; color: var(--faint); }
+
+/* The Record: the history tools, one at a time, in the reading column. */
+.tb-record { max-width: 1040px; margin: clamp(40px, 8vh, 80px) auto 0; padding: 0 clamp(24px, 5vw, 72px); animation: rise var(--t) var(--ease) 300ms backwards; }
+.tb-record-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.tb-record-head h2 { margin: 0; color: var(--ink); font: 400 28px/1.15 var(--serif); letter-spacing: -0.015em; }
+.tb-record-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.tb-tab { padding: 6px 12px; border: 0; border-radius: 99px; background: none; color: var(--dim); font: 500 13px/1.3 var(--sans); cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.tb-tab:hover { background: var(--surface); color: var(--ink); }
+.tb-tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.tb-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tb-record-body { animation: rise var(--t-page) var(--ease) backwards; }
+.tb-record-body:empty::after { content: attr(data-empty); display: block; padding: 28px 20px; border: 1px dashed var(--line-2); border-radius: var(--r-card); color: var(--dim); font-size: 13.5px; }
+.tb-record .details-clauses li { grid-template-columns: minmax(120px, 220px) minmax(0, 1fr) auto auto; }
+
+/* ------------------------------------------------------------------ the Desk: the page, and the strip at its foot */
+/* The stage keeps the review's own layout (app.css): the panel, then the drafts. Less clear room above and below the
+   page than Review had alone: the bar and the strip already frame it. */
+.ws-stage .review { --desk-top: 40px; --desk-bottom: 56px; }
+.ws-stage .changes-panel { padding-block: 20px 16px; }
+@media (max-width: 1000px) {
+  .ws > .screen.project-screen.ws-stage { position: relative; bottom: auto; min-height: 0; overflow-y: auto; }
+}
+
+/* The Read lens: the panel's rows and outline. */
+.read-facts .editor-rows { margin-top: 0; }
+.read-facts .segmented button { min-width: 0; padding: 3px 9px; font-size: 12.5px; }
+.read-date { display: inline-flex; align-items: center; gap: 6px; }
+.read-date .timeline-source { display: none; }
+.read-milestone:not(#\9) { width: 150px; min-height: 28px; padding: 2px 8px; border-color: transparent; background: transparent; text-align: right; font-size: 13px; }
+.read-milestone:not(#\9):hover { background: var(--surface); }
+.read-milestone:not(#\9):focus { background: var(--card); border-color: var(--line-2); text-align: left; }
+.read-since svg { margin-left: auto; color: var(--dim); }
+.read-outline { list-style: none; margin: 0; overflow-y: auto; min-height: 72px; }
+.read-clause { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font: 13px/1.35 var(--sans); text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.read-clause:hover { background: var(--surface-2); color: var(--ink); }
+.read-clause.on { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); }
+.read-clause:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* The strip: every draft of the project, small, along the foot. */
+.ws-strip { grid-row: 3; position: relative; z-index: 5; border-top: 1px solid var(--line); background: var(--canvas); animation: strip-in var(--t-panel) var(--ease) backwards; }
+@keyframes strip-in { from { opacity: 0; translate: 0 12px; } }
+.strip-row { display: flex; align-items: flex-end; padding: 12px 20px 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.strip-row > :first-child { margin-left: auto; }
+.strip-row > :last-child { margin-right: auto; }
+.strip-cell { flex: none; display: flex; align-items: flex-end; }
+.strip-draft { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 76px; padding: 0; border: 0; background: none; color: var(--dim); font: inherit;
+  cursor: pointer; user-select: none; touch-action: pan-x; }
+.strip-page { position: relative; display: grid; place-items: center; height: 54px; aspect-ratio: 0.707; border-radius: 3px; background: #fff; overflow: hidden;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 26%, #fff), 0 1px 3px rgba(40, 28, 12, 0.08); transform-origin: 50% 100%;
+  transition: height var(--t-move) var(--ease), box-shadow var(--t-fast) var(--ease), translate var(--t-fast) var(--ease), outline-color var(--t-fast) var(--ease); outline: 2px solid transparent; outline-offset: 2px; }
+.strip-page .page-sheet .doc-p { animation: none; }
+.strip-draft:hover .strip-page { translate: 0 -3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 40%, #fff), 0 6px 14px rgba(40, 28, 12, 0.14); }
+.strip-draft:focus-visible { outline: none; }
+.strip-draft:focus-visible .strip-page { outline-color: var(--focus); }
+/* The draft on the page stands taller, ringed in the ink. */
+.strip-draft.subject .strip-page, .strip-draft.wip.on .strip-page { height: 70px; outline-color: var(--ink); box-shadow: 0 6px 16px rgba(40, 28, 12, 0.16); }
+.strip-draft.baseline .strip-page { outline-color: var(--sage-line, #9aa86a); }
+.strip-draft.from .strip-page { outline: 1.5px dashed var(--mod-dot, #c08a1e); }
+.strip-label { display: flex; align-items: center; gap: 5px; max-width: 100%; font-size: 11.5px; line-height: 1.2; white-space: nowrap; }
+.strip-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.strip-label b { min-width: 17px; height: 17px; padding: 0 5px; font-size: 9.5px; }
+.strip-draft.subject .strip-label, .strip-draft.wip.on .strip-label { color: var(--ink); font-weight: 500; }
+.strip-flag { position: absolute; top: -9px; right: 6px; z-index: 1; box-shadow: 0 0 0 2px var(--canvas); animation: settle var(--t-popup) var(--ease) backwards; }
+.strip-flag.from { background: #f3e2b8; color: #6b4505; }
+/* Between two neighbours: what the round changed. Between the two drafts being compared, a line joins them. */
+.strip-gap { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 58px; height: 54px; margin-bottom: 24px; padding: 0; border: 0;
+  border-radius: var(--r-sm); background: none; font: 500 11px/1.25 var(--mono); font-variant-numeric: tabular-nums; cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+button.strip-gap:hover { background: var(--surface); }
+button.strip-gap:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.strip-gap::after { content: ""; position: absolute; left: -38px; right: -38px; bottom: -31px; height: 2px; border-radius: 2px; background: var(--sage-line, #9aa86a); opacity: 0; scale: 0 1;
+  transform-origin: 100% 50%; transition: opacity var(--t-fast) var(--ease), scale var(--t-move) var(--ease); pointer-events: none; }
+.strip-gap.in-range::after { opacity: 1; scale: 1; }
+.strip-due { position: absolute; top: 6px; right: 8px; width: 6px; height: 6px; }
+.strip-gap.wip, .strip-gap.next { width: 28px; cursor: default; }
+.strip-gap.wip::before, .strip-gap.next::before { content: ""; width: 100%; border-top: 1.5px dotted var(--faint); }
+.strip-gap.wip::before { border-color: var(--mod-dot, #c08a1e); }
+.strip-draft.wip .strip-page { background: color-mix(in srgb, var(--mod-dot, #c08a1e) 10%, var(--canvas)); box-shadow: none; outline: 1.5px dashed var(--mod-dot, #c08a1e); outline-offset: -1px; color: #8a5a08; }
+.strip-draft.wip.on .strip-page { outline-style: solid; outline-offset: 2px; outline-width: 2px; }
+.strip-draft.next .strip-page { background: var(--slot-bg, var(--surface)); box-shadow: none; outline: 1.5px dashed var(--slot-line, var(--line-2)); outline-offset: -1px; color: var(--dim); }
+.strip-draft.next:hover .strip-page { outline-color: var(--slot-line-hover, var(--faint)); color: var(--ink); }
+.ws-add-menu { min-width: 280px; transform-origin: 100% 100%; }
+
+@media (max-height: 640px) {
+  .strip-page { height: 38px; }
+  .strip-draft.subject .strip-page, .strip-draft.wip.on .strip-page { height: 48px; }
+  .strip-gap { height: 38px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-band, .tb-draft, .tb-gap, .shelf-project, .ws-strip, .ws-crumb-item { animation: none; }
+}
+
+/* ------------------------------------------------------------------ Combine Markups in the shell
+   The breadcrumb is the way back, and with no sidebar beside it the page sits in the middle. */
+.ws .merge-page { align-items: center; }
+.ws .merge-page .merge-back { display: none; }

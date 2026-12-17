@@ -424,7 +424,7 @@ function DiffStat({
 }
 
 /** A draft's date, shown as "15 Mar 2026"; a click turns it into a date field. Enter or leaving it saves; Escape doesn't. */
-function DateField({ date, onChange }: { date: DraftDate; onChange: (iso: string) => void }) {
+export function DateField({ date, onChange }: { date: DraftDate; onChange: (iso: string) => void }) {
   const [editing, setEditing] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {

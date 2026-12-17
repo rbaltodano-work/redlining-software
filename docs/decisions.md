@@ -990,3 +990,57 @@ comparison: unchanged, edited or moved.
   clause the other edited, it is a conflict: the three versions side by side to pick from, or leave it out. Once every
   conflict is settled, the result opens in the editor as the next draft, compared with the later markup. Clauses
   combined word by word lose their character formatting.
+
+## 2026-12-17 — The workspace: one space at three distances
+Owner's ask: the UI as it stood "isn't doing it", so reimagine how the pieces fit together (projects, storing drafts,
+comparing new with old, writing the next draft in the app) as something more cohesive, and not a safe version of the
+same. Built as a working trial on the branch `redline-reimagined-workspace`, on top of the engine and the existing
+Review, Edit and history components. **Accepted by the owner the same day** ("better than what I had before"),
+merged into `redline-draft-editor-export`, and the starting point for frontend design from here on. Where it
+differs from an earlier entry about navigation, Home, Compare, Activity or the Timeline page, this one stands.
+
+**The idea.** A draft is a page, and it is the same page everywhere. There is no screen per task (Home, Compare,
+Review, Edit, Timeline, Activity); there is one space looked at from three distances, and moving between them is a
+zoom in which each page travels from where it was to where it is next (a view transition; straight there under
+reduce-motion or without the API).
+- **The Shelf** (every project): each project is a pile of its drafts, the latest on top, with its unread changes and
+  a "Being written" tag. A new project is a drop or a choice of files on the first tile; there is no separate upload
+  page. Most recently touched first.
+- **The Table** (one project): every draft in a row as a page, oldest to newest, and between each two the round's
+  changes drawn as **ribbons**: a page's edge stands for the whole draft top to bottom (by length), and each ribbon
+  runs from where a change was in the earlier draft to where it is in the later. Edits in ochre, additions opening
+  out in sage, removals closing in red, moves crossing in purple. A draft being written sits in the row as a ghost
+  page, and the row ends in the place for the next draft (drop it, choose it, or write it here). One primary button
+  names the next step (carry on writing, else read the latest changes, else write the next draft). The row takes the
+  height that shows every draft at once when it can; longer rows scroll sideways from their latest end and fade at
+  the end that has more. Under it, **The Record**: Clauses in Play, Reopened Points, Search Every Draft, Who Wrote
+  What, and Drafts and Milestones, as tabs.
+- **The Desk** (one draft): the page, with the row shrunk to a **strip** along the foot. Three **lenses** on the same
+  page, which stays where it is when the lens changes (the reading position is carried across):
+  **Read** (the clean draft, its facts and a clause outline), **Compare** (the marked-up page and the list of
+  changes, as Review was) and **Write** (the editor, as Edit was, which makes the next draft from this one).
+  - Compare is against the draft before by default; any earlier draft can be picked ("vs" in the bar, or Shift+click
+    on the strip). Picking a later one swaps the two.
+  - The strip flips drafts by click or by dragging along it; `[` and `]` step, `R` `C` `W` pick the lens.
+  - A draft joins from the strip's "+" (a Word file, written here, or a sample) or by dropping files anywhere, and
+    opens compared with the one before. "Add next draft", once every change is read, opens the same menu.
+  - Finishing a draft in Write makes it the draft on the page, compared with the one it came from.
+- **The bar** along the top: the breadcrumb (Projects › project › draft) is the way out and the only navigation; the
+  lens switch sits in its middle on the Desk; Settings at the end.
+
+**What this replaces.** The sidebar (and with it the design system's sidebar navigation, a knowing departure), the
+Home page with the Crown Fold, the Compare/upload page, the Activity page and the full Timeline page. Their files
+are still in the tree, unused by the shell (`Sidebar`, `ComparePage`, `Activity`, and most of `ProjectHome` and
+`TimelinePage`, which still lend the shell a few small parts); removing them is a clean-up not yet done. Combine
+Markups and Settings are the same pages, opened inside the shell.
+
+**Kept as they were.** The engine, the store and the model (nothing stored changes shape), Review's and Edit's
+panels and pages, export, the history tools, the tokens and component styles. New styles are in
+`apps/web/src/styles/workspace.css`, which uses the existing tokens; the design-system copies are not edited.
+
+**Smaller decisions made on the way.**
+- A draft being written carries no number on the strip or the Table until it is finished. If another draft arrives
+  while one still has the name it was given ("… – Draft 3"), that name moves up with the count.
+- A view arrived at by zoom never plays its own entrance, during the flight or after it.
+- Not built: deleting or reordering drafts, and deleting a project (as before). "Try the Sample Lease" makes a new
+  sample project each time.

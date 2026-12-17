@@ -14,6 +14,7 @@ import './styles/tokens.css';
 import './styles/components.css';
 import './styles/scrollbars.js';
 import './styles/app.css';
+import './styles/workspace.css';
 
 // The remembered sidebar width, in place before the first paint.
 restoreSidebar();

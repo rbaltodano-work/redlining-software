@@ -1,27 +1,36 @@
-// Layout follows the company design system (DESIGN.md §3): the sidebar navigates (Sidebar.tsx); each place is a page
-// (Compare) or a full-window screen (a project, Activity). The flow: choose two drafts → compare → step through the
-// changes → add the next draft. Each comparison belongs to a project: one deal's drafts over time. A project has
-// two views, with no tab bar: Home, where it stands (its drafts on a timeline among it), and Review, the comparison open. Projects are kept in
-// this browser (store.ts). Every screen's primary button is the next step.
-import { compareDocuments, type Paragraph } from '@redline/diff-core';
+// One space at three distances, rather than a screen per task (docs/decisions.md, "The workspace"):
+//
+//   Shelf   every project, each a pile of its drafts
+//   Table   one project: its drafts in a row as pages, each round's changes drawn between them
+//   Desk    one draft on the page, the row shrunk to a strip along the foot
+//
+// The bar at the top says where you are and is the way back out. On the Desk the same page, in the same place, is
+// looked at through one of three lenses: Read (the draft as it is), Compare (marked up against any earlier draft; the
+// one before it unless another is picked) and Write (changed into the next draft). There is no Compare page and no
+// upload step: a draft joins a project by being dropped on it, and is compared with the one before it from then on.
+// Projects are kept in this browser (store.ts).
+import { type Paragraph } from '@redline/diff-core';
 import { A4, DocxReadError, findDocumentDate, readDocx } from '@redline/docx';
-import { FilePlus } from 'lucide-react';
-import { flushSync } from 'react-dom';
-import { useEffect, useRef, useState } from 'react';
-import { Activity } from './components/Activity.tsx';
-import { ComparePage } from './components/ComparePage.tsx';
+import { Upload } from 'lucide-react';
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { DraftEditor } from './components/DraftEditor.tsx';
 import { MergePage } from './components/MergePage.tsx';
 import type { DocLayout } from './components/Pages.tsx';
-import type { ProjectTab } from './components/ProjectHeader.tsx';
-import { ProjectHome } from './components/ProjectHome.tsx';
 import { ReviewPage } from './components/ReviewPage.tsx';
-import type { Anchor } from './components/SidePanel.tsx';
+import type { Anchor, Lens, LensHandle } from './components/SidePanel.tsx';
 import { flyPages } from './components/pageFlight.ts';
 import { SettingsPage } from './components/SettingsPage.tsx';
-import { Sidebar } from './components/Sidebar.tsx';
+import { shortName } from './components/TimelinePage.tsx';
+import { Notice, formatCount, titleCase } from './components/ui.tsx';
+import { AddMenu, addIcons } from './components/workspace/AddMenu.tsx';
+import { zoom } from './components/workspace/zoom.ts';
+import { ReadView } from './components/workspace/ReadView.tsx';
+import { Shelf } from './components/workspace/Shelf.tsx';
+import { Strip } from './components/workspace/Strip.tsx';
+import { Table } from './components/workspace/Table.tsx';
+import { LensSwitch, TopBar, type Crumb } from './components/workspace/TopBar.tsx';
+import { redlineOf, roundsOf } from './components/workspace/rounds.ts';
 import {
-  isProjectDraft,
   projectName,
   sortDrafts,
   type DocView,
@@ -32,21 +41,19 @@ import {
   type Project,
   type ProjectDraft,
   type Run,
-  type Slot,
 } from './model.ts';
 import { sampleLayout, sampleOriginal, sampleRevised } from './samples.ts';
 import { sampleRevision } from './sampleRevision.ts';
 import { load, save } from './store.ts';
-import { titleCase } from './components/ui.tsx';
 
 /** Wider than this, there's room for both drafts beside the list of changes, so a comparison opens side by side. */
 const WIDE = 1920;
 const openingView = (): DocView => (window.innerWidth > WIDE ? 'side' : 'stack');
 
-/** The reviewer's name in History until there are accounts. */
+/** The reviewer's name until there are accounts. */
 const CURRENT_USER = 'You';
 
-type Screen = 'compare' | 'project' | 'edit' | 'merge' | 'activity' | 'settings';
+type Screen = 'shelf' | 'table' | 'desk' | 'merge' | 'settings';
 
 /** The next draft being written in the editor: changes to one of a project's drafts, kept until saved or discarded. */
 interface WorkingDraft {
@@ -58,6 +65,7 @@ interface WorkingDraft {
 }
 
 const toIso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const nextId = (items: { id: number }[]) => items.reduce((m, x) => Math.max(m, x.id), 0) + 1;
 
 /** A draft's date: the one its text gives, else when Word last saved it, else the file's own date. */
 function dateOf(doc: Parameters<typeof findDocumentDate>[0], saved: { modified?: string } | undefined, fileMs?: number): DraftDate {
@@ -67,38 +75,40 @@ function dateOf(doc: Parameters<typeof findDocumentDate>[0], saved: { modified?:
   return { iso: toIso(fileMs ?? Date.now()), source: 'file' };
 }
 
+async function readDraft(file: File): Promise<Draft> {
+  const doc = readDocx(new Uint8Array(await file.arrayBuffer()));
+  const layout: DocLayout = { font: doc.font, page: doc.page ?? A4, spacing: doc.spacing };
+  return { name: file.name.replace(/\.docx$/i, ''), doc, layout, date: dateOf(doc.paragraphs, doc.saved, file.lastModified) };
+}
 export function App() {
-  const [drafts, setDrafts] = useState<Record<Slot, Draft | null>>({ original: null, revised: null });
-  const [loadError, setLoadError] = useState<{ slot: Slot; message: string } | null>(null);
-  // Projects, and every comparison of two of their drafts, oldest first.
   const [projects, setProjects] = useState<Project[]>([]);
+  // Every comparison of two drafts that has been opened, with how far its reading got.
   const [runs, setRuns] = useState<Run[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [currentId, setCurrentId] = useState<number | null>(null);
-  const current = runs.find((r) => r.id === currentId) ?? null;
+  const [screen, setScreen] = useState<Screen>('shelf');
+  /** Where Settings was opened from, to go back to. */
+  const [before, setBefore] = useState<Screen>('shelf');
   const [projectId, setProjectId] = useState<number | null>(null);
   const project = projects.find((p) => p.id === projectId) ?? null;
-  // The project the Compare page adds its revised draft to; null starts a new project.
-  const [addTo, setAddTo] = useState<number | null>(null);
-  // Compare Existing: the Compare page holds two of addTo's own drafts, the other one picked on its timeline.
-  const [existing, setExisting] = useState(false);
-  const [screen, setScreen] = useState<Screen>('compare');
-  const [tab, setTab] = useState<ProjectTab>('review');
-  // The document view last used, so the next comparison opens in it.
+
+  // The Desk: the draft on the page, the draft it is compared against (the one before it, unless picked), the lens.
+  const [subjectId, setSubjectId] = useState<number | null>(null);
+  const [baseline, setBaseline] = useState<number | 'prev'>('prev');
+  const [lens, setLens] = useState<Lens>('compare');
+  // Stacked or side by side, in Compare: the view last used, so the next comparison opens in it.
   const [docView, setDocView] = useState<DocView>(openingView);
-  // While the draft pages fly into the review, or between its views (pageFlight.ts).
+  // While the stack's pages fly apart into side by side, or back (pageFlight.ts).
   const [arriving, setArriving] = useState(false);
-  // The next draft being written in the editor, as typed: kept in the browser only when saved (the project's
-  // inProgress); between saves it lasts while the tab is open.
+  // The next draft as typed; kept in the browser by the editor's own saving (the project's inProgress).
   const [working, setWorking] = useState<WorkingDraft | null>(null);
-  // Switching between Review and Edit (one screen, two modes): where the reader was, for the other mode to open at,
-  // quietly. Read by the mode as it mounts, and cleared once it has, so any other way in plays the full entrance.
+  // Changing lens or draft: where the reader was, for what comes next to open at, quietly. Read as it mounts and then
+  // cleared, so any other way onto the Desk plays the full entrance.
   const [handoff, setHandoff] = useState<Anchor | null>(null);
-  useEffect(() => {
-    if (handoff) setHandoff(null);
-  }, [screen]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Where Review's back button goes: the project's Home, or Activity when the comparison was opened from there.
-  const [reviewFrom, setReviewFrom] = useState<'home' | 'activity'>('home');
+  const lensRef = useRef<LensHandle | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const [adding, setAdding] = useState<HTMLElement | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   // Kept in this browser: read once, then written a moment after each change.
   useEffect(() => {
@@ -116,250 +126,241 @@ export function App() {
     if (document.visibilityState === 'hidden') void save({ projects, runs });
     else saveTimer.current = window.setTimeout(() => void save({ projects, runs }), 300);
   }, [projects, runs, loaded]);
+  const latestProjects = useRef(projects);
+  latestProjects.current = projects;
 
-  const nextId = (items: { id: number }[]) => items.reduce((m, x) => Math.max(m, x.id), 0) + 1;
-  const allDrafts = () => projects.flatMap((p) => p.drafts);
+  // ------------------------------------------------------------------ the Desk's state, worked out
 
-  async function readDraft(file: File): Promise<Draft> {
-    const doc = readDocx(new Uint8Array(await file.arrayBuffer()));
-    const layout: DocLayout = { font: doc.font, page: doc.page ?? A4, spacing: doc.spacing };
-    return { name: file.name.replace(/\.docx$/i, ''), doc, layout, date: dateOf(doc.paragraphs, doc.saved, file.lastModified) };
+  const drafts = project?.drafts ?? [];
+  const subject = drafts.find((d) => d.id === subjectId) ?? drafts.at(-1) ?? null;
+  const at = subject ? drafts.indexOf(subject) : -1;
+  // Compared against an earlier draft only: the page shows the later of the two, marked up.
+  const picked = baseline === 'prev' ? undefined : drafts.find((d) => d.id === baseline);
+  const against = subject ? (picked && drafts.indexOf(picked) < at ? picked : (drafts[at - 1] ?? null)) : null;
+  const writingHere = !!(project && subject && working?.projectId === project.id && working.baseId === subject.id);
+  const lensNow: Lens = lens === 'write' ? (writingHere ? 'write' : 'read') : lens === 'compare' && !against ? 'read' : lens;
+  const run = subject && against ? (runs.find((r) => r.originalId === against.id && r.revisedId === subject.id) ?? null) : null;
+
+  // A pair looked at through Compare for the first time becomes a comparison, so its reading progress can be kept.
+  useEffect(() => {
+    if (screen !== 'desk' || lensNow !== 'compare' || !project || !subject || !against || run) return;
+    setRuns((rs) => (rs.some((r) => r.originalId === against.id && r.revisedId === subject.id) ? rs : [...rs, newRun(nextId(rs), project.id, against, subject)]));
+  }, [screen, lensNow, project, subject, against, run]);
+
+  useEffect(() => {
+    if (handoff) setHandoff(null);
+  }, [screen, lens, subjectId, baseline]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function newRun(id: number, projectId: number, original: ProjectDraft, revised: ProjectDraft): Run {
+    return { id, projectId, originalId: original.id, revisedId: revised.id, author: CURRENT_USER, notes: [], seen: [], at: null, redline: redlineOf(original.doc, revised.doc), original, revised, comparedAt: new Date() };
   }
 
-  async function loadFiles(files: Partial<Record<Slot, File>>) {
-    setLoadError(null);
-    for (const slot of ['original', 'revised'] as const) {
-      const file = files[slot];
-      if (!file) continue;
-      try {
-        const draft = await readDraft(file);
-        setDrafts((d) => ({ ...d, [slot]: draft }));
-      } catch (err) {
-        const message = err instanceof DocxReadError ? err.message : 'The file couldn’t be opened. Try saving it again in Word as a .docx.';
-        setDrafts((d) => ({ ...d, [slot]: null }));
-        setLoadError({ slot, message });
-        return;
-      }
-    }
+  // ------------------------------------------------------------------ moving about
+
+  function openShelf() {
+    zoom(() => setScreen('shelf'));
   }
 
-  function loadSamples() {
-    setLoadError(null);
-    setAddTo(null);
-    setDrafts({
-      original: { name: 'Equipment lease – draft 1', doc: sampleOriginal, layout: sampleLayout, sample: true, date: dateOf(sampleOriginal.paragraphs, undefined) },
-      revised: { name: 'Equipment lease – draft 2', doc: sampleRevised, layout: sampleLayout, sample: true, date: dateOf(sampleRevised.paragraphs, undefined) },
+  function openTable(id: number) {
+    zoom(() => {
+      setProjectId(id);
+      setScreen('table');
     });
   }
 
-  /** The comparison of two drafts of a project: the one already made, or a new one. */
-  function runFor(projectId: number, original: ProjectDraft, revised: ProjectDraft, list = runs): { run: Run; isNew: boolean } {
-    const found = list.find((r) => r.originalId === original.id && r.revisedId === revised.id);
-    if (found) return { run: found, isNew: false };
-    return {
-      isNew: true,
-      run: {
-        id: nextId(list),
-        projectId,
-        originalId: original.id,
-        revisedId: revised.id,
-        author: CURRENT_USER,
-        notes: [],
-        seen: [],
-        at: null,
-        redline: compareDocuments(original.doc, revised.doc),
-        original,
-        revised,
-        comparedAt: new Date(),
-      },
-    };
+  /** A draft onto the Desk: compared with the one before it, or read if it is the first. */
+  function openDraft(p: Project, draft: ProjectDraft, how?: Lens) {
+    zoom(() => {
+      setProjectId(p.id);
+      setSubjectId(draft.id);
+      setBaseline('prev');
+      setLens(how ?? 'compare');
+      setDocView(openingView());
+      setScreen('desk');
+    });
   }
 
-  function compare() {
-    const { original, revised } = drafts;
-    if (!original || !revised) return;
-    // Into the project being added to, or a new project named after the drafts.
-    let ids = nextId(allDrafts());
-    const now = new Date().toISOString();
-    const asProjectDraft = (d: Draft): ProjectDraft => (isProjectDraft(d) ? d : { ...d, id: ids++, addedAt: now });
-    const a = asProjectDraft(original);
-    const b = asProjectDraft(revised);
-    const target = addTo !== null ? projects.find((p) => p.id === addTo) : undefined;
-    const proj: Project = target
-      ? { ...target, drafts: sortDrafts([...target.drafts.filter((d) => d.id !== a.id && d.id !== b.id), a, b]) }
-      : { id: nextId(projects), name: projectName(revised.name), drafts: sortDrafts([a, b]) };
-    const { run, isNew } = runFor(proj.id, a, b);
+  /** Two drafts compared on the Desk, at one of the changes if `block` is given. */
+  function openPair(p: Project, a: ProjectDraft, b: ProjectDraft, block?: number) {
+    const [original, revised] = p.drafts.indexOf(a) <= p.drafts.indexOf(b) ? [a, b] : [b, a];
+    zoom(() => {
+      if (block !== undefined) {
+        // At a change: the comparison is made here if it hasn't been, so the change can be marked as the one open.
+        setRuns((rs) => {
+          const list = rs.some((r) => r.originalId === original.id && r.revisedId === revised.id) ? rs : [...rs, newRun(nextId(rs), p.id, original, revised)];
+          return list.map((r) => (r.originalId === original.id && r.revisedId === revised.id ? { ...r, at: block, seen: r.seen.includes(block) ? r.seen : [...r.seen, block] } : r));
+        });
+      }
+      setProjectId(p.id);
+      setSubjectId(revised.id);
+      setBaseline(p.drafts[p.drafts.indexOf(revised) - 1] === original ? 'prev' : original.id);
+      setLens('compare');
+      setDocView(openingView());
+      setScreen('desk');
+    });
+  }
 
-    // The two pages fly from the Compare page into the review.
-    const view = openingView();
+  /** The strip: another draft on the page, at the paragraph the reader was at. Leaving the Write lens goes to Compare. */
+  function pickSubject(id: number) {
+    setHandoff(lensRef.current?.anchor() ?? null);
+    setSubjectId(id);
+    setBaseline('prev');
+    if (lens === 'write') setLens('compare');
+  }
+
+  /** Compares against another draft. One later than the draft on the page takes its place, compared against it. */
+  function pickBaseline(id: number) {
+    if (!subject || id === subject.id) return;
+    setHandoff(lensRef.current?.anchor() ?? null);
+    if (drafts.findIndex((d) => d.id === id) > at) {
+      setBaseline(subject.id);
+      setSubjectId(id);
+    } else {
+      setBaseline(id);
+    }
+    setLens('compare');
+  }
+
+  /** Changes lens: what belongs to the lens on screen leaves first, then the next opens where the reader was. */
+  function switchLens(to: Lens) {
+    if (!project || !subject || to === lensNow) return;
+    const go = (where: Anchor | null) => {
+      setHandoff(where);
+      if (to === 'write') startWriting(project, subject.id);
+      setLens(to);
+    };
+    if (lensRef.current) lensRef.current.leave(go);
+    else go(null);
+  }
+
+  function select(runId: number, block: number) {
+    setRuns((rs) => rs.map((r) => (r.id === runId ? { ...r, at: block, seen: r.seen.includes(block) ? r.seen : [...r.seen, block] } : r)));
+  }
+
+  /** Changes Compare's view: the stack's two top pages move apart into place side by side, and back. */
+  function setView(v: DocView) {
+    if (v === docView) return;
     const flight = flyPages((flying) => {
-      setProjects((ps) => (target ? ps.map((p) => (p.id === proj.id ? proj : p)) : [...ps, proj]));
-      if (isNew) setRuns((rs) => [...rs, run]);
-      setCurrentId(run.id);
-      setProjectId(proj.id);
-      setAddTo(null);
-      setExisting(false);
-      setDrafts({ original: null, revised: null });
       setArriving(flying);
-      setDocView(view); // a new comparison opens stacked, or side by side on a wide screen
-      setReviewFrom('home');
-      setTab('review');
-      setScreen('project');
+      setDocView(v);
     });
     void flight?.then(() => setArriving(false));
   }
 
-  function select(runId: number, block: number) {
-    setRuns((rs) =>
-      rs.map((r) => (r.id === runId ? { ...r, at: block, seen: r.seen.includes(block) ? r.seen : [...r.seen, block] } : r)),
+  // ------------------------------------------------------------------ drafts joining a project
+
+  /** Drafts read from files, added to a project (a new one, named after the first, when `p` is null), and opened. */
+  async function addFiles(files: File[], p: Project | null) {
+    setNotice(null);
+    const read: Draft[] = [];
+    for (const f of files) {
+      if (!/\.docx$/i.test(f.name)) {
+        setNotice(`“${f.name}” isn’t a Word document. Drafts are .docx files.`);
+        continue;
+      }
+      try {
+        read.push(await readDraft(f));
+      } catch (err) {
+        setNotice(err instanceof DocxReadError ? `“${f.name}”: ${err.message}` : `“${f.name}” couldn’t be opened. Try saving it again in Word as a .docx.`);
+      }
+    }
+    if (read.length) addDrafts(read, p?.id ?? null);
+  }
+
+  function addDrafts(read: Draft[], toProject: number | null) {
+    const all = latestProjects.current;
+    let ids = nextId(all.flatMap((p) => p.drafts));
+    const now = Date.now();
+    const added: ProjectDraft[] = read.map((d, k) => ({ ...d, id: ids++, addedAt: new Date(now + k).toISOString() }));
+    const target = toProject === null ? undefined : all.find((p) => p.id === toProject);
+    // A draft being written that still has the name it was given ("… – Draft 3") moves up with the count, so
+    // it never shares a number with a draft that arrived while it was on the go.
+    const was = target && `${titleCase(target.name)} – Draft ${target.drafts.length + 1}`;
+    const renamed = target && `${titleCase(target.name)} – Draft ${target.drafts.length + added.length + 1}`;
+    const proj: Project = target
+      ? {
+          ...target,
+          drafts: sortDrafts([...target.drafts, ...added]),
+          ...(target.inProgress ? { inProgress: target.inProgress.map((w) => (w.name === was ? { ...w, name: renamed! } : w)) } : {}),
+        }
+      : { id: nextId(all), name: projectName(read[0]!.name), drafts: sortDrafts(added) };
+    if (target) setWorking((cur) => (cur?.projectId === target.id && cur.name === was ? { ...cur, name: renamed! } : cur));
+    // Onto the Desk at the newest of those added: its changes since the draft before it, or the draft itself.
+    const newest = sortDrafts(added).at(-1)!;
+    zoom(() => {
+      setProjects((ps) => (target ? ps.map((p) => (p.id === proj.id ? proj : p)) : [...ps, proj]));
+      setProjectId(proj.id);
+      setSubjectId(newest.id);
+      setBaseline('prev');
+      setLens('compare');
+      setDocView(openingView());
+      setScreen('desk');
+    });
+  }
+
+  function loadSamples() {
+    addDrafts(
+      [
+        { name: 'Equipment lease – draft 1', doc: sampleOriginal, layout: sampleLayout, sample: true, date: dateOf(sampleOriginal.paragraphs, undefined) },
+        { name: 'Equipment lease – draft 2', doc: sampleRevised, layout: sampleLayout, sample: true, date: dateOf(sampleRevised.paragraphs, undefined) },
+      ],
+      null,
     );
   }
 
-  /** The usual next round: a new draft for this project, compared with its latest. */
-  function addDraft(p: Project) {
-    setDrafts({ original: p.drafts.at(-1) ?? null, revised: null });
-    setAddTo(p.id);
-    setExisting(false);
-    setLoadError(null);
-    setScreen('compare');
+  /** A made-up next draft for a project, for trying things out. */
+  function addSample(p: Project) {
+    const latest = p.drafts.at(-1);
+    if (latest) addDrafts([sampleRevision(latest, `${p.name || 'Sample'} – sample draft ${p.drafts.length + 1}`)], p.id);
   }
 
-  /**
-   * Between a project's Home and the Compare page, the latest draft's page moves: adding a draft, the Home preview grows
-   * into the Compare page's first page (the empty page for the new one appears beside it); going back, it shrinks back
-   * into the preview. A view transition (app.css "New draft"). The class stays while either screen is up, so neither
-   * page replays its own entrance once the transition ends. Straight there without the API or motion.
-   */
-  const morphing = useRef(false);
-  function morph(update: () => void) {
-    if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
-    morphing.current = true;
-    document.documentElement.classList.add('morph-new-draft');
-    const t = document.startViewTransition(() => flushSync(update));
-    void t.finished.finally(() => (morphing.current = false));
-  }
-  useEffect(() => {
-    if (!morphing.current && screen !== 'compare' && !(screen === 'project' && tab === 'home')) {
-      document.documentElement.classList.remove('morph-new-draft');
-    }
-  }, [screen, tab]);
-  const growToCompare = (p: Project) => morph(() => addDraft(p));
+  // ------------------------------------------------------------------ writing the next draft
 
-  /** Compare Existing: the Compare page with the latest draft on the right and the left empty, to pick on the timeline. */
-  const compareExisting = (p: Project) =>
-    morph(() => {
-      setDrafts({ original: null, revised: p.drafts.at(-1) ?? null });
-      setAddTo(p.id);
-      setExisting(true);
-      setLoadError(null);
-      setScreen('compare');
-    });
-
-  /** Leaves the Compare page without adding a draft: back to the project's Home. */
-  function backFromAdding() {
-    const id = addTo;
-    if (id === null) return;
-    morph(() => {
-      setDrafts({ original: null, revised: null });
-      setAddTo(null);
-      setExisting(false);
-      setLoadError(null);
-      setProjectId(id);
-      setTab('home');
-      setScreen('project');
-    });
-  }
-
-  function openRun(id: number, block?: number) {
-    const run = runs.find((r) => r.id === id);
-    setCurrentId(id);
-    if (run) setProjectId(run.projectId);
-    if (block !== undefined) select(id, block);
-    setReviewFrom('activity');
-    setTab('review');
-    setScreen('project');
-  }
-
-  /** From the timeline: the comparison of two drafts, made now if it hasn't been; at one of its changes if `block` is given. */
-  function openPair(p: Project, original: ProjectDraft, revised: ProjectDraft, block?: number) {
-    const { run, isNew } = runFor(p.id, original, revised);
-    if (isNew) setRuns((rs) => [...rs, run]);
-    if (block !== undefined) select(run.id, block);
-    setCurrentId(run.id);
-    setProjectId(p.id);
-    setDocView(openingView());
-    setReviewFrom('home');
-    setTab('review');
-    setScreen('project');
-  }
-
-  /**
-   * The editor on a draft of the project, to write the next draft by changing it: the working copy if there is one,
-   * else the draft in progress saved from it, else its text.
-   */
-  function editDraft(p: Project, baseId: number, at: Anchor | null = null) {
+  /** The working copy of the next draft from one of the project's drafts: the one under way, else the one saved, else its text. */
+  function startWriting(p: Project, baseId: number) {
     const base = p.drafts.find((d) => d.id === baseId);
     if (!base) return;
-    if (!(working?.projectId === p.id && working.baseId === baseId)) {
-      const saved = p.inProgress?.find((w) => w.baseId === baseId);
-      setWorking({
-        projectId: p.id,
-        baseId,
-        name: saved?.name ?? `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`,
-        paragraphs: saved?.paragraphs ?? base.doc.paragraphs,
-      });
-    }
-    setHandoff(at);
-    setScreen('edit');
-  }
-
-  /**
-   * From Home (the timeline or Drafts in Progress): back into a draft in progress. The editor's Review mode is then
-   * the comparison that ends at the draft it was started from, as when it was started from Review.
-   */
-  function continueDraft(p: Project, baseId: number) {
-    const i = p.drafts.findIndex((d) => d.id === baseId);
-    const before = p.drafts[i - 1];
-    if (i > 0 && before) {
-      const { run, isNew } = runFor(p.id, before, p.drafts[i]!);
-      if (isNew) setRuns((rs) => [...rs, run]);
-      setCurrentId(run.id);
-      setTab('review');
-    } else {
-      setTab('home');
-    }
-    setReviewFrom('home');
-    editDraft(p, baseId);
-  }
-
-  /**
-   * The editor on a draft of the project with text already changed from it (put back from an earlier draft, or two
-   * markups combined): the working copy, opened at `at`. Its Review mode is the comparison ending at that draft.
-   */
-  function editWith(p: Project, baseId: number, paragraphs: Paragraph[], at: Anchor | null) {
-    const i = p.drafts.findIndex((d) => d.id === baseId);
-    const before = p.drafts[i - 1];
-    if (i > 0 && before) {
-      const { run, isNew } = runFor(p.id, before, p.drafts[i]!);
-      if (isNew) setRuns((rs) => [...rs, run]);
-      setCurrentId(run.id);
-      setTab('review');
-    } else setTab('home');
-    setReviewFrom('home');
+    if (working?.projectId === p.id && working.baseId === baseId) return;
     const saved = p.inProgress?.find((w) => w.baseId === baseId);
-    setWorking({
-      projectId: p.id,
-      baseId,
-      name: (working?.projectId === p.id && working.baseId === baseId ? working.name : saved?.name) ?? `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`,
-      paragraphs,
-    });
-    setHandoff(at);
-    setScreen('edit');
+    setWorking({ projectId: p.id, baseId, name: saved?.name ?? `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`, paragraphs: saved?.paragraphs ?? base.doc.paragraphs });
+  }
+
+  /** Onto the Desk in the Write lens, from a draft of the project (the Table, the strip, the Read lens). */
+  function write(p: Project, baseId: number) {
+    const onDesk = screen === 'desk' && project?.id === p.id;
+    const go = (where: Anchor | null) => {
+      setHandoff(where);
+      startWriting(p, baseId);
+      setProjectId(p.id);
+      setSubjectId(baseId);
+      setLens('write');
+      setScreen('desk');
+    };
+    if (onDesk && subject?.id === baseId && lensRef.current) lensRef.current.leave(go);
+    else if (onDesk) go(null);
+    else zoom(() => go(null));
   }
 
   /**
-   * Puts back one paragraph's wording as an earlier draft had it (Home's Who Wrote What): the editor on the latest
-   * draft (or the next draft already being written from it), with that paragraph changed, open at it.
+   * The editor on a draft of the project with text already changed from it (wording put back from an earlier draft,
+   * or two markups combined): the working copy, opened at `where`.
+   */
+  function writeWith(p: Project, baseId: number, paragraphs: Paragraph[], where: Anchor | null) {
+    const saved = p.inProgress?.find((w) => w.baseId === baseId);
+    const name = (working?.projectId === p.id && working.baseId === baseId ? working.name : saved?.name) ?? `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`;
+    zoom(() => {
+      setWorking({ projectId: p.id, baseId, name, paragraphs });
+      setHandoff(where);
+      setProjectId(p.id);
+      setSubjectId(baseId);
+      setLens('write');
+      setScreen('desk');
+    });
+  }
+
+  /**
+   * Puts back one paragraph's wording as an earlier draft had it (the Record's Who Wrote What): the editor on the
+   * latest draft (or the next draft already being written from it), with that paragraph changed, open at it.
    */
   function restoreWording(p: Project, paragraph: number, text: string) {
     const latest = p.drafts.at(-1);
@@ -370,18 +371,50 @@ export function App() {
       latest.doc.paragraphs;
     // The paragraph as the latest draft has it, found again in a draft already being changed.
     const was = latest.doc.paragraphs[paragraph]?.text;
-    let at = current.findIndex((q) => q.text === was);
-    if (at === -1) at = Math.min(paragraph, current.length - 1);
-    const old = current[at];
+    let i = current.findIndex((q) => q.text === was);
+    if (i === -1) i = Math.min(paragraph, current.length - 1);
+    const old = current[i];
     // The clause keeps the number it has now: the wording comes back, not an old place in the draft.
     const NUMBER = /^\s*\d+[A-Za-z]?(?:\.\d+)*\.?(?=\s)/;
     const number = old?.text.match(NUMBER)?.[0];
     const put = number && NUMBER.test(text) ? text.replace(NUMBER, number) : text;
-    const paragraphs = current.map((q, k) => (k === at ? { text: put, ...(old?.align && { align: old.align }) } : q));
-    editWith(p, latest.id, paragraphs, { index: at, text: put, offset: 160 });
+    const paragraphs = current.map((q, k) => (k === i ? { text: put, ...(old?.align && { align: old.align }) } : q));
+    writeWith(p, latest.id, paragraphs, { index: i, text: put, offset: 160 });
   }
 
-  /** Who sent a draft (null: not said), or its milestone (empty: none). */
+  /** Keeps the editor's text as the project's draft in progress (replacing the one saved before). */
+  function saveProgress(p: Project, w: WorkingDraft, paragraphs: Paragraph[]) {
+    const kept: DraftInProgress = { baseId: w.baseId, name: w.name.trim() || `Draft ${p.drafts.length + 1}`, paragraphs, savedAt: new Date().toISOString() };
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, inProgress: [...(x.inProgress ?? []).filter((d) => d.baseId !== w.baseId), kept] } : x)));
+    setWorking((cur) => (cur?.projectId === p.id && cur.baseId === w.baseId ? { ...cur, name: kept.name, paragraphs } : cur));
+  }
+
+  const dropProgress = (list: Project[], id: number, baseId: number) =>
+    list.map((x) => (x.id === id && x.inProgress ? { ...x, inProgress: x.inProgress.filter((d) => d.baseId !== baseId) } : x));
+
+  /** Finishes the draft: the editor's text becomes the project's newest draft, dated today, compared with the one it changed. */
+  function finishWorking(p: Project, w: WorkingDraft, paragraphs: Paragraph[]) {
+    const base = p.drafts.find((d) => d.id === w.baseId);
+    if (!base) return;
+    const draft: ProjectDraft = {
+      name: w.name.trim() || `Draft ${p.drafts.length + 1}`,
+      doc: { paragraphs },
+      layout: base.layout,
+      date: { iso: toIso(Date.now()), source: 'written' },
+      id: nextId(projects.flatMap((x) => x.drafts)),
+      addedAt: new Date().toISOString(),
+    };
+    const next = sortDrafts([...p.drafts, draft]);
+    setProjects((ps) => dropProgress(ps, p.id, w.baseId).map((x) => (x.id === p.id ? { ...x, drafts: next } : x)));
+    setWorking(null);
+    setSubjectId(draft.id);
+    setBaseline(next[next.indexOf(draft) - 1] === base ? 'prev' : base.id);
+    setLens('compare');
+    setDocView(openingView());
+  }
+
+  // ------------------------------------------------------------------ what is known about a project and its drafts
+
   function setDraftInfo(p: Project, draftId: number, info: { side?: DraftSide | null; milestone?: string }) {
     setProjects((ps) =>
       ps.map((x) =>
@@ -407,280 +440,263 @@ export function App() {
     );
   }
 
-  /** Keeps the editor's text as the project's draft in progress (replacing the one saved before); the editor stays open. */
-  function saveProgress(p: Project, w: WorkingDraft, paragraphs: Paragraph[]) {
-    const kept: DraftInProgress = { baseId: w.baseId, name: w.name.trim() || `Draft ${p.drafts.length + 1}`, paragraphs, savedAt: new Date().toISOString() };
-    setProjects((ps) =>
-      ps.map((x) => (x.id === p.id ? { ...x, inProgress: [...(x.inProgress ?? []).filter((d) => d.baseId !== w.baseId), kept] } : x)),
-    );
-    setWorking((cur) => (cur?.projectId === p.id && cur.baseId === w.baseId ? { ...cur, name: kept.name, paragraphs } : cur));
+  function setDraftDate(p: Project, draftId: number, iso: string) {
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: sortDrafts(x.drafts.map((d) => (d.id === draftId ? { ...d, date: { iso, source: 'edited' } } : d))) } : x)));
   }
 
-  /** Drops the draft in progress started from a draft, if one was saved. */
-  const dropProgress = (projects: Project[], projectId: number, baseId: number) =>
-    projects.map((x) => (x.id === projectId && x.inProgress ? { ...x, inProgress: x.inProgress.filter((d) => d.baseId !== baseId) } : x));
+  const renameProject = (p: Project, name: string) => setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, name } : x)));
+  const describeProject = (p: Project, description: string) => setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, description } : x)));
 
-  /**
-   * Finishes the draft: the editor's text becomes the project's newest draft, dated today, and its comparison with the
-   * one it changed opens.
-   */
-  function finishWorking(p: Project, w: WorkingDraft, paragraphs: Paragraph[]) {
-    const base = p.drafts.find((d) => d.id === w.baseId);
-    if (!base) return;
-    const draft: ProjectDraft = {
-      name: w.name.trim() || `Draft ${p.drafts.length + 1}`,
-      doc: { paragraphs },
-      layout: base.layout,
-      date: { iso: toIso(Date.now()), source: 'written' },
-      id: nextId(allDrafts()),
-      addedAt: new Date().toISOString(),
-    };
-    const { run } = runFor(p.id, base, draft);
-    setProjects((ps) => dropProgress(ps, p.id, w.baseId).map((x) => (x.id === p.id ? { ...x, drafts: sortDrafts([...x.drafts, draft]) } : x)));
-    setRuns((rs) => [...rs, run]);
-    setCurrentId(run.id);
-    setWorking(null);
-    setDocView(openingView());
-    setReviewFrom('home');
-    setTab('review');
-    setScreen('project');
-  }
-
-  /**
-   * Settings' Start Over: every project and comparison gone, and one new project holding only the first sample draft,
-   * so a project can be seen at its start.
-   */
+  /** Settings' Start Over: every project and comparison gone, and one new project holding only the first sample draft. */
   function startOver() {
-    const first: ProjectDraft = {
-      name: 'Equipment lease – draft 1',
-      doc: sampleOriginal,
-      layout: sampleLayout,
-      sample: true,
-      date: dateOf(sampleOriginal.paragraphs, undefined),
-      id: 1,
-      addedAt: new Date().toISOString(),
-    };
+    const first: ProjectDraft = { name: 'Equipment lease – draft 1', doc: sampleOriginal, layout: sampleLayout, sample: true, date: dateOf(sampleOriginal.paragraphs, undefined), id: 1, addedAt: new Date().toISOString() };
     setProjects([{ id: 1, name: projectName(first.name), drafts: [first] }]);
     setRuns([]);
-    setCurrentId(null);
-    setDrafts({ original: null, revised: null });
-    setAddTo(null);
     setWorking(null);
-    openProject(1);
+    setProjectId(1);
+    setSubjectId(1);
+    setScreen('table');
   }
 
-  function openProject(id: number) {
-    setProjectId(id);
-    setTab('home');
-    setScreen('project');
-  }
+  // ------------------------------------------------------------------ keys, and files dropped anywhere
 
-  /** The Review tab shows the project's comparison last open, or else its two latest drafts. */
-  function showTab(next: ProjectTab) {
-    if (next === 'review' && project && current?.projectId !== project.id) {
-      const [a, b] = project.drafts.slice(-2);
-      if (a && b) return openPair(project, a, b);
+  const keys = useRef({ step: (_by: number) => {}, lens: (_to: Lens) => {}, out: () => {} });
+  keys.current = {
+    step: (by) => {
+      const to = drafts[at + by];
+      if (to) pickSubject(to.id);
+    },
+    lens: (to) => (to !== 'compare' || against) && switchLens(to),
+    out: () => project && openTable(project.id),
+  };
+  useEffect(() => {
+    if (screen !== 'desk') return;
+    function onKey(e: KeyboardEvent) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.closest('input, textarea, select, [role="listbox"], [role="menu"]') || t.isContentEditable)) return;
+      if (e.key === '[') keys.current.step(-1);
+      else if (e.key === ']') keys.current.step(1);
+      else if (e.key === 'r' || e.key === 'R') keys.current.lens('read');
+      else if (e.key === 'c' || e.key === 'C') keys.current.lens('compare');
+      else if (e.key === 'w' || e.key === 'W') keys.current.lens('write');
+      else return;
+      e.preventDefault();
     }
-    if (next === 'review') setReviewFrom('home');
-    setTab(next);
-  }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [screen]);
 
-  /** Changes the review's view: the stack's two top pages move apart into place side by side, and back. */
-  function setView(v: DocView) {
-    if (v === docView) return;
-    // Held while they fly, like a review opened from Compare, so the drafts don't scroll under the moving pages.
-    const flight = flyPages((flying) => {
-      setArriving(flying);
-      setDocView(v);
-    });
-    void flight?.then(() => setArriving(false));
-  }
+  const inProject = (screen === 'table' || screen === 'desk') && project;
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+  const dropProps = {
+    onDragOver: (e: DragEvent) => {
+      if (!hasFiles(e) || screen === 'merge' || screen === 'settings') return;
+      e.preventDefault();
+      setDropping(true);
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (e.currentTarget === e.target || !e.relatedTarget) setDropping(false);
+    },
+    onDrop: (e: DragEvent) => {
+      setDropping(false);
+      if (!hasFiles(e) || screen === 'merge' || screen === 'settings') return;
+      e.preventDefault();
+      void addFiles([...e.dataTransfer.files], inProject || null);
+    },
+  };
 
-  function setDraftDate(p: Project, draftId: number, iso: string) {
-    setProjects((ps) =>
-      ps.map((x) =>
-        x.id === p.id
-          ? { ...x, drafts: sortDrafts(x.drafts.map((d) => (d.id === draftId ? { ...d, date: { iso, source: 'edited' } } : d))) }
-          : x,
-      ),
-    );
-  }
+  // ------------------------------------------------------------------ the screen
 
-  function renameProject(p: Project, name: string) {
-    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, name } : x)));
+  const name = (d: ProjectDraft) => (project ? titleCase(shortName(d.name, project.name)) : d.name);
+  const crumbs: Crumb[] = [{ label: 'Projects', onClick: screen === 'shelf' ? undefined : openShelf }];
+  if (screen === 'settings') crumbs.push({ label: 'Settings' });
+  else if (project && screen !== 'shelf') {
+    crumbs.push({ label: titleCase(project.name) || 'New Project', onClick: screen === 'table' ? undefined : () => openTable(project.id) });
+    if (screen === 'merge') crumbs.push({ label: 'Combine Markups' });
+    if (screen === 'desk' && subject) crumbs.push({ label: lensNow === 'write' && working ? titleCase(shortName(working.name, project.name)) : name(subject) });
   }
-
-  function describeProject(p: Project, description: string) {
-    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, description } : x)));
-  }
-
-  function addNote(runId: number, text: string) {
-    setRuns((rs) => rs.map((r) => (r.id === runId ? { ...r, notes: [...r.notes, { text, at: new Date() }] } : r)));
-  }
-
-  const place = screen === 'edit' || screen === 'merge' ? 'project' : screen === 'project' && !project ? 'compare' : screen;
-  const editing = screen === 'edit' && project && working?.projectId === project.id ? working : null;
-  const editBase = editing ? project?.drafts.find((d) => d.id === editing.baseId) : undefined;
-  // Review's back button, and the editor's (the same screen in its other mode): where Review was opened from.
-  const reviewBack =
-    reviewFrom === 'activity'
-      ? { label: 'Activity', onBack: () => setScreen('activity') }
-      : { label: project?.name ?? 'Home', onBack: () => (setTab('home'), setScreen('project')) };
-  const reviewing = screen === 'project' && tab === 'review' && current && project && current.projectId === project.id ? current : null;
-  // Home, unless a comparison of this project is open in Review.
-  const home = screen === 'project' && !reviewing;
+  const editing = lensNow === 'write' && working ? working : null;
+  const rounds = screen === 'desk' && project ? roundsOf(project, runs) : [];
 
   return (
-    <>
-      <Sidebar
-        place={place}
-        projects={projects}
-        runs={runs}
-        currentProjectId={projectId}
-        onNewProject={() => {
-          setDrafts({ original: null, revised: null });
-          setAddTo(null);
-          setLoadError(null);
-          setScreen('compare');
+    <div className={dropping ? 'ws dropping' : 'ws'} data-screen={screen} {...dropProps}>
+      <TopBar
+        crumbs={crumbs}
+        onHome={openShelf}
+        settingsOpen={screen === 'settings'}
+        onSettings={() => {
+          if (screen === 'settings') return setScreen(before);
+          setBefore(screen);
+          setScreen('settings');
         }}
-        onOpenProject={openProject}
-        onSettings={() => setScreen('settings')}
+        middle={
+          screen === 'desk' && project && subject ? (
+            <LensSwitch lens={lensNow} onLens={switchLens} project={project} subject={subject} against={against} onAgainst={pickBaseline} />
+          ) : null
+        }
       />
 
-      {screen === 'project' && project ? (
-        <main className="screen project-screen">
-          {home ? (
-            <ProjectHome
-              key={project.id}
-              project={project}
-              runs={runs}
-              onOpenPair={(a, b, block) => openPair(project, a, b, block)}
-              onContinue={(baseId) => continueDraft(project, baseId)}
-              onCombine={() => setScreen('merge')}
-              onSetDraft={(id, info) => setDraftInfo(project, id, info)}
-              onRestore={(paragraph, text) => restoreWording(project, paragraph, text)}
-              onSetDate={(draftId, iso) => setDraftDate(project, draftId, iso)}
-              onReview={() => showTab('review')}
-              onAddDraft={() => growToCompare(project)}
-              onCompareExisting={() => compareExisting(project)}
-              onRename={(name) => renameProject(project, name)}
-              onDescribe={(d) => describeProject(project, d)}
-            />
-          ) : reviewing ? (
-            // Keyed by the run, so every comparison plays its entrance again.
-            <ReviewPage
-              key={reviewing.id}
-              run={reviewing}
-              docView={docView}
-              onDocView={setView}
-              onSelect={(block) => select(reviewing.id, block)}
-              onCompareNext={() => addDraft(project)}
-              onNewDraft={(at) => editDraft(project, reviewing.revisedId, at)}
-              numbers={(() => {
-                const o = project.drafts.findIndex((d) => d.id === reviewing.originalId);
-                const r = project.drafts.findIndex((d) => d.id === reviewing.revisedId);
-                return o >= 0 && r >= 0 ? { original: o + 1, revised: r + 1 } : undefined;
-              })()}
-              handoff={handoff}
-              resuming={
-                (working?.projectId === project.id && working.baseId === reviewing.revisedId) ||
-                !!project.inProgress?.some((w) => w.baseId === reviewing.revisedId)
-              }
-              back={reviewBack}
-              arriving={arriving}
-            />
-          ) : null}
-        </main>
-      ) : editing && editBase && project ? (
-        <main className="screen project-screen">
-          <DraftEditor
-            key={`${editing.projectId}:${editing.baseId}`}
-            base={editBase}
-            baseNumber={project.drafts.indexOf(editBase) + 1}
-            drafts={project.drafts}
-            projectName={project.name}
-            number={project.drafts.length + 1}
-            name={editing.name}
-            initial={editing.paragraphs}
-            saved={project.inProgress?.find((w) => w.baseId === editing.baseId) ?? null}
-            back={reviewBack}
-            handoff={handoff}
-            onRename={(name) => setWorking((w) => w && { ...w, name })}
-            onChange={(paragraphs) => setWorking((w) => w && { ...w, paragraphs })}
-            onReview={(at) => {
-              setHandoff(at);
-              setScreen('project');
-            }}
-            onDiscard={() => {
-              setProjects((ps) => dropProgress(ps, project.id, editing.baseId));
-              setWorking(null);
-              setScreen('project');
-            }}
-            onSave={(paragraphs) => saveProgress(project, editing, paragraphs)}
-            onFinish={(paragraphs) => finishWorking(project, editing, paragraphs)}
-          />
-        </main>
+      {notice && (
+        <div className="ws-notice" onClick={() => setNotice(null)}>
+          <Notice kind="err" lead="That didn’t work.">
+            {notice}
+          </Notice>
+        </div>
+      )}
+
+      {screen === 'settings' ? (
+        <SettingsPage onStartOver={startOver} />
       ) : screen === 'merge' && project ? (
-        <MergePage
+        <MergePage key={project.id} project={project} onBack={() => openTable(project.id)} onOpen={(baseId, paragraphs) => writeWith(project, baseId, paragraphs, null)} />
+      ) : screen === 'table' && project ? (
+        <Table
           key={project.id}
           project={project}
-          onBack={() => (setTab('home'), setScreen('project'))}
-          onOpen={(baseId, paragraphs) => editWith(project, baseId, paragraphs, null)}
-        />
-      ) : screen === 'settings' ? (
-        <SettingsPage onStartOver={startOver} />
-      ) : screen === 'activity' ? (
-        <main className="screen history">
-          <header className="page-head screen-head">
-            <div className="page-head-text">
-              <h1 className="page-title">Activity</h1>
-              <p className="page-sub">Comparisons and the notes written about them. Kept in this browser.</p>
-            </div>
-          </header>
-          {current ? (
-            <Activity
-              runs={runs}
-              currentId={current.id}
-              onAddNote={addNote}
-              onOpen={(id) => openRun(id)}
-              onJump={(block) => openRun(current.id, block)}
-            />
-          ) : (
-            <div className="card empty-state">
-              <p className="page-empty">Nothing compared yet. Comparisons and the notes you write about them show here.</p>
-              <button className="btn primary" onClick={() => setScreen('compare')}>
-                <FilePlus size={15} strokeWidth={1.7} aria-hidden="true" />
-                Compare Drafts
-              </button>
-            </div>
-          )}
-        </main>
-      ) : (
-        <ComparePage
-          drafts={drafts}
-          loadError={loadError}
           runs={runs}
-          addingTo={addTo !== null ? (projects.find((p) => p.id === addTo)?.name ?? null) : null}
-          onFiles={(files) => void loadFiles(files)}
-          onClear={(slot) => setDrafts((d) => ({ ...d, [slot]: null }))}
-          onSwap={() => setDrafts((d) => ({ original: d.revised, revised: d.original }))}
-          onSamples={loadSamples}
-          onCompare={compare}
-          onBack={backFromAdding}
-          onSampleRevision={() => {
-            const name = projects.find((p) => p.id === addTo)?.name || 'Sample';
-            setLoadError(null);
-            setDrafts((d) => (d.original ? { ...d, revised: sampleRevision(d.original, `${name} – sample draft`) } : d));
-          }}
-          project={addTo !== null ? (projects.find((p) => p.id === addTo) ?? null) : null}
-          existing={(() => {
-            const p = existing ? projects.find((x) => x.id === addTo) : undefined;
-            return p
-              ? { project: p, onSet: setDrafts, onSetDate: (id: number, iso: string) => setDraftDate(p, id, iso), onOpenPair: (a: ProjectDraft, b: ProjectDraft) => openPair(p, a, b) }
-              : null;
-          })()}
+          onOpenDraft={(d) => openDraft(project, d)}
+          onOpenPair={(a, b, block) => openPair(project, a, b, block)}
+          onWrite={(baseId) => write(project, baseId)}
+          onFiles={(files) => void addFiles(files, project)}
+          onSample={() => addSample(project)}
+          onCombine={() => setScreen('merge')}
+          onRename={(n) => renameProject(project, n)}
+          onDescribe={(d) => describeProject(project, d)}
+          onSetDraft={(id, info) => setDraftInfo(project, id, info)}
+          onRestore={(paragraph, text) => restoreWording(project, paragraph, text)}
         />
+      ) : screen === 'desk' && project && subject ? (
+        <>
+          <main className={lensNow === 'write' ? 'screen project-screen ws-stage' : 'screen project-screen ws-stage page-flies'} style={{ '--vt-subject': `d-${subject.id}` } as CSSProperties}>
+            {editing ? (
+              <DraftEditor
+                key={`${editing.projectId}:${editing.baseId}`}
+                base={subject}
+                baseNumber={at + 1}
+                drafts={drafts}
+                projectName={project.name}
+                number={drafts.length + 1}
+                name={editing.name}
+                initial={editing.paragraphs}
+                saved={project.inProgress?.find((w) => w.baseId === editing.baseId) ?? null}
+                lens={lensRef}
+                handoff={handoff}
+                onRename={(n) => setWorking((w) => w && { ...w, name: n })}
+                onChange={(paragraphs) => setWorking((w) => w && { ...w, paragraphs })}
+                onReview={(where) => {
+                  setHandoff(where);
+                  setLens('compare');
+                }}
+                onDiscard={() => {
+                  setProjects((ps) => dropProgress(ps, project.id, editing.baseId));
+                  setWorking(null);
+                  setLens('compare');
+                }}
+                onSave={(paragraphs) => saveProgress(project, editing, paragraphs)}
+                onFinish={(paragraphs) => finishWorking(project, editing, paragraphs)}
+              />
+            ) : lensNow === 'compare' && against ? (
+              run && (
+                // Keyed by the comparison, so each plays its entrance (unless come to from another lens or draft).
+                <ReviewPage
+                  key={run.id}
+                  run={run}
+                  docView={docView}
+                  onDocView={setView}
+                  onSelect={(block) => select(run.id, block)}
+                  onCompareNext={() => {
+                    // Every change read: the next draft is the next step, and it's added where it will sit.
+                    const next = document.querySelector<HTMLElement>('.ws-strip .strip-draft.next');
+                    if (next) setAdding(next);
+                    else picker.current?.click();
+                  }}
+                  onNewDraft={() => switchLens('write')}
+                  numbers={{ original: drafts.indexOf(against) + 1, revised: at + 1 }}
+                  handoff={handoff}
+                  lens={lensRef}
+                  arriving={arriving}
+                />
+              )
+            ) : (
+              <ReadView
+                key={subject.id}
+                draft={subject}
+                number={at + 1}
+                total={drafts.length}
+                round={rounds[at - 1] ?? null}
+                previousName={drafts[at - 1] ? name(drafts[at - 1]!) : null}
+                lens={lensRef}
+                handoff={handoff}
+                writing={!!project.inProgress?.some((w) => w.baseId === subject.id)}
+                onCompare={() => switchLens('compare')}
+                onWrite={() => switchLens('write')}
+                onSetDate={(iso) => setDraftDate(project, subject.id, iso)}
+                onSetDraft={(info) => setDraftInfo(project, subject.id, info)}
+              />
+            )}
+          </main>
+          <Strip
+            project={project}
+            runs={runs}
+            subjectId={subject.id}
+            baselineId={against?.id ?? null}
+            lens={lensNow}
+            onSubject={pickSubject}
+            onBaseline={pickBaseline}
+            onOpenPair={(a, b) => {
+              setHandoff(lensRef.current?.anchor() ?? null);
+              setSubjectId(b.id);
+              setBaseline(drafts[drafts.indexOf(b) - 1] === a ? 'prev' : a.id);
+              setLens('compare');
+            }}
+            onWrite={(baseId) => write(project, baseId)}
+            onAdd={setAdding}
+          />
+          {adding && (
+            <AddMenu
+              anchor={adding}
+              onClose={() => setAdding(null)}
+              items={[
+                { label: 'Add a Word File', note: 'A draft received or saved elsewhere (.docx)', icon: addIcons.upload, onSelect: () => picker.current?.click() },
+                {
+                  label: writingHere || project.inProgress?.some((w) => w.baseId === subject.id) ? `Continue Draft ${formatCount(drafts.length + 1)}` : `Write Draft ${formatCount(drafts.length + 1)} Here`,
+                  note: `By changing ${name(subject)}`,
+                  icon: addIcons.write,
+                  onSelect: () => write(project, subject.id),
+                },
+                { label: 'Make a Sample Draft', note: 'A made-up next draft, to try things out', icon: addIcons.sample, onSelect: () => addSample(project) },
+              ]}
+            />
+          )}
+        </>
+      ) : (
+        <Shelf projects={projects} runs={runs} onOpen={openTable} onFiles={(files) => void addFiles(files, null)} onSamples={loadSamples} />
       )}
-    </>
+
+      {/* The file chooser behind "Add a Word File" and Compare's "Add next draft". */}
+      <input
+        ref={picker}
+        type="file"
+        className="sr-only"
+        multiple
+        tabIndex={-1}
+        aria-hidden="true"
+        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        onChange={(e) => {
+          if (e.target.files?.length) void addFiles([...e.target.files], inProject || null);
+          e.target.value = '';
+        }}
+      />
+
+      {dropping && (
+        <div className="ws-drop" aria-hidden="true">
+          <span>
+            <Upload size={28} strokeWidth={1.4} />
+            <b>{inProject ? `Drop to add to ${titleCase(inProject.name) || 'this project'}` : 'Drop to start a project'}</b>
+            <span>{inProject ? 'Each draft takes its place by date and is compared with the one before it.' : 'One Word file or many: they are put in date order.'}</span>
+          </span>
+        </div>
+      )}
+    </div>
   );
 }

@@ -201,7 +201,7 @@ function PageDots({ ref, onFirst, onNext }: { ref: RefObject<HTMLDivElement | nu
  * The description, typed into in place like the name: a click puts the caret in the text, with no box around it.
  * Enter or leaving it saves (Shift+Enter breaks the line); Escape puts it back. Empty, it shows a faint prompt.
  */
-function EditableDescription({ text, onChange }: { text: string; onChange: (text: string) => void }) {
+export function EditableDescription({ text, onChange }: { text: string; onChange: (text: string) => void }) {
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const el = ref.current;

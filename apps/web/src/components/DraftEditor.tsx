@@ -53,8 +53,9 @@ import { DraftMenu, popupMs } from './DraftPage.tsx';
 import { shortName } from './TimelinePage.tsx';
 import { ALL_KINDS, ChangeItem, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
 import { PX_PER_PT, docVars } from './Pages.tsx';
-import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor } from './SidePanel.tsx';
+import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor, type LensRef } from './SidePanel.tsx';
 import { formatCount, plural } from './ui.tsx';
+import { useFlown } from './workspace/zoom.ts';
 
 /** Pause in typing before the changes are worked out again. */
 const DIFF_WAIT = 150;
@@ -270,6 +271,7 @@ export function DraftEditor({
   initial,
   saved: kept = null,
   back,
+  lens,
   handoff = null,
   onRename,
   onChange,
@@ -293,7 +295,9 @@ export function DraftEditor({
   /** The draft in progress as last saved, or null before the first save. */
   saved?: DraftInProgress | null;
   /** The back button, as Review's: Edit is the same screen in its other mode. */
-  back: { label: string; onBack: () => void };
+  back?: { label: string; onBack: () => void };
+  /** On the Desk (Workspace): the top bar goes back and switches lens, through this, so the panel shows neither. */
+  lens?: LensRef;
   /** Switched to from Review: open where Review was, with no entrance but the panel's (app.css .review.quiet). */
   handoff?: Anchor | null;
   onRename: (name: string) => void;
@@ -357,6 +361,7 @@ export function DraftEditor({
 
   // Switched to from Review: the paragraph Review had at its reading line goes to the same place here, before the first
   // frame (and again once the page is fitted), so the text doesn't move.
+  const zoomed = useFlown();
   const [quiet] = useState(() => handoff !== null);
   const start = useRef(handoff);
   useLayoutEffect(() => {
@@ -546,6 +551,21 @@ export function DraftEditor({
     const at = readAnchor();
     leave(() => onReview(at));
   }
+  // The Desk's lens switch and draft strip, through the handle: the text handed over first, as going to Review.
+  useEffect(() => {
+    if (!lens) return;
+    lens.current = {
+      anchor: () => (flush(), readAnchor()),
+      leave: (then) => {
+        flush();
+        const at = readAnchor();
+        leave(() => then(at));
+      },
+    };
+    return () => {
+      lens.current = null;
+    };
+  });
 
   const redline = useMemo(() => compareDocuments(againstDoc, { paragraphs: paras }), [againstDoc, paras]);
   const summaries = useMemo(() => summarizeChanges(redline), [redline]);
@@ -833,7 +853,7 @@ export function DraftEditor({
   });
 
   return (
-    <div className={['review editor', quiet && 'quiet', leaving && 'leaving'].filter(Boolean).join(' ')}>
+    <div className={['review editor', zoomed && 'flown', quiet && 'quiet', leaving && 'leaving'].filter(Boolean).join(' ')}>
       <div className="review-body">
         <aside className="changes-panel side-panel editor-panel" aria-label="Editing tools and changes">
           <PanelHead
@@ -855,7 +875,7 @@ export function DraftEditor({
               <>Changing Draft {formatCount(baseNumber)}</>
             }
             mode="edit"
-            onMode={(mode) => mode === 'review' && toReview()}
+            onMode={lens ? undefined : (mode) => mode === 'review' && toReview()}
           />
 
           <h2 className="side-label side-label-list">
