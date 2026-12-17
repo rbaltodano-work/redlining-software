@@ -3,12 +3,14 @@
 // (and, in full, under the dot); a corrected date moves its dot. Pointing at a dot shows the draft's first page above it (as Easement
 // Map previews a scan); clicking it opens the whole draft. The line between dots is only drawn: it doesn't respond to
 // the pointer. On a project's Home the same line carries the
-// latest draft's page standing on the line above its dot (`latest`), the draft the project has got to.
+// latest draft's page standing on the line above its dot (`latest`), the draft the project has got to. After the latest
+// draft, joined by a dotted line, comes the next one: the drafts in progress (saved in the editor, not finished), or
+// else a New Draft dot to add one.
 import { compareDocuments, type Redline } from '@redline/diff-core';
 import { FilePlus, Pencil, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { changeCount, dayNumber, formatDay, type DraftDate, type Project, type ProjectDraft, type Run } from '../model.ts';
+import { changeCount, dayNumber, formatDay, formatSaved, type DraftDate, type DraftInProgress, type Project, type ProjectDraft, type Run } from '../model.ts';
 import { PageSheet } from './DraftPage.tsx';
 import { DocPane, type DocItem } from './Pages.tsx';
 import { formatCount, plural } from './ui.tsx';
@@ -46,6 +48,7 @@ export function TimelinePage({
   onSetDate,
   latest,
   onNewDraft,
+  onContinue,
   draws = true,
   play = true,
   compact = false,
@@ -62,6 +65,9 @@ export function TimelinePage({
   latest?: ReactNode;
   /** A dot after the latest draft, joined by a dotted line, for the next draft: adding one. */
   onNewDraft?: () => void;
+  /** Given, the project's drafts in progress take the New Draft dot's place (one dot each), and clicking one goes
+   * back to writing it (by the draft it was started from). */
+  onContinue?: (baseId: number) => void;
   /** The line draws in from left to right as it appears, each dot coming up on it as the line reaches it. */
   draws?: boolean;
   /** Whether the timeline is in view: each time this turns true the line draws in again (the Home tab's details,
@@ -96,7 +102,10 @@ export function TimelinePage({
 
   const nextGap = compact ? COMPACT_NEXT_GAP : NEXT_GAP;
   const endPad = compact ? COMPACT_END : END;
-  const endRight = (latest ? END_WITH_LATEST : endPad) + (onNewDraft ? nextGap : 0);
+  // After the latest draft: the drafts in progress, or the New Draft dot.
+  const working: DraftInProgress[] = onContinue ? (project.inProgress ?? []) : [];
+  const nexts = working.length || !onNewDraft ? working.length : 1;
+  const endRight = (latest ? END_WITH_LATEST : endPad) + nexts * nextGap;
   const xs = useMemo(
     () => place(drafts.map((d) => dayNumber(d.date.iso)), width, endRight, MIN_GAP, endPad),
     [drafts, width, endRight, endPad],
@@ -104,13 +113,14 @@ export function TimelinePage({
   const lineWidth = Math.max(width, (xs.at(-1) ?? 0) + endRight);
   const first = xs[0] ?? 0;
   const lastX = xs.at(-1) ?? 0;
-  const nextX = lastX + nextGap;
-  const end = onNewDraft ? nextX : lastX;
-  // Which side of the line each label goes (the New Draft's last): below, unless it would run into the label before
+  const nextXs = Array.from({ length: nexts }, (_, i) => lastX + (i + 1) * nextGap);
+  const end = nextXs.at(-1) ?? lastX;
+  // Which side of the line each label goes (the next drafts' last): below, unless it would run into the label before
   // it there; then above. The latest draft's stays below when its page stands above the dot.
   const sides = useMemo(
-    () => labelSides([...xs, ...(onNewDraft ? [nextX] : [])], compact ? COMPACT_LABEL_W : LABEL_W, latest ? xs.length - 1 : -1),
-    [xs, nextX, onNewDraft, compact, latest],
+    () => labelSides([...xs, ...nextXs], compact ? COMPACT_LABEL_W : LABEL_W, latest ? xs.length - 1 : -1),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [xs, nexts, nextGap, compact, latest],
   );
   // Each time the timeline comes into view the rail is drawn afresh, so the line draws in again.
   const [round, setRound] = useState(0);
@@ -174,7 +184,7 @@ export function TimelinePage({
             {/* The line, and the dotted stretch to the next draft: one piece, so they draw in together. */}
             <div className="timeline-lines" style={{ left: first, width: end - first }} aria-hidden="true">
               <div className="timeline-line" style={{ left: 0, width: lastX - first }} />
-              {onNewDraft && <div className="timeline-line next" style={{ left: lastX - first, width: nextX - lastX }} />}
+              {nexts > 0 && <div className="timeline-line next" style={{ left: lastX - first, width: end - lastX }} />}
             </div>
 
 
@@ -257,8 +267,34 @@ export function TimelinePage({
               );
             })}
 
-            {onNewDraft && (
-              <div className={(sides.at(-1) === 'above' ? 'timeline-stop next above' : 'timeline-stop next')} style={{ left: nextX, ...reach(nextX) }}>
+            {working.map((w, i) => {
+              const x = nextXs[i]!;
+              return (
+                <div
+                  key={`working-${w.baseId}`}
+                  className={sides[xs.length + i] === 'above' ? 'timeline-stop next working above' : 'timeline-stop next working'}
+                  style={{ left: x, ...reach(x) }}
+                >
+                  <button className="timeline-new" onClick={() => onContinue?.(w.baseId)} aria-label={`${w.name}, in progress: go on writing it`}>
+                    <span className="timeline-dot next working" aria-hidden="true">
+                      <svg className="timeline-ring" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="10.5" pathLength={100} />
+                      </svg>
+                    </span>
+                    <span className="timeline-label">
+                      <span className="timeline-name timeline-new-name" title={w.name}>
+                        <Pencil size={13} strokeWidth={1.7} aria-hidden="true" />
+                        {shortName(w.name, project.name)}
+                      </span>
+                      <span className="timeline-working-note">{compact ? 'In progress' : `In progress · saved ${formatSaved(w.savedAt)}`}</span>
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+
+            {onNewDraft && nexts > 0 && working.length === 0 && (
+              <div className={(sides.at(-1) === 'above' ? 'timeline-stop next above' : 'timeline-stop next')} style={{ left: nextXs[0], ...reach(nextXs[0]!) }}>
                 <button className="timeline-new" onClick={onNewDraft}>
                   <span className="timeline-dot next" aria-hidden="true">
                     <svg className="timeline-ring" viewBox="0 0 24 24">

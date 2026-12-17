@@ -21,6 +21,7 @@ export function ProjectHome({
   project,
   runs,
   onOpenPair,
+  onContinue,
   onSetDate,
   onRename,
   onDescribe,
@@ -32,6 +33,8 @@ export function ProjectHome({
   runs: Run[];
   /** The comparison of two drafts (a stretch of the timeline). */
   onOpenPair: (original: ProjectDraft, revised: ProjectDraft) => void;
+  /** Back to writing a draft in progress, by the draft it was started from. */
+  onContinue: (baseId: number) => void;
   onSetDate: (draftId: number, iso: string) => void;
   onRename: (name: string) => void;
   onDescribe: (description: string) => void;
@@ -162,7 +165,7 @@ export function ProjectHome({
           </button>
         </div>
         <section className={`project-home-details${revealed ? ' revealed' : ''}`} ref={details} aria-label="Project details">
-          {(built || revealed) && <ProjectDetails project={project} runs={runs} onReview={onReview} onOpenPair={onOpenPair} onSetDate={onSetDate} onAddDraft={onAddDraft} revealed={revealed} />}
+          {(built || revealed) && <ProjectDetails project={project} runs={runs} onReview={onReview} onOpenPair={onOpenPair} onSetDate={onSetDate} onAddDraft={onAddDraft} onContinue={onContinue} revealed={revealed} />}
         </section>
       </section>
       <PageDots ref={dots} onFirst={fold.back} onNext={fold.pass} />

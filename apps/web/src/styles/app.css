@@ -159,6 +159,49 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 :root.page-flight::view-transition-old(root), :root.page-flight::view-transition-new(root) { animation-duration: var(--t-flight); }
 .review .stack-under { transition: rotate var(--t) var(--ease); }
 .review.flown, .review.flown .page-slot { animation: none; }
+/* Switching between Review and Edit (one screen, two modes; the mode switched to opens where the other was). The page
+   stays where it is, and so does the panel's head (its switch sliding over); everything else that belongs to one mode
+   goes out and the other's comes in.
+   Out (.leaving, SidePanel's useLeave, which waits for it): the panel's sections sink 6px and fade, 25ms apart; on the
+   page, Review's paragraph numbers, change lines, current band, the original's page beneath and the floating button,
+   or Edit's change bars, fade away together.
+   In (.quiet): the panel's sections rise 50ms apart, as a panel screen's do; on the page the change lines grow back
+   from their middles and the numbers and the page beneath fade in. Review's changes are already drawn (ReviewPage
+   passes no reveal); the page and the screen itself skip their entrances. */
+.project-screen > .review.quiet, .review.quiet .changes-panel, .review.quiet .page-slot, .review.quiet .page-sheet .doc-p,
+.review.quiet .editor-sheet, .review.quiet:not(.editor) .changes-list > li { animation: none; }
+.review.quiet .side-panel > :not(.side-head) { animation: rise var(--t-panel) var(--ease) backwards; }
+.review.quiet .side-panel > :nth-child(3) { animation-delay: 50ms; }
+.review.quiet .side-panel > :nth-child(4) { animation-delay: 100ms; }
+.review.quiet .side-panel > :nth-child(5) { animation-delay: 150ms; }
+.review.quiet .side-panel > :nth-child(n + 6) { animation-delay: 200ms; }
+.review.quiet .doc-page .doc-p.changed::before, .review.quiet .editor-doc > [data-change]::before {
+  animation: bar-in var(--t-panel) var(--ease) 120ms backwards; }
+.review.quiet .doc-page .doc-num, .review.quiet .stack-under { animation: fade var(--t-panel) var(--ease) 120ms backwards; }
+.review.quiet .new-draft-btn { animation: rise var(--t) var(--ease) 200ms backwards; }
+.review.leaving .side-panel > :not(.side-head), .review.leaving .new-draft-btn { animation: leave var(--t-out) var(--ease-back) forwards; }
+.review.leaving .side-panel > :nth-child(3) { animation-delay: 25ms; }
+.review.leaving .side-panel > :nth-child(4) { animation-delay: 50ms; }
+.review.leaving .side-panel > :nth-child(5) { animation-delay: 75ms; }
+.review.leaving .side-panel > :nth-child(n + 6) { animation-delay: 100ms; }
+.review.leaving .doc-page .doc-p.changed::before, .review.leaving .editor-doc > [data-change]::before {
+  animation: bar-out var(--t-out) var(--ease-back) forwards; }
+.review.leaving .doc-page .doc-num, .review.leaving .stack-under { animation: fade-out var(--t-out) var(--ease-back) forwards; }
+.review.leaving .doc-page .doc-p.current, .review.leaving .editor-doc > [data-change~="current"] {
+  background: transparent; box-shadow: 0 0 0 5px transparent; }
+/* The panel's head stays, but its document changes: the name and the line under it (Review's draft and Edit's new
+   one, "Compared with" and "Changing") blur out upward and the new ones blur in from below, a swap of morphed
+   content; Review's Export goes and comes the same way. */
+.review.leaving .side-doc-text > *, .review.leaving .side-doc > :nth-child(3) { animation: swap-out var(--t-out) var(--ease-back) forwards; }
+.review.leaving .side-doc-text > .side-sub { animation-delay: 25ms; }
+.review.quiet .side-doc-text > *, .review.quiet .side-doc > :nth-child(3) { animation: swap-in var(--t-swap) var(--ease) backwards; }
+.review.quiet .side-doc-text > .side-sub { animation-delay: 40ms; }
+@keyframes swap-out { to { opacity: 0; translate: 0 -4px; filter: blur(4px); } }
+@keyframes swap-in { from { opacity: 0; translate: 0 4px; filter: blur(4px); } }
+@keyframes bar-in { from { opacity: 0; scale: 1 0.2; } }
+@keyframes bar-out { to { opacity: 0; scale: 1 0.2; } }
+@keyframes leave { to { opacity: 0; translate: 0 6px; } }
+@keyframes fade-out { to { opacity: 0; } }
 
 @media (max-width: 700px) {
   .compare-stage { --sheet-w: min(250px, calc(100vw - 120px)); }
@@ -247,7 +290,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
    Review and Edit are one screen: the page on the right, a 300px panel on the left; only what is in the panel
    changes. Its head is shared: back, the document (an icon in the draft tag's sage, as Google Docs shows its own,
    the name, which drafts), and the Review / Edit switch. Under it, sections with small uppercase labels, their
-   contents on soft grey groups with rounded corners, as Docs groups its toolbar. */
+   contents on soft tan groups with rounded corners, as Docs groups its toolbar. */
 .side-panel { gap: 16px; overflow-y: auto; scrollbar-width: none; }
 .side-head { flex: none; display: flex; flex-direction: column; gap: 14px; }
 .side-back { align-self: flex-start; margin: 0 0 -4px -12px; }
@@ -255,16 +298,16 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .side-doc-icon { display: grid; place-items: center; width: 36px; height: 44px; border-radius: 6px; background: var(--tag-sage); color: #122a00; }
 .side-doc-text { min-width: 0; }
 .side-title { margin: 0; color: var(--ink); font: 400 20px/1.25 var(--serif); letter-spacing: -0.01em; overflow-wrap: anywhere; }
-/* Edit mode's name, editable in place: no field frame until pointed at or focused. (Spelled out to outweigh the
-   design system's field rule.) */
-.side-doc input.side-title-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]) {
-  width: calc(100% + 12px); height: auto; min-height: 0; margin: -2px -6px 0; padding: 1px 6px; border: 1px solid transparent;
-  border-radius: var(--r-sm); background: none; box-shadow: none; font: 400 20px/1.25 var(--serif); text-overflow: ellipsis;
+/* Edit mode's name, editable in place: no field frame until pointed at or focused. It wraps as Review's heading does,
+   growing to fit its text (field-sizing). (Spelled out to outweigh the design system's field rule.) */
+.side-doc textarea.side-title-input.side-title-input {
+  display: block; width: calc(100% + 14px); height: auto; min-height: 0; margin: -2px -7px 0; padding: 1px 6px;
+  border: 1px solid transparent; border-radius: var(--r-sm); background: none; box-shadow: none; color: var(--ink);
+  font: 400 20px/1.25 var(--serif); letter-spacing: -0.01em; overflow: hidden; resize: none; field-sizing: content;
   transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
-.side-doc input.side-title-input:not([type="checkbox"]):hover { border-color: var(--line-2); }
-.side-doc input.side-title-input:not([type="checkbox"]):focus { border-color: var(--focus); background: var(--card); box-shadow: none; }
+.side-doc textarea.side-title-input.side-title-input:hover { border-color: var(--line-2); }
+.side-doc textarea.side-title-input.side-title-input:focus { border-color: var(--focus); background: var(--card); box-shadow: none; }
 .side-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--dim); font-size: 12.5px; }
-.side-sub .draft-tag { padding: 3px 8px; border-radius: 6px; font-size: 10.5px; }
 .side-head .segmented button { padding-block: 5px; }
 .side-section { flex: none; }
 /* A section's name: small, uppercase, dim; the number beside it plain. */
@@ -272,7 +315,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
   font: 600 11px/1.4 var(--sans); letter-spacing: 0.06em; text-transform: uppercase; }
 .side-count { color: var(--faint); font-weight: 500; letter-spacing: 0; text-transform: none; font-size: 12px; font-variant-numeric: tabular-nums; }
 .side-label-list { flex: none; margin-bottom: -8px; }
-/* The list of changes: rows on a grey group, as long as it needs and scrolling past that. The one open is a white
+/* The list of changes: rows on a tan group, as long as it needs and scrolling past that. The one open is a parchment
    card on it, its accent bar inside; the rest a little quieter. */
 .changes-list.side-list { flex: 0 1 auto; gap: 2px; padding: 4px; border-radius: 14px; background: var(--surface); }
 .side-list .change-row { padding: 10px 10px 10px 16px; border-radius: 10px; opacity: 0.8;
@@ -287,7 +330,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .side-foot { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
 
 /* ------------------------------------------------------------------ edit mode (DraftEditor)
-   Google Docs' menus and toolbar, down the side panel: the menu bar's words, then the tools on a grey group in three
+   Google Docs' menus and toolbar, down the side panel: the menu bar's words, then the tools on a tan group in three
    rows (find, undo, redo, spelling, zoom · the font and B I U · symbols, date, capitalisation, clear formatting,
    change bars). On the right, the draft as one long editable sheet in its own font, size and margins, where Review's
    pages are, 84px clear above and below. */
@@ -339,6 +382,11 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .editor-diff.open svg { rotate: 180deg; }
 .editor-hint { flex: none; margin: 0; color: var(--dim); font-size: 13px; line-height: 1.55; }
 .editor-panel .side-foot .changes-nav { gap: 6px; }
+/* Discard, Save and Finish under the word count and whether it is saved; the confirm's question in their place. */
+.editor-actions { min-width: 0; }
+.editor-actions .btn.primary { margin-left: auto; }
+.editor-confirm-text { flex: 1; color: var(--ink-2); font-size: 13px; }
+.editor-unsaved { color: var(--t-orange-fg); }
 /* The page. */
 .editor-stage { position: relative; }
 .editor-desk { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center;
@@ -374,6 +422,37 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
   .editor-desk { overflow: visible; }
 }
 
+/* Redline marks: soft highlights, insertions green, deletions red and struck through. Each wrapped line keeps its own
+   rounded ends (box-decoration-break). The side padding is laid out in the measuring pass too, so pages still break
+   where they're drawn. Grounds are the tag tints at 60% strength, softer on a page of text (an insertion's at 30%, owner's call); the text is the tag ink
+   pulled toward --ink (darker in light mode, lighter in dark) for easier reading. On light paper and the light page an
+   insertion is the draft icon's sage instead (owner's call): a --tag-sage ground (--ins-hl) and dark sage text (--ins-fg).
+   There the ground rests at half strength (--ins-rest, through --hl-k); Review's entrance draws it at full strength and
+   then lets it settle (hl-settle below). */
+@property --hl-k { syntax: '<percentage>'; inherits: false; initial-value: 100%; }
+ins, del { padding: 1px 3px; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+ins { --hl-k: var(--ins-rest, 100%); --hl: color-mix(in srgb, var(--ins-hl, color-mix(in srgb, var(--t-green-bg) 30%, transparent)) var(--hl-k), transparent); color: var(--ins-fg, color-mix(in oklab, var(--t-green-fg) 60%, var(--ink))); background: var(--hl); text-decoration: none; }
+del { --hl: color-mix(in srgb, var(--t-red-bg) 60%, transparent); color: color-mix(in oklab, var(--t-red-fg) 65%, var(--ink)); background: var(--hl); text-decoration: line-through; text-decoration-thickness: 1.5px;
+  text-decoration-color: currentColor; }
+/* The changes' entrance on Review (RedlineView's Mark; --d from ReviewPage): each highlight draws in from the left over
+   --t-draw. A deletion's strike is a drawn line rather than text-decoration, so it can draw in with the highlight at
+   the same speed; an insertion's words each scale in from 95% out of a blur, one after another (--ws apart). Once
+   drawn, an insertion's highlight holds a moment (--t-hold) and fades to its resting strength over --t-settle. */
+:root { --t-draw: 600ms; --t-hold: 150ms; --t-settle: 700ms; }
+.mark-in { background: linear-gradient(var(--hl), var(--hl)) no-repeat 0 0 / 100% 100%; animation: hl-draw var(--t-draw) var(--ease) var(--d) backwards; }
+del.mark-in { text-decoration: none;
+  background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 100% 1.5px, linear-gradient(var(--hl), var(--hl)) no-repeat 0 0 / 100% 100%;
+  animation-name: strike-draw; }
+ins.mark-in { animation: hl-draw var(--t-draw) var(--ease) var(--d) backwards,
+  hl-settle var(--t-settle) var(--ease) calc(var(--d) + var(--t-draw) + var(--t-hold)) backwards; }
+.mark-in .w { display: inline-block; animation: word-in var(--t-draw) var(--ease) backwards; animation-delay: calc(var(--d) + var(--w) * var(--ws)); }
+@keyframes hl-draw { from { background-size: 0% 100%; } }
+@keyframes strike-draw { from { background-size: 0% 1.5px, 0% 100%; } }
+@keyframes hl-settle { from { --hl-k: 100%; } }
+@keyframes word-in { from { opacity: 0; scale: 0.95; filter: blur(4px); } }
+/* Not yet scrolled into view: held at the entrance's first frame. */
+.mark-in.waiting, .mark-in.waiting .w { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .mark-in, ins.mark-in, .mark-in .w { animation: none; } }
 /* Character formatting from the draft (RedlineView's Styled): bold, italic, underline. Inside a deletion the underline
    and the strike both show. */
 .fmt.b { font-weight: 700; }
@@ -592,6 +671,13 @@ button.feed-change:hover { background: var(--surface); }
 .timeline-name.timeline-new-name { position: relative; display: inline-block; overflow: visible; line-height: 1; color: var(--dim); transition: color var(--t-fast) var(--ease); }
 .timeline-new-name > svg { position: absolute; right: calc(100% + 6px); top: 50%; translate: 0 -50%; } /* beside the text, so the text itself centres under the dot */
 .timeline-new:hover .timeline-new-name { color: var(--ink); }
+/* A draft in progress (saved in the editor, not finished) in the New Draft's place: its dotted ring in the ochre of an
+   edit, a small dot inside, its name in ink and "In progress" under it. */
+.timeline-dot.next.working .timeline-ring circle { stroke: var(--t-orange-fg); }
+.timeline-dot.next.working::before { content: ""; width: 6px; height: 6px; background: var(--t-orange-fg); }
+.timeline-new:hover .timeline-dot.next.working .timeline-ring circle { stroke: var(--t-orange-fg); }
+.timeline-stop.working .timeline-new-name { color: var(--ink); }
+.timeline-working-note { color: var(--dim); font-size: 11.5px; line-height: 1.35; }
 /* Drawing in (TimelinePage's draws): the line uncovers from left to right, and each dot comes up, its label rising
    under it, as the line reaches it (--reach: when, as a share of the draw). */
 :root { --t-draw: calc(var(--t-slow) * 1.5); } /* the line drawing in */
@@ -742,6 +828,21 @@ button.feed-change:hover { background: var(--surface); }
 .details-words del { color: var(--t-red-fg); text-decoration-color: color-mix(in srgb, var(--t-red-fg) 60%, transparent); }
 .details-words ins { color: var(--t-green-fg); text-decoration: none; background: var(--t-green-bg); border-radius: 3px; padding: 0 2px; }
 .details-empty { margin: 0; padding: 4px 20px 20px; color: var(--dim); font-size: 13.5px; }
+/* Drafts in progress: one row each, the whole row going back to writing it. */
+.details-working { margin: 0; padding: 0 12px 10px; list-style: none; }
+.details-working li + li { border-top: 1px solid var(--line); }
+.details-working button { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 14px; align-items: center;
+  padding: 10px 8px; border: 0; border-radius: 8px; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease); }
+.details-working button:hover { background: var(--surface); }
+.details-working button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.details-working-icon { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--mod-bg); color: var(--mod-fg); }
+.details-working-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 13.5px; }
+.details-working-sub { color: var(--dim); font-size: 12.5px; }
+.details-working-diff { display: inline-flex; gap: 8px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.details-working-diff .added { color: var(--t-green-fg); }
+.details-working-diff .removed { color: var(--t-red-fg); }
 .details-rounds tbody tr { cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
 .details-rounds tbody tr:hover td { background: var(--surface); }
 .details-rounds td { vertical-align: middle; }
@@ -858,18 +959,34 @@ h1, .page-title, .panel-title { font-weight: 400; }
 .project-home-title { font-family: var(--serif); font-weight: 400; letter-spacing: -0.03em; line-height: 1.08; }
 
 /* ------------------------------------------------------------------ ground
-   The light page is a faint parchment rather than the neutral ground's grey off-white (owner's choice); cards stay
-   white. Light mode only: the system's light, or light chosen. */
+   The light page is a faint parchment rather than the neutral ground's grey off-white (owner's choice), and only the
+   documents are white (owner's call, 2026-12-15): cards, panels, menus, buttons and fields lie on the same parchment,
+   edged by hairlines and shadows as on the design system's one flat ground, and the neutral ground's greys (bands,
+   hover, tracks, hairlines, bars) are the parchment darkened with the app's tan (--tan, the brown of the current
+   paragraph and the pills). Light mode only: the system's light, or light chosen. */
+:root { --parchment: #f7f3e9; --tan: #8c6a3c; }
 /* The app's dark colour is a near-black brown, #1a1613 (owner's choice), in place of the neutral ground's black:
    headings, text, primary buttons, the current place. --dark names it; the hover a step lighter. */
 :root { --dark: #1a1613; }
 @media (prefers-color-scheme: light) { :root[data-ground="neutral"]:not([data-theme="dark"]) {
-  --canvas: #f7f3e9;
+  --canvas: var(--parchment); --card: var(--parchment);
+  --surface: color-mix(in srgb, var(--tan) 9%, var(--parchment)); --surface-2: color-mix(in srgb, var(--tan) 15%, var(--parchment));
+  --line: color-mix(in srgb, var(--tan) 13%, var(--parchment)); --line-2: color-mix(in srgb, var(--tan) 24%, var(--parchment));
+  --track: color-mix(in srgb, var(--tan) 8%, var(--parchment)); --seg-track: color-mix(in srgb, var(--tan) 11%, var(--parchment));
+  --seg-on: var(--parchment);
+  --bar: color-mix(in srgb, var(--tan) 24%, var(--parchment)); --bar-2: color-mix(in srgb, var(--tan) 34%, var(--parchment));
+  --bar-3: color-mix(in srgb, var(--tan) 44%, var(--parchment));
   --ink: var(--dark); --text: var(--dark); --accent: var(--dark); --accent-hover: #332b25; --rail-active: var(--dark);
   --info-bg: rgba(26, 22, 19, 0.05); --backdrop: rgba(26, 22, 19, 0.35);
 } }
 :root[data-ground="neutral"][data-theme="light"] {
-  --canvas: #f7f3e9;
+  --canvas: var(--parchment); --card: var(--parchment);
+  --surface: color-mix(in srgb, var(--tan) 9%, var(--parchment)); --surface-2: color-mix(in srgb, var(--tan) 15%, var(--parchment));
+  --line: color-mix(in srgb, var(--tan) 13%, var(--parchment)); --line-2: color-mix(in srgb, var(--tan) 24%, var(--parchment));
+  --track: color-mix(in srgb, var(--tan) 8%, var(--parchment)); --seg-track: color-mix(in srgb, var(--tan) 11%, var(--parchment));
+  --seg-on: var(--parchment);
+  --bar: color-mix(in srgb, var(--tan) 24%, var(--parchment)); --bar-2: color-mix(in srgb, var(--tan) 34%, var(--parchment));
+  --bar-3: color-mix(in srgb, var(--tan) 44%, var(--parchment));
   --ink: var(--dark); --text: var(--dark); --accent: var(--dark); --accent-hover: #332b25; --rail-active: var(--dark);
   --info-bg: rgba(26, 22, 19, 0.05); --backdrop: rgba(26, 22, 19, 0.35);
 }
@@ -899,8 +1016,11 @@ h1, .page-title, .panel-title { font-weight: 400; }
    Green is olive #86803e and red is brick #af4949 everywhere (owner's call): insertions and deletions, done ticks,
    errors, danger buttons and count badges. Highlights, dots and bars use a brighter olive (#a19a2e) so insertions
    stand out on white paper; green text stays #86803e to stay readable. On the dark page green is #c8bd6f (the
-   owner's #b7ae78, brightened) and red text is lightened to #e08a8a; red dots, bars and tints stay #af4949. */
-:root { --app-green: #86803e; --app-green-bright: #a19a2e; --app-green-dark: #c8bd6f; --app-red: #af4949; --app-red-dark: #e08a8a; }
+   owner's #b7ae78, brightened) and red text is lightened to #e08a8a; red dots, bars and tints stay #af4949.
+   On light paper and the light page an insertion takes the draft icon's sage (owner's call): a --tag-sage (#d8e1b1)
+   highlight (--ins-hl), drawn at full strength and resting at 50% (--ins-rest), with dark sage text, #475b1d
+   (--ins-fg; 5.5:1 on the full sage). */
+:root { --app-green-ink: #475b1d; --app-green: #86803e; --app-green-bright: #a19a2e; --app-green-dark: #c8bd6f; --app-red: #af4949; --app-red-dark: #e08a8a; }
 :root[data-ground="neutral"] {
   --focus: #5c6b22; --menu-icon: #6f7f2c; --menu-icon-on: #4f5c18; --meter: #6f7f2c;
   --bright: #5c6b22; --on-bright: #ffffff;
@@ -909,6 +1029,7 @@ h1, .page-title, .panel-title { font-weight: 400; }
   --mod-dot: #c08a1e; --mod-fg: #8a5a08; --mod-bg: rgba(192, 138, 30, 0.14);
   --pill-bg: rgba(140, 106, 60, 0.12); --pill-fg: #6b5236;
   --t-green-dot: var(--app-green-bright); --t-green-fg: var(--app-green); --t-green-bg: rgba(161, 154, 46, 0.22);
+  --ins-fg: var(--app-green-ink); --ins-hl: var(--tag-sage); --ins-rest: 50%;
   --t-red-dot: var(--app-red); --t-red-fg: var(--app-red); --t-red-bg: rgba(175, 73, 73, 0.12);
   --ok: var(--app-green); --ok-bg: rgba(134, 128, 62, 0.12); --err: var(--app-red); --err-bg: rgba(175, 73, 73, 0.1);
   --badge: var(--app-red); --data-hover: var(--app-green);
@@ -919,6 +1040,7 @@ h1, .page-title, .panel-title { font-weight: 400; }
   --mod-dot: #d9a441; --mod-fg: #ecc678; --mod-bg: rgba(217, 164, 65, 0.16);
   --pill-bg: rgba(214, 186, 140, 0.12); --pill-fg: #d8c3a0;
   --t-green-dot: var(--app-green-dark); --t-green-fg: var(--app-green-dark); --t-green-bg: rgba(200, 189, 111, 0.2);
+  --ins-fg: initial; --ins-hl: initial; --ins-rest: initial;
   --t-red-dot: var(--app-red); --t-red-fg: var(--app-red-dark); --t-red-bg: rgba(175, 73, 73, 0.2);
   --ok: var(--app-green-dark); --ok-bg: rgba(200, 189, 111, 0.14); --err: var(--app-red-dark); --err-bg: rgba(175, 73, 73, 0.16);
   --badge: var(--app-red); --data-hover: var(--app-green-dark);
@@ -929,6 +1051,7 @@ h1, .page-title, .panel-title { font-weight: 400; }
   --mod-dot: #d9a441; --mod-fg: #ecc678; --mod-bg: rgba(217, 164, 65, 0.16);
   --pill-bg: rgba(214, 186, 140, 0.12); --pill-fg: #d8c3a0;
   --t-green-dot: var(--app-green-dark); --t-green-fg: var(--app-green-dark); --t-green-bg: rgba(200, 189, 111, 0.2);
+  --ins-fg: initial; --ins-hl: initial; --ins-rest: initial;
   --t-red-dot: var(--app-red); --t-red-fg: var(--app-red-dark); --t-red-bg: rgba(175, 73, 73, 0.2);
   --ok: var(--app-green-dark); --ok-bg: rgba(200, 189, 111, 0.14); --err: var(--app-red-dark); --err-bg: rgba(175, 73, 73, 0.16);
   --badge: var(--app-red); --data-hover: var(--app-green-dark);
@@ -939,15 +1062,22 @@ h1, .page-title, .panel-title { font-weight: 400; }
    Documents are white paper with dark ink in both modes (Settings → Document Dark Mode, off by default). Turned on,
    <html data-doc-theme="app"> and documents take the app's theme. The light neutral ground's values, restated on each
    document surface so everything inside (text, numbers, links, the change tints) reads as on light paper. */
-:root:not([data-doc-theme="app"]) :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet) {
+:root:not([data-doc-theme="app"]) :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet,
+  .stack-under, .timeline-peek) {
   color-scheme: light;
   --card: #ffffff; --surface: #eeece7; --surface-2: #e3e0da; --line: #e9e7e2; --line-2: #d8d5ce;
   --ink: var(--dark); --ink-2: #54504a; --text: var(--dark); --dim: #6b6760; --faint: #a19d95;
   --accent: var(--dark);
   --t-green-bg: rgba(161, 154, 46, 0.3); --t-green-fg: var(--app-green); --t-green-dot: var(--app-green-bright);
+  --ins-fg: var(--app-green-ink); --ins-hl: var(--tag-sage); --ins-rest: 50%;
   --t-blue-bg: rgba(23, 61, 237, 0.1);   --t-blue-fg: #1230c0;
   --t-red-bg: rgba(175, 73, 73, 0.12);   --t-red-fg: var(--app-red); --t-red-dot: var(--app-red);
 }
+/* Taking the app's theme, documents are still the one white thing in light mode: white, not the parchment. */
+@media (prefers-color-scheme: light) { :root[data-doc-theme="app"]:not([data-theme="dark"]) :is(.doc-page, .page-sheet,
+  .draft-page.filled, .project-home-sheet, .editor-sheet, .stack-under, .timeline-peek) { --card: #ffffff; } }
+:root[data-doc-theme="app"][data-theme="light"] :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet,
+  .stack-under, .timeline-peek) { --card: #ffffff; }
 
 /* ------------------------------------------------------------------ settings */
 .settings { max-width: 720px; }

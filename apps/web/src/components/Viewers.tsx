@@ -2,7 +2,7 @@
 // two scrolling desks kept in step by matching paragraphs, a hairline between them. Stack: the revised draft with
 // both drafts' changes, the original's first page lying turned beneath it.
 import type { Block } from '@redline/diff-core';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BlockText, SideText } from './RedlineView.tsx';
 import { DocPane, blockTops, markCurrent, type DocItem, type DocLayout } from './Pages.tsx';
 
@@ -15,7 +15,15 @@ export interface DraftView {
 export interface Focus {
   block: number;
   nonce: number;
+  /** Jump there rather than glide (switching from Edit: the page should not move). */
+  instant?: boolean;
+  /** Where the block's top goes, in px from the desk's top; a third of the way down when not given. */
+  offset?: number;
 }
+
+/** The desk scroll that puts a block at `y` where `focus` asks for it. */
+const focusTop = (desk: HTMLElement, y: number, focus: Focus) => y - (focus.offset ?? desk.clientHeight * FOCUS_LINE);
+const behaviorOf = (focus: Focus): ScrollBehavior => (focus.instant ? 'instant' : glide());
 
 /** A click on a changed paragraph picks that change. */
 function pickTarget(target: EventTarget | null): number | null {
@@ -114,13 +122,14 @@ export function SideBySideView({
   }
 
   // Bring a block into sight, in the revised draft if it's there, else the original; the other desk follows.
-  useEffect(() => {
+  // Before paint, so an instant focus is already in place on the first frame.
+  useLayoutEffect(() => {
     if (!focus || !ready) return;
     const [a, b] = desks.current;
     const main = b && blockTops(b).has(focus.block) ? b : a;
     const y = main && blockTops(main).get(focus.block);
     if (!main || y == null) return;
-    main.scrollTo({ top: y - main.clientHeight * FOCUS_LINE, behavior: glide() });
+    main.scrollTo({ top: focusTop(main, y, focus), behavior: behaviorOf(focus) });
   }, [focus, ready]);
 
   // Pages are redrawn when they repaginate, so the mark is set again then too.
@@ -203,12 +212,12 @@ export function StackView({
   const desk = useRef<HTMLDivElement | null>(null);
   const [paged, setPaged] = useState(0);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const d = desk.current;
     if (!focus || paged === 0 || !d) return;
     const y = blockTops(d).get(focus.block);
     if (y === undefined) return;
-    d.scrollTo({ top: y - d.clientHeight * FOCUS_LINE, behavior: glide() });
+    d.scrollTo({ top: focusTop(d, y, focus), behavior: behaviorOf(focus) });
   }, [focus, paged > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {

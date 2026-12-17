@@ -15,6 +15,7 @@ import type { DocLayout } from './components/Pages.tsx';
 import type { ProjectTab } from './components/ProjectHeader.tsx';
 import { ProjectHome } from './components/ProjectHome.tsx';
 import { ReviewPage } from './components/ReviewPage.tsx';
+import type { Anchor } from './components/SidePanel.tsx';
 import { flyPages } from './components/pageFlight.ts';
 import { SettingsPage } from './components/SettingsPage.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
@@ -25,6 +26,7 @@ import {
   type DocView,
   type Draft,
   type DraftDate,
+  type DraftInProgress,
   type Project,
   type ProjectDraft,
   type Run,
@@ -84,8 +86,15 @@ export function App() {
   const [docView, setDocView] = useState<DocView>(openingView);
   // While the draft pages fly into the review, or between its views (pageFlight.ts).
   const [arriving, setArriving] = useState(false);
-  // The next draft being written in the editor (not kept in the browser yet: it lasts while the tab is open).
+  // The next draft being written in the editor, as typed: kept in the browser only when saved (the project's
+  // inProgress); between saves it lasts while the tab is open.
   const [working, setWorking] = useState<WorkingDraft | null>(null);
+  // Switching between Review and Edit (one screen, two modes): where the reader was, for the other mode to open at,
+  // quietly. Read by the mode as it mounts, and cleared once it has, so any other way in plays the full entrance.
+  const [handoff, setHandoff] = useState<Anchor | null>(null);
+  useEffect(() => {
+    if (handoff) setHandoff(null);
+  }, [screen]); // eslint-disable-line react-hooks/exhaustive-deps
   // Where Review's back button goes: the project's Home, or Activity when the comparison was opened from there.
   const [reviewFrom, setReviewFrom] = useState<'home' | 'activity'>('home');
 
@@ -279,23 +288,63 @@ export function App() {
     setScreen('project');
   }
 
-  /** The editor on a draft of the project, to write the next draft by changing it; the working copy if there is one. */
-  function editDraft(p: Project, baseId: number) {
+  /**
+   * The editor on a draft of the project, to write the next draft by changing it: the working copy if there is one,
+   * else the draft in progress saved from it, else its text.
+   */
+  function editDraft(p: Project, baseId: number, at: Anchor | null = null) {
     const base = p.drafts.find((d) => d.id === baseId);
     if (!base) return;
     if (!(working?.projectId === p.id && working.baseId === baseId)) {
+      const saved = p.inProgress?.find((w) => w.baseId === baseId);
       setWorking({
         projectId: p.id,
         baseId,
-        name: `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`,
-        paragraphs: base.doc.paragraphs,
+        name: saved?.name ?? `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`,
+        paragraphs: saved?.paragraphs ?? base.doc.paragraphs,
       });
     }
+    setHandoff(at);
     setScreen('edit');
   }
 
-  /** Saves the editor's text as the project's newest draft, dated today, and opens its comparison with the one it changed. */
-  function saveWorking(p: Project, w: WorkingDraft, paragraphs: Paragraph[]) {
+  /**
+   * From Home (the timeline or Drafts in Progress): back into a draft in progress. The editor's Review mode is then
+   * the comparison that ends at the draft it was started from, as when it was started from Review.
+   */
+  function continueDraft(p: Project, baseId: number) {
+    const i = p.drafts.findIndex((d) => d.id === baseId);
+    const before = p.drafts[i - 1];
+    if (i > 0 && before) {
+      const { run, isNew } = runFor(p.id, before, p.drafts[i]!);
+      if (isNew) setRuns((rs) => [...rs, run]);
+      setCurrentId(run.id);
+      setTab('review');
+    } else {
+      setTab('home');
+    }
+    setReviewFrom('home');
+    editDraft(p, baseId);
+  }
+
+  /** Keeps the editor's text as the project's draft in progress (replacing the one saved before); the editor stays open. */
+  function saveProgress(p: Project, w: WorkingDraft, paragraphs: Paragraph[]) {
+    const kept: DraftInProgress = { baseId: w.baseId, name: w.name.trim() || `Draft ${p.drafts.length + 1}`, paragraphs, savedAt: new Date().toISOString() };
+    setProjects((ps) =>
+      ps.map((x) => (x.id === p.id ? { ...x, inProgress: [...(x.inProgress ?? []).filter((d) => d.baseId !== w.baseId), kept] } : x)),
+    );
+    setWorking((cur) => (cur?.projectId === p.id && cur.baseId === w.baseId ? { ...cur, name: kept.name, paragraphs } : cur));
+  }
+
+  /** Drops the draft in progress started from a draft, if one was saved. */
+  const dropProgress = (projects: Project[], projectId: number, baseId: number) =>
+    projects.map((x) => (x.id === projectId && x.inProgress ? { ...x, inProgress: x.inProgress.filter((d) => d.baseId !== baseId) } : x));
+
+  /**
+   * Finishes the draft: the editor's text becomes the project's newest draft, dated today, and its comparison with the
+   * one it changed opens.
+   */
+  function finishWorking(p: Project, w: WorkingDraft, paragraphs: Paragraph[]) {
     const base = p.drafts.find((d) => d.id === w.baseId);
     if (!base) return;
     const draft: ProjectDraft = {
@@ -307,7 +356,7 @@ export function App() {
       addedAt: new Date().toISOString(),
     };
     const { run } = runFor(p.id, base, draft);
-    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: sortDrafts([...x.drafts, draft]) } : x)));
+    setProjects((ps) => dropProgress(ps, p.id, w.baseId).map((x) => (x.id === p.id ? { ...x, drafts: sortDrafts([...x.drafts, draft]) } : x)));
     setRuns((rs) => [...rs, run]);
     setCurrentId(run.id);
     setWorking(null);
@@ -426,6 +475,7 @@ export function App() {
               project={project}
               runs={runs}
               onOpenPair={(a, b) => openPair(project, a, b)}
+              onContinue={(baseId) => continueDraft(project, baseId)}
               onSetDate={(draftId, iso) => setDraftDate(project, draftId, iso)}
               onReview={() => showTab('review')}
               onAddDraft={() => growToCompare(project)}
@@ -442,13 +492,17 @@ export function App() {
               onDocView={setView}
               onSelect={(block) => select(reviewing.id, block)}
               onCompareNext={() => addDraft(project)}
-              onNewDraft={() => editDraft(project, reviewing.revisedId)}
+              onNewDraft={(at) => editDraft(project, reviewing.revisedId, at)}
               numbers={(() => {
                 const o = project.drafts.findIndex((d) => d.id === reviewing.originalId);
                 const r = project.drafts.findIndex((d) => d.id === reviewing.revisedId);
                 return o >= 0 && r >= 0 ? { original: o + 1, revised: r + 1 } : undefined;
               })()}
-              resuming={working?.projectId === project.id && working.baseId === reviewing.revisedId}
+              handoff={handoff}
+              resuming={
+                (working?.projectId === project.id && working.baseId === reviewing.revisedId) ||
+                !!project.inProgress?.some((w) => w.baseId === reviewing.revisedId)
+              }
               back={reviewBack}
               arriving={arriving}
             />
@@ -463,15 +517,22 @@ export function App() {
             number={project.drafts.length + 1}
             name={editing.name}
             initial={editing.paragraphs}
+            saved={project.inProgress?.find((w) => w.baseId === editing.baseId) ?? null}
             back={reviewBack}
+            handoff={handoff}
             onRename={(name) => setWorking((w) => w && { ...w, name })}
             onChange={(paragraphs) => setWorking((w) => w && { ...w, paragraphs })}
-            onReview={() => setScreen('project')}
+            onReview={(at) => {
+              setHandoff(at);
+              setScreen('project');
+            }}
             onDiscard={() => {
+              setProjects((ps) => dropProgress(ps, project.id, editing.baseId));
               setWorking(null);
               setScreen('project');
             }}
-            onSave={(paragraphs) => saveWorking(project, editing, paragraphs)}
+            onSave={(paragraphs) => saveProgress(project, editing, paragraphs)}
+            onFinish={(paragraphs) => finishWorking(project, editing, paragraphs)}
           />
         </main>
       ) : screen === 'settings' ? (

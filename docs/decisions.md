@@ -751,23 +751,59 @@ opens that comparison.
   (shared in `Changes.tsx`: the kind filter and the rows); a change in the list takes the page to it and puts the
   caret there. Changed paragraphs carry a bar in the left margin, ochre for an edit, olive for a new paragraph.
 - **Paste is plain text**, one paragraph per line. Blank paragraphs are left out, as when a .docx is read.
-- **Saving** adds the draft to the project, named "<Project> – Draft N", dated today (date source "Written here")
-  with the earlier draft's page layout, and opens its comparison with the draft it was written from. Discard (with a
-  confirm) drops the working copy. The working copy lasts while the tab is open; it isn't kept in the browser yet.
+- **Save keeps a draft in progress; Finish makes it a draft** (owner's call, 2026-12-15: a saved draft should take
+  the New Draft's place on the timeline, and Home should list the drafts being worked on). The editor's foot has
+  Discard, Save (also Ctrl+S) and Finish Draft N, with the word count and "Saved 3:42 pm" / "Not saved" above them.
+  Save keeps the text and name in the browser as the project's draft in progress (`Project.inProgress`, at most one
+  per draft it was started from) and stays in the editor; saving again replaces it. Until finished, it stands on the
+  timeline in the New Draft dot's place (an ochre dotted ring, its name, "In progress"; clicking it goes back to
+  writing it), and the Home details list it under the timeline in **Drafts in Progress** (from which draft, when
+  saved, its changes, Continue). Going back into it from Home opens the editor whose Review mode is the comparison
+  ending at the draft it was started from. **Finish** adds it to the project, named "<Project> – Draft N", dated
+  today (date source "Written here") with the earlier draft's page layout, opens its comparison with the draft it was
+  written from, and the New Draft dot comes back. Discard (with a confirm) drops the working copy and the saved draft
+  in progress. Edits after a save last while the tab is open until saved again.
 - **Review and Edit are one screen** (owner's call): the page on the right, in the same place and size in both
   (the editor fits the page as Review's stacked pages do), and a 300px side panel on the left; only the panel
-  changes. Its head is shared (`SidePanel.tsx`): back, the document (a sage document icon, its name, "Draft 4 ·
-  Compared with Draft 3"), and a Review / Edit switch. Review keeps the floating Edit Into New Draft button too.
+  changes. Its head is shared (`SidePanel.tsx`): back, the document (a sage document icon, its name, "Compared with
+  Draft 3"), and a Review / Edit switch. Review keeps the floating Edit Into New Draft button too.
+- **Switching modes moves nothing but what belongs to a mode** (owner's calls, 2026-12-15: the switch flashed;
+  then everything of a mode should animate out and in). The two modes are still separate components, but the switch
+  hands over where the reader is (`Anchor`: the paragraph at the reading line, found again by its text, and how far
+  down the desk it is), and the mode switched to opens there before its first frame. The page, the panel's head and
+  the screen don't move or replay their entrances; the switch's pill slides at once. What belongs to one mode goes
+  out first (`useLeave`, `.review.leaving`, ~260ms): the panel's sections sink and fade 25ms apart, and on the page
+  Review's paragraph numbers, change lines, current band, the original's page beneath and the floating button (or
+  Edit's change bars) fade away. Then the other's come in (`.review.quiet`): sections rise 50ms apart, change lines
+  grow back from their middles, numbers and the page beneath fade in. Review switched to from Edit draws its changes
+  at once rather than playing them in. Any other way into Review or Edit (opening a comparison, saving a draft)
+  keeps the full entrance. Leaving the editor hands the app its text first, so a word typed just before switching
+  or going back isn't lost to the pause the editor waits for.
+- **The draft's name wraps in both modes** (owner's call): Edit's name field is a textarea that grows to fit its
+  text (`field-sizing: content`) instead of a one-line input cut off with an ellipsis, so it breaks onto two lines
+  exactly as Review's heading does. It still holds one line of text: Enter finishes, pasted line breaks become
+  spaces.
+- **The panel's heading swaps when the mode does, and carries no draft tag** (owner's call, 2026-12-15). Under the
+  name is just which drafts: "Compared with Draft 1" in Review, "Changing Draft 2" in Edit (the "Draft N" tag is
+  gone). On a switch the name and that line blur out upward and the other mode's blur in from below (Review's
+  Export with them), while the rest of the head stays put.
 - **Edit mode is Google Docs with its controls down the side** (owner's call): under the head, the menu bar (Edit,
-  View, Insert, Format, Tools), then the toolbar as three rows on a grey group: find, undo, redo, spelling, zoom ·
+  View, Insert, Format, Tools), then the toolbar as three rows on a tan group: find, undo, redo, spelling, zoom ·
   the draft's font and size (shown, set by the Word file) and B I U · symbols, today's date, capitalisation, clear
   formatting, change bars. Then "Changes since Draft N" (+words −words · N changes), opening into the list; the word
   count, Discard and Save at the foot. Find and replace (Ctrl+F / Ctrl+H) is a card over the page's top right;
   matches are lit with the CSS Custom Highlight API so the text isn't touched; each replacement can be undone, one
   at a time.
 - **Review's panel restyled to match:** small uppercase section labels ("Show", "Changes 1"), the list of changes
-  on a grey rounded group whose open change is a white card with the accent bar inside, the next step at the foot
+  on a tan rounded group whose open change is a parchment card with the accent bar inside, the next step at the foot
   under a hairline.
+- **Only the documents are white** (owner's call, 2026-12-15: the neutral ground's greys and white cards didn't
+  match the app's palette). In light mode the cards, panels, menus, buttons and fields lie on the page's parchment
+  (`--card` = `--canvas`, as on the design system's one flat ground, edged by hairlines and shadows), and the bands,
+  hovers, tracks, hairlines and bars are the parchment darkened with the app's tan (`--tan`, the brown of the current
+  paragraph and the pills) instead of the neutral greys. The documents (pages, the page beneath, the editor's sheet,
+  previews) stay white paper, also when Document Dark Mode lets them follow the app's theme in light mode. Dark mode
+  is unchanged: already the owner's browns.
 - **Drafts keep bold, italic and underline** (owner's request). A paragraph may carry `runs` (text with bold,
   italic, underline) beside its text; plain paragraphs have none, so existing drafts, saved projects and samples are
   unchanged. The .docx reader reads each run's own w:b, w:i, w:u (not formatting from styles); the Word export
@@ -779,3 +815,16 @@ opens that comparison.
   project's Home (named after the project), or Activity when the comparison was opened from there.
 - **84px clear above and below the document** (owner's request) in Review's drafts and in the editor, so the pages
   don't start or end against the window's edge; Review's bottom room also keeps the floating button off the text.
+
+## 2026-12-17 — Insertions in the draft icon's sage
+- **On white paper and the light page an insertion is the draft icon's sage** (owner's call): the highlight is
+  `--tag-sage` (#d8e1b1) itself, the same as the icon's tile, and the text a dark sage, #475b1d (5.5:1 on the sage),
+  between the tile's hue and the icon glyph's. This covers Review's highlights, the change list and anywhere else an
+  insertion is marked. Set as `--ins-hl` / `--ins-fg` (`--app-green-ink`) in `app.css`.
+- **The sage highlight rests at half strength** (owner's call). In Review's entrance it draws in at full strength,
+  holds 150ms, then fades to 50% over 700ms (`hl-settle`, on a registered `--hl-k`); everywhere else, and with
+  reduced motion, it simply shows at 50%. The dark page's insertion highlight doesn't fade.
+- **How it got there:** the olive text first went darker (#3f4f14, then #2f3c0c) with the highlight at half strength,
+  but dark green didn't catch the eye; a vivid leaf green (#3f7a12) came next, then the icon's sage for both.
+- **The dark page is unchanged**, apart from its insertion highlight being the green tint at 30% rather than 60%.
+  Deletions keep their red and their 60% highlight everywhere.

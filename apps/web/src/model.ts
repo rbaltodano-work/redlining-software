@@ -1,6 +1,6 @@
 // What the screens share: a chosen draft; a project (one deal's drafts, in date order); and a comparison of two of
 // its drafts with its review progress and notes. Projects and comparisons are kept in this browser (store.ts).
-import type { DocumentText, Redline } from '@redline/diff-core';
+import type { DocumentText, Paragraph, Redline } from '@redline/diff-core';
 import type { ActivityNote } from './components/Activity.tsx';
 import type { DocLayout } from './components/Pages.tsx';
 
@@ -32,6 +32,20 @@ export interface ProjectDraft extends Draft {
   addedAt: string;
 }
 
+/**
+ * The next draft, written in Redline's editor and saved but not finished: changes to one of the project's drafts.
+ * It stands in for the New Draft on the timeline until it is finished (then it is a draft like the others) or
+ * discarded. At most one per draft it was started from.
+ */
+export interface DraftInProgress {
+  /** The draft it was started from, and is compared with. */
+  baseId: number;
+  name: string;
+  paragraphs: Paragraph[];
+  /** When it was last saved (ISO). */
+  savedAt: string;
+}
+
 /** One deal or document over time: its drafts, kept in date order. */
 export interface Project {
   id: number;
@@ -39,6 +53,8 @@ export interface Project {
   /** A line or two about the project, written on its Home tab. */
   description?: string;
   drafts: ProjectDraft[];
+  /** Drafts being written here, saved but not finished; most recently saved last. */
+  inProgress?: DraftInProgress[];
 }
 
 export const isProjectDraft = (d: Draft): d is ProjectDraft => 'id' in d;
@@ -102,3 +118,12 @@ export const formatDay = (iso: string) => DAY_FORMAT.format(new Date(`${iso}T00:
 
 /** Days since 1970, for placing dates along a line. */
 export const dayNumber = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+
+const TIME_FORMAT = new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true });
+const SHORT_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+
+/** When something was saved, briefly: "3:42 pm" today, else "12 Dec". */
+export function formatSaved(iso: string): string {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? TIME_FORMAT.format(d) : SHORT_DAY.format(d);
+}

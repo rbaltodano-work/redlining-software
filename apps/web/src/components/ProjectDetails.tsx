@@ -1,10 +1,10 @@
 // Below the fold on a project's Home tab: where the project stands in more detail. The drafts on their timeline (as
-// on History), what the latest draft changed clause by clause (with a bar of how the changes split), every round with bars sized to its changes, and the clauses that keep changing. Each part rises in
+// on History), the drafts in progress (written here, saved, not finished), what the latest draft changed clause by clause (with a bar of how the changes split), every round with bars sized to its changes, and the clauses that keep changing. Each part rises in
 // a short stagger after the other when the fold is passed (ProjectHome).
 import { compareDocuments, summarizeChanges, type ChangeSummary, type Redline } from '@redline/diff-core';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Pencil } from 'lucide-react';
 import { memo, useMemo } from 'react';
-import { changeCount, dayNumber, formatDay, type Project, type ProjectDraft, type Run } from '../model.ts';
+import { changeCount, dayNumber, formatDay, formatSaved, type Project, type ProjectDraft, type Run } from '../model.ts';
 import { shortName, TimelinePage } from './TimelinePage.tsx';
 import { formatCount, plural } from './ui.tsx';
 
@@ -26,6 +26,7 @@ export const ProjectDetails = memo(function ProjectDetails({
   onOpenPair,
   onSetDate,
   onAddDraft,
+  onContinue,
   revealed = true,
 }: {
   project: Project;
@@ -34,6 +35,8 @@ export const ProjectDetails = memo(function ProjectDetails({
   onOpenPair: (original: ProjectDraft, revised: ProjectDraft) => void;
   onSetDate: (draftId: number, iso: string) => void;
   onAddDraft: () => void;
+  /** Back to writing a draft in progress, by the draft it was started from. */
+  onContinue: (baseId: number) => void;
   /** Reached (ProjectHome): the timeline draws in each time it is. */
   revealed?: boolean;
 }) {
@@ -47,6 +50,17 @@ export const ProjectDetails = memo(function ProjectDetails({
         return { a, b, redline, changes: summarizeChanges(redline) };
       }),
     [drafts, runs],
+  );
+  // The drafts in progress, newest saved first, each with what it changes in the draft it was started from.
+  const working = useMemo(
+    () =>
+      (project.inProgress ?? [])
+        .flatMap((w) => {
+          const base = drafts.find((d) => d.id === w.baseId);
+          return base ? [{ w, base, redline: compareDocuments(base.doc, { paragraphs: w.paragraphs }) }] : [];
+        })
+        .reverse(),
+    [project.inProgress, drafts],
   );
   const name = (d: ProjectDraft) => shortName(d.name, project.name);
   const first = drafts[0];
@@ -72,8 +86,45 @@ export const ProjectDetails = memo(function ProjectDetails({
       </header>
 
       <div className="details-timeline">
-        <TimelinePage project={project} runs={runs} onOpenPair={onOpenPair} onSetDate={onSetDate} onNewDraft={onAddDraft} play={revealed} compact />
+        <TimelinePage project={project} runs={runs} onOpenPair={onOpenPair} onSetDate={onSetDate} onNewDraft={onAddDraft} onContinue={onContinue} play={revealed} compact />
       </div>
+
+      {working.length > 0 && (
+        <section className="card details-card">
+          <div className="card-head">
+            <div>
+              <h2>Drafts in Progress</h2>
+              <div className="card-sub">Written here and saved, not finished yet</div>
+            </div>
+          </div>
+          <ul className="details-working">
+            {working.map(({ w, base, redline }) => (
+              <li key={w.baseId}>
+                <button onClick={() => onContinue(w.baseId)}>
+                  <span className="details-working-icon" aria-hidden="true">
+                    <Pencil size={15} strokeWidth={1.7} />
+                  </span>
+                  <span className="details-working-text">
+                    <span className="details-clause">{shortName(w.name, project.name)}</span>
+                    <span className="details-working-sub">
+                      From {name(base)} · saved {formatSaved(w.savedAt)}
+                    </span>
+                  </span>
+                  <span className="details-working-diff">
+                    {plural(changeCount(redline), 'change')}
+                    <span className="added">+{formatCount(redline.stats.wordsInserted)}</span>
+                    <span className="removed">−{formatCount(redline.stats.wordsDeleted)}</span>
+                  </span>
+                  <span className="btn small">
+                    Continue
+                    <ArrowRight size={14} strokeWidth={1.7} aria-hidden="true" />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="card details-card">
         <div className="card-head">

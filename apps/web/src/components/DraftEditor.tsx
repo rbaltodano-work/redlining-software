@@ -2,8 +2,9 @@
 // are, with only the side panel switched: under the shared head (SidePanel), Google Docs' menus (Edit, View, Insert,
 // Format, Tools) and toolbar, down the side; then what has changed from the draft it started from, kept up to date
 // while typing ("+12 −3 · 4 changes"), which opens into the same list of changes as Review (a change in the list takes
-// the page to it); and Discard and Save at the foot. Saving adds the draft to the project and opens its comparison
-// with the earlier draft.
+// the page to it); and Discard, Save and Finish at the foot. Saving keeps the draft in the browser as the project's
+// draft in progress (on the timeline in the New Draft's place) and stays here; finishing adds it to the project as
+// its newest draft and opens its comparison with the earlier draft.
 //
 // A draft is paragraphs of text with bold, italic and underline (DocumentText, TextRun), so those are the formatting
 // tools; the rest work on the text: undo and redo, find and replace, symbols and today's date, capitalisation, zoom,
@@ -25,8 +26,8 @@ import {
   EyeOff,
   Omega,
   Redo2,
-  Save,
   Search,
+  FileCheck2,
   SpellCheck,
   Undo2,
   X,
@@ -45,10 +46,10 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { Draft } from '../model.ts';
+import { formatSaved, type Draft, type DraftInProgress } from '../model.ts';
 import { ALL_KINDS, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
 import { PX_PER_PT, docVars } from './Pages.tsx';
-import { PanelHead } from './SidePanel.tsx';
+import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor } from './SidePanel.tsx';
 import { formatCount, plural } from './ui.tsx';
 
 /** Pause in typing before the changes are worked out again. */
@@ -191,12 +192,15 @@ export function DraftEditor({
   number,
   name,
   initial,
+  saved: kept = null,
   back,
+  handoff = null,
   onRename,
   onChange,
   onReview,
   onDiscard,
   onSave,
+  onFinish,
 }: {
   /** The draft being changed: the one the new draft is compared with. */
   base: Draft;
@@ -206,16 +210,23 @@ export function DraftEditor({
   name: string;
   /** The text to start from: the base draft's, or the working copy left earlier. */
   initial: Paragraph[];
+  /** The draft in progress as last saved, or null before the first save. */
+  saved?: DraftInProgress | null;
   /** The back button, as Review's: Edit is the same screen in its other mode. */
   back: { label: string; onBack: () => void };
+  /** Switched to from Review: open where Review was, with no entrance but the panel's (app.css .review.quiet). */
+  handoff?: Anchor | null;
   onRename: (name: string) => void;
   /** The working copy, after each pause in typing; kept by the app, so leaving and coming back loses nothing. */
   onChange: (paragraphs: Paragraph[]) => void;
-  /** Back to Review (the panel's mode switch); the working copy is kept. */
-  onReview: () => void;
-  /** Drops the working copy and goes back. */
+  /** Back to Review (the panel's mode switch), where the reader is; the working copy is kept. */
+  onReview: (at: Anchor | null) => void;
+  /** Drops the working copy, and the draft in progress if it was saved, and goes back. */
   onDiscard: () => void;
+  /** Keeps the text as the project's draft in progress; the editor stays open. */
   onSave: (paragraphs: Paragraph[]) => void;
+  /** Adds the text to the project as its newest draft and opens the comparison. */
+  onFinish: (paragraphs: Paragraph[]) => void;
 }) {
   const { page, font } = base.layout;
   const pageW = page.widthPt * PX_PER_PT;
@@ -253,6 +264,36 @@ export function DraftEditor({
     document.execCommand('styleWithCSS', false, 'false');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Switched to from Review: the paragraph Review had at its reading line goes to the same place here, before the first
+  // frame (and again once the page is fitted), so the text doesn't move.
+  const [quiet] = useState(() => handoff !== null);
+  const start = useRef(handoff);
+  useLayoutEffect(() => {
+    const desk = deskRef.current;
+    const at = start.current;
+    if (!desk || !at || nodes.current.length === 0) return;
+    const el = nodes.current[findAnchor(nodes.current.map((n) => n.textContent ?? ''), at)]!;
+    const top = el.getBoundingClientRect().top - desk.getBoundingClientRect().top + desk.scrollTop - at.offset;
+    desk.scrollTo({ top, behavior: 'instant' });
+    const id = requestAnimationFrame(() => (start.current = null));
+    return () => cancelAnimationFrame(id);
+  }, [zoom]);
+
+  /** The paragraph at the reading line, for Review to open at. */
+  function readAnchor(): Anchor | null {
+    const desk = deskRef.current;
+    if (!desk) return null;
+    const top0 = desk.getBoundingClientRect().top;
+    const line = desk.clientHeight * READING_LINE;
+    let at: Anchor | null = null;
+    for (const [index, n] of nodes.current.entries()) {
+      const offset = n.getBoundingClientRect().top - top0;
+      if (!at || offset <= line) at = { index, text: n.textContent ?? '', offset };
+      if (offset > line) break;
+    }
+    return at;
+  }
 
   // Fit to width: the page at its real width when there's room, scaled down to fit when there isn't.
   useLayoutEffect(() => {
@@ -318,6 +359,18 @@ export function DraftEditor({
     timer.current = window.setTimeout(read, DIFF_WAIT);
   }
   useEffect(() => () => window.clearTimeout(timer.current), []);
+  /** Hands the app the text now, rather than after the pause in typing: before leaving the editor. */
+  function flush() {
+    window.clearTimeout(timer.current);
+    read();
+  }
+  // To Review: the text handed over, the panel's sections leave, then Review comes in where the reader is.
+  const [leaving, leave] = useLeave();
+  function toReview() {
+    flush();
+    const at = readAnchor();
+    leave(() => onReview(at));
+  }
 
   const redline = useMemo(() => compareDocuments(base.doc, { paragraphs: paras }), [base.doc, paras]);
   const summaries = useMemo(() => summarizeChanges(redline), [redline]);
@@ -443,8 +496,28 @@ export function DraftEditor({
     const latest = read();
     if (latest.length) onSave(latest);
   }
+  function finish() {
+    window.clearTimeout(timer.current);
+    const latest = read();
+    if (latest.length) onFinish(latest);
+  }
+  // Ctrl+S saves, as in Word and Docs, instead of the browser saving the page.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      saveRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const changes = summaries.length;
+  // Changed since the last save (the text, as read after each pause in typing, or the name).
+  const savedText = useMemo(() => (kept ? JSON.stringify(kept.paragraphs) : null), [kept]);
+  const unsaved = !kept || kept.name !== name.trim() || savedText !== JSON.stringify(paras);
   const zoomLabel = zoomPick === 'fit' ? 'Fit' : `${zoomPick}%`;
   const zoomItems: MenuEntry[] = [
     { label: 'Fit to width', checked: zoomPick === 'fit', onSelect: () => setZoomPick('fit') },
@@ -525,16 +598,18 @@ export function DraftEditor({
   });
 
   return (
-    <div className="review editor">
+    <div className={['review editor', quiet && 'quiet', leaving && 'leaving'].filter(Boolean).join(' ')}>
       <div className="review-body">
         <aside className="changes-panel side-panel editor-panel" aria-label="Editing tools and changes">
           <PanelHead
             back={back}
             title={
-              <input
+              // A field that wraps, as Review's heading does (app.css field-sizing): one line of text, no line breaks.
+              <textarea
                 className="side-title side-title-input"
+                rows={1}
                 value={name}
-                onChange={(e) => onRename(e.target.value)}
+                onChange={(e) => onRename(e.target.value.replace(/\s*\n\s*/g, ' '))}
                 onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), e.currentTarget.blur())}
                 onBlur={(e) => !e.target.value.trim() && onRename(`Draft ${number}`)}
                 aria-label="The new draft's name"
@@ -542,13 +617,10 @@ export function DraftEditor({
               />
             }
             sub={
-              <>
-                <span className="draft-tag">Draft {formatCount(number)}</span>
-                Changing Draft {formatCount(baseNumber)}
-              </>
+              <>Changing Draft {formatCount(baseNumber)}</>
             }
             mode="edit"
-            onMode={(mode) => mode === 'review' && onReview()}
+            onMode={(mode) => mode === 'review' && toReview()}
           />
 
           {/* Google Docs' menus and toolbar, down the side: the menu bar, then the tools in groups. */}
@@ -655,24 +727,38 @@ export function DraftEditor({
 
           <div className="changes-foot side-foot">
             <div className="changes-nav">
-              <span className="changes-pos">{plural(words, 'word')}</span>
+              <span className="changes-pos">
+                {plural(words, 'word')}
+                {kept && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className={unsaved ? 'editor-unsaved' : undefined}>{unsaved ? 'Not saved' : `Saved ${formatSaved(kept.savedAt)}`}</span>
+                  </>
+                )}
+              </span>
+            </div>
+            <div className="changes-nav editor-actions">
               {confirming ? (
-                <span className="settings-confirm">
+                <>
+                  <span className="editor-confirm-text">{kept ? 'Discard this draft?' : 'Discard the changes?'}</span>
                   <button className="btn danger" onClick={onDiscard}>
                     Discard
                   </button>
                   <button className="btn" onClick={() => setConfirming(false)}>
                     Keep
                   </button>
-                </span>
+                </>
               ) : (
                 <>
-                  <button className="btn ghost" onClick={() => setConfirming(true)} disabled={changes === 0}>
+                  <button className="btn ghost" onClick={() => setConfirming(true)} disabled={changes === 0 && !kept}>
                     Discard
                   </button>
-                  <button className="btn primary" onClick={save} disabled={changes === 0}>
-                    <Save size={15} strokeWidth={1.7} aria-hidden="true" />
-                    Save Draft {formatCount(number)}
+                  <button className="btn" onClick={save} disabled={!unsaved || (changes === 0 && !kept)} title="Keep it as a draft in progress (Ctrl+S)">
+                    Save
+                  </button>
+                  <button className="btn primary" onClick={finish} disabled={changes === 0} title="Add it to the project as its newest draft">
+                    <FileCheck2 size={15} strokeWidth={1.7} aria-hidden="true" />
+                    Finish Draft {formatCount(number)}
                   </button>
                 </>
               )}

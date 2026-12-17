@@ -8,11 +8,12 @@ import { ChevronUp, FilePlus, PenLine } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { DocView, Run } from '../model.ts';
 import { ALL_KINDS, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
-import { PanelHead } from './SidePanel.tsx';
+import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor } from './SidePanel.tsx';
 import { Notice, formatCount, plural } from './ui.tsx';
 import { PageSheet } from './DraftPage.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
 import { SideBySideView, StackView, type Focus } from './Viewers.tsx';
+import { blockTops } from './Pages.tsx';
 import { RevealContext, revealDelay, type Reveal } from './RedlineView.tsx';
 
 /** The changes' entrance: after the pages are in, one change every STEP ms (closer together for many, so all are in
@@ -30,6 +31,7 @@ export function ReviewPage({
   onCompareNext,
   onNewDraft,
   resuming = false,
+  handoff = null,
   back,
   numbers,
   arriving = false,
@@ -42,10 +44,12 @@ export function ReviewPage({
   onSelect: (block: number) => void;
   /** Starts a new comparison with this revised draft as the original. */
   onCompareNext: () => void;
-  /** Opens the editor on the revised draft, to write the next draft by changing it. */
-  onNewDraft: () => void;
+  /** Opens the editor on the revised draft, to write the next draft by changing it, where the reader is. */
+  onNewDraft: (at: Anchor | null) => void;
   /** A new draft from this one is already under way in the editor: the button carries on with it. */
   resuming?: boolean;
+  /** Back from Edit (the same screen in its other mode): open where the editor was, with no entrance of its own. */
+  handoff?: Anchor | null;
   /** Where the button above the title goes: the screen Review was opened from. */
   back: { label: string; onBack: () => void };
   /** The two drafts' numbers in their project, for the panel's "Draft 4 · Compared with Draft 3". */
@@ -66,6 +70,8 @@ export function ReviewPage({
   // render, so the side-by-side pages are drawn without it from the first frame.
   const [flewIn, setFlewIn] = useState(arriving);
   if (arriving && !flewIn) setFlewIn(true);
+  // Switched to from Edit: nothing moves but the panel (app.css .review.quiet), and the changes are already drawn.
+  const [quiet] = useState(() => handoff !== null);
   const [t0] = useState(() => performance.now());
   // Kept across recomputes of the reveal, so marks already drawn don't play again.
   const [started] = useState(() => new WeakMap<Block, Map<string, number>>());
@@ -73,10 +79,26 @@ export function ReviewPage({
   const reveal = useMemo<Reveal>(() => {
     const start = flown ? REVEAL_START_FLOWN : REVEAL_START;
     const step = Math.min(REVEAL_STEP, REVEAL_SPAN / Math.max(1, summaries.length));
-    const delays = new Map(summaries.map((s, i) => [redline.blocks[s.block]!, start + i * step] as const));
+    const delays = new Map(quiet ? [] : summaries.map((s, i) => [redline.blocks[s.block]!, start + i * step] as const));
     return { t0, delays, started, last };
-  }, [t0, flown, summaries, redline, started, last]);
-  const [focus, setFocus] = useState<Focus | null>(run.at === null ? null : { block: run.at, nonce: 0 });
+  }, [t0, flown, quiet, summaries, redline, started, last]);
+  // The revised draft's paragraphs, as blocks: where the reader is, handed to and from the editor.
+  const paragraphs = useMemo(
+    () =>
+      redline.blocks.flatMap((b, block) =>
+        b.kind === 'delete'
+          ? []
+          : [{ block, index: b.revisedIndex, text: b.kind === 'modify' ? b.segments.filter((g) => g.kind !== 'delete').map((g) => g.text).join('') : b.text }],
+      ),
+    [redline],
+  );
+  const [focus, setFocus] = useState<Focus | null>(() => {
+    if (handoff && paragraphs.length > 0) {
+      const p = paragraphs[findAnchor(paragraphs.map((q) => q.text), handoff)]!;
+      return { block: p.block, nonce: 0, instant: true, offset: handoff.offset };
+    }
+    return run.at === null ? null : { block: run.at, nonce: 0 };
+  });
 
   const reviewed = summaries.filter((s) => seen.has(s.block)).length;
   const allReviewed = summaries.length > 0 && reviewed === summaries.length;
@@ -92,7 +114,7 @@ export function ReviewPage({
   useEffect(() => {
     if (run.at === null && first) {
       held.current = arriving;
-      open(first.block, !arriving);
+      open(first.block, !arriving && !quiet);
     }
   }, [run.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Once the pages have landed, glide to the first change.
@@ -108,6 +130,29 @@ export function ReviewPage({
   // After the last change in the list, "next" goes back to the first one not yet seen.
   const nextChange = index >= 0 && index < visible.length - 1 ? visible[index + 1] : index < 0 ? visible[0] : firstUnseen;
   const prevChange = index > 0 ? visible[index - 1] : undefined;
+
+  // The paragraph at the reading line of the revised draft's desk, for the editor to open at.
+  const docsRef = useRef<HTMLElement>(null);
+  function readAnchor(): Anchor | null {
+    const desk = [...(docsRef.current?.querySelectorAll<HTMLElement>('.doc-desk') ?? [])].at(-1);
+    if (!desk) return null;
+    const tops = blockTops(desk);
+    const line = desk.scrollTop + desk.clientHeight * READING_LINE;
+    let at: { p: (typeof paragraphs)[number]; top: number } | null = null;
+    for (const p of paragraphs) {
+      const top = tops.get(p.block);
+      if (top === undefined) continue;
+      if (!at || top <= line) at = { p, top };
+      if (top > line) break;
+    }
+    return at && { index: at.p.index, text: at.p.text, offset: at.top - desk.scrollTop };
+  }
+  // To Edit: the panel's sections and the floating button leave first, then the editor comes in where the reader is.
+  const [leaving, leave] = useLeave();
+  const newDraft = () => {
+    const at = readAnchor();
+    leave(() => onNewDraft(at));
+  };
 
   const view = useRef(docView);
   view.current = docView;
@@ -151,7 +196,7 @@ export function ReviewPage({
   const position = index >= 0 ? `${formatCount(index + 1)} of ${formatCount(visible.length)}` : plural(visible.length, 'change');
 
   return (
-    <div className={flewIn ? 'review flown' : 'review'}>
+    <div className={['review', flewIn && 'flown', quiet && 'quiet', leaving && 'leaving'].filter(Boolean).join(' ')}>
       <div className="review-body">
         <aside className="changes-panel side-panel" aria-label="Changes">
           <PanelHead
@@ -159,17 +204,14 @@ export function ReviewPage({
             title={<h1 className="side-title">{revised.name}</h1>}
             sub={
               numbers ? (
-                <>
-                  <span className="draft-tag">Draft {formatCount(numbers.revised)}</span>
-                  Compared with Draft {formatCount(numbers.original)}
-                </>
+                <>Compared with Draft {formatCount(numbers.original)}</>
               ) : (
                 <>Compared with {original.name}</>
               )
             }
             actions={<ExportMenu run={run} />}
-            mode="review"
-            onMode={(m) => m === 'edit' && onNewDraft()}
+            mode={leaving ? 'edit' : 'review'}
+            onMode={(m) => m === 'edit' && newDraft()}
           />
           {summaries.length > 0 && (
             <section className="side-section">
@@ -231,7 +273,7 @@ export function ReviewPage({
         </aside>
 
         <RevealContext.Provider value={reveal}>
-        <section className="review-docs" aria-label="Drafts" onClick={docView === 'stack' ? onStackClick : undefined}>
+        <section className="review-docs" ref={docsRef} aria-label="Drafts" onClick={docView === 'stack' ? onStackClick : undefined}>
           {docView === 'side' ? (
             <SideBySideView
               blocks={redline.blocks}
@@ -252,7 +294,7 @@ export function ReviewPage({
             />
           )}
           {/* The next draft, written here: the reviewed draft opens in the editor to be changed. */}
-          <button className="btn primary new-draft-btn" onClick={onNewDraft}>
+          <button className="btn primary new-draft-btn" onClick={newDraft}>
             <PenLine size={15} strokeWidth={1.7} aria-hidden="true" />
             {resuming ? 'Continue New Draft' : 'Edit Into New Draft'}
           </button>
