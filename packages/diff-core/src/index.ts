@@ -9,8 +9,18 @@
 
 import { diffArrays } from 'diff';
 
+/** A stretch of a paragraph's text with one character formatting. */
+export interface TextRun {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+}
+
 export interface Paragraph {
   text: string;
+  /** Character formatting, when the paragraph has any: runs whose texts join to `text`. Left out for plain text. */
+  runs?: TextRun[];
 }
 
 export interface DocumentText {
@@ -22,12 +32,14 @@ export type SegmentKind = 'equal' | 'insert' | 'delete';
 export interface Segment {
   kind: SegmentKind;
   text: string;
+  /** Its formatting, when any of it is formatted (as Paragraph.runs). */
+  runs?: TextRun[];
 }
 
 export type Block =
-  | { kind: 'equal'; text: string; originalIndex: number; revisedIndex: number }
-  | { kind: 'insert'; text: string; revisedIndex: number }
-  | { kind: 'delete'; text: string; originalIndex: number }
+  | { kind: 'equal'; text: string; runs?: TextRun[]; originalIndex: number; revisedIndex: number }
+  | { kind: 'insert'; text: string; runs?: TextRun[]; revisedIndex: number }
+  | { kind: 'delete'; text: string; runs?: TextRun[]; originalIndex: number }
   | { kind: 'modify'; segments: Segment[]; originalIndex: number; revisedIndex: number };
 
 export interface RedlineStats {
@@ -60,8 +72,10 @@ export function compareDocuments(
   options: CompareOptions = {},
 ): Redline {
   const threshold = options.pairingThreshold ?? DEFAULT_PAIRING_THRESHOLD;
-  const a = original.paragraphs.map((p) => p.text);
-  const b = revised.paragraphs.map((p) => p.text);
+  const pa = original.paragraphs;
+  const pb = revised.paragraphs;
+  const a = pa.map((p) => p.text);
+  const b = pb.map((p) => p.text);
 
   const blocks: Block[] = [];
   let ai = 0;
@@ -70,12 +84,13 @@ export function compareDocuments(
   let gapInserted: number[] = [];
 
   const flushGap = () => {
-    blocks.push(...pairGap(a, b, gapDeleted, gapInserted, threshold));
+    blocks.push(...pairGap(pa, pb, gapDeleted, gapInserted, threshold));
     gapDeleted = [];
     gapInserted = [];
   };
 
-  for (const part of diffArrays(a.map(normalize), b.map(normalize))) {
+  // A paragraph whose words are the same but formatted differently is not the same paragraph: it is paired as an edit.
+  for (const part of diffArrays(pa.map(alignKey), pb.map(alignKey))) {
     const count = part.value.length;
     if (part.removed) {
       for (let k = 0; k < count; k++) gapDeleted.push(ai++);
@@ -85,7 +100,7 @@ export function compareDocuments(
       flushGap();
       for (let k = 0; k < count; k++) {
         // Show the revised text: it can differ from the original in whitespace only.
-        blocks.push({ kind: 'equal', text: b[bi] ?? '', originalIndex: ai++, revisedIndex: bi++ });
+        blocks.push({ kind: 'equal', text: b[bi] ?? '', ...withRuns(pb[bi]), originalIndex: ai++, revisedIndex: bi++ });
       }
     }
   }
@@ -105,12 +120,14 @@ export function compareDocuments(
  *      another edited clause is still shown as one edited paragraph.
  */
 function pairGap(
-  a: string[],
-  b: string[],
+  pa: Paragraph[],
+  pb: Paragraph[],
   deleted: number[],
   inserted: number[],
   threshold: number,
 ): Block[] {
+  const a = pa.map((p) => p.text);
+  const b = pb.map((p) => p.text);
   const n = deleted.length;
   const m = inserted.length;
   const bagsA = deleted.map((di) => wordBag(a[di] ?? ''));
@@ -134,12 +151,12 @@ function pairGap(
   pi = 0;
   pj = 0;
   for (const [i, j] of [...all, [n, m] as [number, number]]) {
-    for (; pi < i; pi++) out.push({ kind: 'delete', text: a[deleted[pi]!] ?? '', originalIndex: deleted[pi]! });
-    for (; pj < j; pj++) out.push({ kind: 'insert', text: b[inserted[pj]!] ?? '', revisedIndex: inserted[pj]! });
+    for (; pi < i; pi++) out.push({ kind: 'delete', text: a[deleted[pi]!] ?? '', ...withRuns(pa[deleted[pi]!]), originalIndex: deleted[pi]! });
+    for (; pj < j; pj++) out.push({ kind: 'insert', text: b[inserted[pj]!] ?? '', ...withRuns(pb[inserted[pj]!]), revisedIndex: inserted[pj]! });
     if (i < n) {
       const di = deleted[i]!;
       const ri = inserted[j]!;
-      out.push({ kind: 'modify', segments: diffWords(a[di] ?? '', b[ri] ?? ''), originalIndex: di, revisedIndex: ri });
+      out.push({ kind: 'modify', segments: diffParagraphs(pa[di] ?? { text: '' }, pb[ri] ?? { text: '' }), originalIndex: di, revisedIndex: ri });
     }
     pi = i + 1;
     pj = j + 1;
@@ -189,17 +206,99 @@ function alignPairs(
   return pairs.reverse();
 }
 
-/** Word-level diff of one paragraph. Adjacent segments of the same kind are merged. */
+/** Word-level diff of one paragraph's text. Adjacent segments of the same kind are merged. */
 export function diffWords(original: string, revised: string): Segment[] {
-  const segments: Segment[] = [];
-  for (const part of diffArrays(tokenize(original), tokenize(revised))) {
+  return diffParagraphs({ text: original }, { text: revised });
+}
+
+/**
+ * Word-level diff of one paragraph, formatting included: a word whose formatting changed (made bold, say) is shown as
+ * taken out and put back in, so formatting edits are seen like any other. Segments carry their formatting.
+ */
+export function diffParagraphs(original: Paragraph, revised: Paragraph): Segment[] {
+  const ta = formattedTokens(original);
+  const tb = formattedTokens(revised);
+  const key = (k: Token) => (k.f ? `${k.f}\u0001${k.t}` : k.t);
+  const parts: { kind: SegmentKind; tokens: Token[] }[] = [];
+  let ia = 0;
+  let ib = 0;
+  for (const part of diffArrays(ta.map(key), tb.map(key))) {
     const kind: SegmentKind = part.added ? 'insert' : part.removed ? 'delete' : 'equal';
-    const text = part.value.join('');
-    const last = segments.at(-1);
-    if (last && last.kind === kind) last.text += text;
-    else segments.push({ kind, text });
+    const n = part.value.length;
+    let tokens: Token[];
+    if (part.removed) tokens = ta.slice(ia, (ia += n));
+    else if (part.added) tokens = tb.slice(ib, (ib += n));
+    else {
+      ia += n;
+      tokens = tb.slice(ib, (ib += n)); // the revised draft's, as for equal paragraphs
+    }
+    const last = parts.at(-1);
+    if (last && last.kind === kind) last.tokens.push(...tokens);
+    else parts.push({ kind, tokens });
   }
-  return segments;
+  return parts.map(({ kind, tokens }) => {
+    const seg: Segment = { kind, text: tokens.map((k) => k.t).join('') };
+    const runs = tokens.some((k) => k.f) ? normalizeRuns(tokens.map((k) => ({ text: k.t, ...formatOf(k.f) }))) : undefined;
+    if (runs) seg.runs = runs;
+    return seg;
+  });
+}
+
+// ---- character formatting
+
+/** A run's formatting as a short key: "b", "i", "u" and their combinations, "" for none. */
+const formatKey = (r: TextRun) => (r.bold ? 'b' : '') + (r.italic ? 'i' : '') + (r.underline ? 'u' : '');
+/** The formatting a key stands for. */
+const formatOf = (k: string): Omit<TextRun, 'text'> => ({
+  ...(k.includes('b') && { bold: true }),
+  ...(k.includes('i') && { italic: true }),
+  ...(k.includes('u') && { underline: true }),
+});
+
+/** Runs tidied: empty ones dropped, neighbours with the same formatting joined; undefined when none is formatted. */
+export function normalizeRuns(runs: TextRun[] | undefined): TextRun[] | undefined {
+  if (!runs) return undefined;
+  const out: TextRun[] = [];
+  for (const r of runs) {
+    if (!r.text) continue;
+    const f = formatKey(r);
+    const last = out.at(-1);
+    if (last && formatKey(last) === f) last.text += r.text;
+    else out.push({ text: r.text, ...formatOf(f) });
+  }
+  return out.some((r) => formatKey(r) !== '') ? out : undefined;
+}
+
+/** A paragraph's text as runs: its own when it is formatted, else one plain run. */
+export function runsOf(p: { text: string; runs?: TextRun[] }): TextRun[] {
+  return normalizeRuns(p.runs) ?? (p.text ? [{ text: p.text }] : []);
+}
+
+const withRuns = (p: Paragraph | undefined): { runs?: TextRun[] } => {
+  const runs = normalizeRuns(p?.runs);
+  return runs ? { runs } : {};
+};
+
+interface Token {
+  t: string;
+  /** formatKey of the run it came from. */
+  f: string;
+}
+
+/** Tokens (as `tokenize`) each with its formatting. A word split between two formattings is two tokens. */
+function formattedTokens(p: Paragraph): Token[] {
+  const runs = normalizeRuns(p.runs);
+  if (!runs) return tokenize(p.text).map((t) => ({ t, f: '' }));
+  return runs.flatMap((r) => tokenize(r.text).map((t) => ({ t, f: formatKey(r) })));
+}
+
+/** What aligns paragraphs: the text with its whitespace evened out, and for a formatted paragraph, which of its words
+ * carry which formatting. A plain paragraph's key is its text alone. */
+function alignKey(p: Paragraph): string {
+  const text = normalize(p.text);
+  if (!normalizeRuns(p.runs)) return text;
+  const words = formattedTokens(p).filter((k) => /\S/.test(k.t));
+  return `${text}\u0000${words.map((k) => k.f).join(',')}`;
 }
 
 // A word keeps punctuation that sits between letters or digits ("1,000", "3.2(a)" → "3.2", "Tenant's", "2026-12-07"),

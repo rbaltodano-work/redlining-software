@@ -20,6 +20,7 @@
     "@fontsource/libre-baskerville": "5.3.0",
     "@redline/diff-core": "^0.1.0",
     "@redline/docx": "^0.1.0",
+    "@redline/pdf": "^0.1.0",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

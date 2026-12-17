@@ -18,7 +18,7 @@ Newest first. Record a decision the moment it is made.
 - **The drafts are chosen as pages** (owner's idea): two blank A4 pages, Original and Revised, with a dashed edge,
   faint placeholder lines and a small "Drop a .docx here · Choose file" card. Choosing a draft fills its page with
   the draft's real first page (its own size, margins and font), the text fading in line by line. The page to fill
-  next breathes. A swap button sits between them; dropping two files at once still fills both.
+  next breathes, in the draft tag's sage green at 60% (owner's call; it was the focus blue). A swap button sits between them; dropping two files at once still fills both.
 - **Compare carries the pages into the review**: copies of the two pages fly onto the first pages of the side-by-side
   view (inline: both onto the one page, the original fading) in 560ms while the changes list rises in; the real
   pages cross-fade in, then the view glides to the first change. About 0.9s in all. Nothing moves under
@@ -187,7 +187,8 @@ Newest first. Record a decision the moment it is made.
 - **Change history across people ("git log" for drafts), with SSO.** Needs accounts and a server: Postgres,
   encrypted file storage, SSO/SAML (WorkOS or Auth0). Each upload becomes a version with an author; any two versions
   can be compared.
-- **Export:** `.docx` with real tracked changes (accept/reject in Word) and PDF. Open-Xml-PowerTools' WmlComparer
+- **Export, beyond the first cut** (built 2026-12-14, see "Export and email"): paragraph formatting, list numbering,
+  headers and footers in the Word file; the draft's own fonts embedded in the PDF. Open-Xml-PowerTools' WmlComparer
   (MIT) is the quality bar to compare against.
 - **Engine gaps:** automatic list numbering (`1.`, `(a)`) isn't in the text yet, so renumbering isn't detected;
   moved paragraphs show as removed + added; headers, footers, footnotes and comments are skipped; formatting-only
@@ -514,6 +515,10 @@ opens that comparison.
 - **The legend is the design system's filter chips** under a small "Show" label: on, a card with the kind's colour
   swatch and count; off, dashed and struck through. While any kind is off, a status bar says "N of M hidden · Show all".
 
+## 2026-12-14 — Home's masthead sits at the bottom of the screen
+- **The first screen's content (page, name, description, New draft) is pinned to the bottom** of the hero
+  (`align-content: end`), above the arrow, whatever the window's height; the room is left empty above it.
+
 ## 2026-12-13 — Home's masthead says more
 - **Above the name:** which draft the page is, its date and how long ago ("Draft 4 · Dated 2 Dec 2026 · 11 days ago").
 - **Beside New draft:** "N changes since Draft 3, +words −words", a quiet button that opens Review. Taken from a
@@ -555,3 +560,271 @@ opens that comparison.
 - TabIndicator stays in the code, unused.
 - **Home's timeline runs edge to edge** (owner's call): the first and last dots (New Draft) touch the container's
   sides, and their labels line up with those sides instead of centring on the dot. The full timeline keeps its margins.
+
+## 2026-12-14 — Home's timeline: labels centred under their dots
+- **Supersedes "edge to edge" above** (owner's call): the end labels (Draft 1, New Draft) centre under their dots like
+  the rest, so the compact line keeps half a label of margin at each end instead of touching the container's sides.
+- New Draft's icon hangs 6px to the left of the text (was a 10px flex gap inside the centred label), so the text
+  itself sits under the dot. The latest dot to the New Draft dot is 160px on a compact timeline (was 120).
+
+## 2026-12-14 — Compare Existing is the Compare page, with the project's timeline
+- **The page action "Compare Drafts" is now "Compare Existing"** and opens the Compare page (as New draft does, the
+  Home page growing into place): the latest draft on the right, the left page empty, and the project's compact
+  timeline under the button. A first take (a split container on Home: drafts list left, page right, timeline under)
+  was replaced the same day at the owner's call.
+- **A dot picks the other draft.** It goes on the empty page; with both emptied (their ✕), the left fills first,
+  then the right, in the order picked (owner's call; the swap button turns them round). With both full, it replaces
+  one beside the right page's draft, the earlier of the two on the left. The two drafts on the pages have
+  their dots filled. The picked draft's page flies from the dot's peek (or the dot, by keyboard) into its place:
+  the peek goes in the same frame as the page appears where it was, then the page moves, straightens and grows
+  (`--t-flight`, the system's curve). The flown page skips its own entrance and text fade, so nothing replays on top.
+- Compare Existing shrinks the pages (`--sheet-w`) by the timeline's height, so the screen still fits without scrolling.
+- **The Compare and Add a Draft screens lose their subtitle**; the button reads "Compare Drafts" (Title Case).
+- **Compare Drafts sits between the two pages** (every Compare screen), on their middle, hugging its words with 48px
+  each side; the swap button sits just above it. Narrow, where the pages stack, the two sit side by side between
+  them. The pages' width gives up the room (`--sheet-w`).
+- **Dotted lines join each page's title to its draft's dot** (Compare Existing): from the caption's bottom centre,
+  curving down to the dot, faint and behind everything. While a dot is pointed at, a darker line draws in from that
+  dot up to the page it would fill (usually the left), over `--t-move` on the system's curve (a solid copy of the
+  path, revealed along its length, masks the dotted one); each new dot draws its own. Measured from the page after
+  layout, and again on resizes, entrances ending and the timeline scrolling.
+- **The lines move** (owner's call): every line runs from the dot to the page, its dots always travelling along it
+  into the page (14px a second; one shared offset set each frame). Pointed at, a dot's line draws in from it while the
+  line already going to that page drains into the page; left, they swap back: the pointed-at line drains and the
+  page's own draws back in from its dot. Every line is masked the same way (whole, drawing or draining), so each
+  change plays afresh. A dot whose draft is already on the page it would fill draws no line. Picked, the line stays dark while the page flies in and
+  its dots rush (150px a second), then they ease back to their pace and the line fades to the faint one (`--t-slow`).
+  The speed eases toward each target rather than switching, so a change of pace never jumps the dots. Still under
+  reduce-motion.
+- **Pressed, Compare Drafts draws in to 24px each side** (from 48px), with a matching margin so its outer width, and
+  the pages beside it, stay put.
+- **Compare Existing has no status line** (owner's call): no "Pick an earlier draft on the timeline" and no "Ready…"
+  under the pages; the lines and the timeline say it. The timeline sits 88px further down for room (the pages give
+  it up).
+- **The timeline's latest dot (ring, centre and pulse) is drawn in `--ink`, not `--accent`** (owner's call). The token
+  copy's neutral ground sets `--accent` to near-black and its dark block never sets it back, so in dark mode the ring
+  was near-black on the brown page. `--ink` is the same colour in light mode (`--dark`) and light grey in dark. Picked
+  dots use `--ink` too.
+- **Dark mode's accent is the light ink** (owner's call), set in `app.css`'s dark ground: `--accent` `--ink`
+  (#eeeeee), `--accent-hover` #d9d9d9, `--on-accent` `--dark`, and the folded sidebar's `--rail-active` the same. Light
+  mode is unchanged. Primary buttons are light grey with brown text; switches, ticks, pills, the current change's bar,
+  the progress ring, meters and focus outlines all show on the brown page. Monochrome, as in light mode, rather than
+  the design system's blue. Documents keep their own dark accent (the paper block).
+
+## 2026-12-14 — The pages' tags say which draft
+- **The tag in front of each page's title says "Draft N"** instead of Original / Revised (owner's call), styled from
+  Figma (Project Kepler, node 154:14): Libre Baskerville Bold, #122a00 on #d8e1b1, 8px
+  corners, the same in both modes. Owner's calls against the frame: the text is 11px (the serif reads bigger than the
+  13px title beside it; Figma has 16px) and the padding 8px by 12px (Figma has 12px by 16px).
+- **A page's caption may run past the page's edges**, up to 80px each side and centred under it, so the file name
+  beside the tag isn't cut to "Equip…" on a narrow page (the space below the pages is free). A name longer than
+  that, or on a phone, still ends in "…" (its full name is in the tooltip). Bold (700) is now loaded with the 400 and 600 weights. N is the draft's place in its
+  project (by date, as on the timeline); a new draft for a project is the next number; with no project yet, the
+  original is Draft 1 and the revised Draft 2. An empty page's caption is unchanged ("Original · The earlier
+  version").
+- The captions are 44px tall either way, so the pages line up whether filled or not; Compare Drafts is lifted to
+  match (56px) and the pages give up the extra height.
+
+## 2026-12-14 — The change list slides in, one row at a time
+- **Each row of Review's change list slides 8px in from the left, one after another** (owner's ask, the entrance
+  already specified on 2026-12-13): 240ms each, 60ms apart, starting as its change draws on the page.
+- **Fix:** a row's delay is now set once, when the row appears. Recomputed on every render, it shrank whenever Review
+  re-rendered during the entrance (the pages landing after the flight from Compare, a row opened), and since a
+  changed delay counts from the animation's start, every row still waiting came in at once.
+
+## 2026-12-14 — Side by side keeps the list of changes
+- **Clicking the page peeking from behind lays the drafts side by side, and the list of changes stays** (owner's
+  call, replacing "spreading closes the list"): the same 240px column, unchanged. The two pages shrink to fit the
+  rest, 24px apart and at least 24px from either side of their area; at full size with room to spare they stay
+  together in the middle. No hairline between them any more. Escape stacks them again.
+- Only the revised draft's desk shows a scroll bar (the two scroll together); its 10px lies inside the right-hand 24px.
+- **Wider than 1920px, a comparison opens side by side** (owner's call): new comparisons, and Review opened on a pair
+  from Home. Otherwise it opens stacked; switching view by hand still carries over to the next one opened.
+
+## 2026-12-14 — Flying pages land without a seam
+- **The copies end exactly on the real pages, which are then simply there** (owner: the flight finished, the copy
+  vanished and the real page appeared, a visible stutter, from Compare into Review and into side by side). Causes and
+  fixes:
+  - A copy kept its page's own placing: the page beneath in the stack is turned 2.5° about its foot with `rotate`, so
+    its copy landed far off. Copies now drop their page's placing; the flight reads a page's turn from `rotate` too, so
+    the stack's page beneath is landed on turned, as it lies.
+  - The pages landed on moved under the copies: side by side scrolled to the current change mid-flight, the pages
+    played their own rise-in, and a scroll bar appearing shrank a page by 10px. Now the drafts hold their scroll
+    until the copies land and then glide to the change (as from Compare); pages that are flown onto skip their own
+    entrance from then on; desks keep a scroll bar's room from the start. The flight starts once the pages are still,
+    and if they move anyway it re-aims at where they are, so it always ends on them.
+  - The hand-off dimmed: the real page faded in while the copy faded out. The real page now shows at once under the
+    copy, which fades off it. A thumbnail's proportions can be a fraction off the page's, so the copy is sized to the
+    page's width and height separately.
+
+## 2026-12-14 — Pages fly as a view transition, not as copies
+- **The pages themselves move; nothing is swapped in when they land** (owner: opening side by side, the page beneath
+  slid over still turned, stopped, and then both pages were replaced). Replaces the copies of the entry above: a
+  copy was the old page's look, so the real page taking over at the end showed as a swap however well it landed.
+- **How:** a view transition (as Home ⇄ Compare). While `.page-flight` is on <html>, each draft's page is named in
+  whichever view is up: the Compare page's two pages, the stack's page beneath and top page, the first page of each
+  side. The browser moves each from where it was to where the next view has it, turning it level (or into the
+  stack's 2.5°) on the way, and blends the old look into the new during the move. `--t-flight` on `--ease`, the
+  revised page 60ms after the original; the rest of the screen crossfades over the same time.
+- **Both ways now:** Escape flies the pages back into the stack. Compare → Review uses it too, into the stack or,
+  wider than 1920px, side by side.
+- Kept from before: the drafts hold their scroll until the pages land, then glide to the change; flown-onto pages skip
+  their own entrance. Without the API or under reduce-motion, the view simply changes.
+
+## 2026-12-14 — Olive and brown accents
+- **Accents are olive, not blue** (owner's call): focus rings, menu and field icons, meters, the chosen day in a date
+  picker and a drop target's edge are deep olive (#5c6b22, icons #6f7f2c) on the light page and sage (#b8c47e, icons
+  #a9b56e) on the dark one. The current paragraph in a document is a warm tan tint, not blue, so it can't be read as an
+  insertion. Set under "accents" in `app.css` (the token copies aren't edited).
+- **The empty draft page is cream and brown**, not the neutral ground's grey: #f0e8d4 with a tan dashed edge
+  (#cdbf9f, #a8957a on hover) in light mode, the brown surface (#28221d, edge #4a3f33) in dark.
+- **An edit is ochre, not blue** (owner's call): the "Edited" pill, dot, filter chip and bar are #c08a1e (text #8a5a08)
+  in light mode and #d9a441 (text #ecc678) in dark, warm but well apart from the delete red. The small Added / Removed
+  pills in the change list and Activity are tan rather than the system's blue.
+- **Green is #86803e and red #af4949 across the app** (owner's call): insertions and deletions (highlights, strikes,
+  dots, bars, pills, the +/− counts, the timeline tips), done ticks, errors, danger buttons and count badges.
+  Insertions then didn't stand out on white paper, so highlights, dots and bars use a brighter olive, #a19a2e (a 30%
+  tint on paper, was 16%), and inserted text keeps 80% of the green rather than 60%; plain green text stays #86803e.
+  In dark mode green is #c8bd6f (the owner's #b7ae78, brightened the same way); red dots, bars and tints stay
+  #af4949 but red text is #e08a8a, since #af4949 on the dark page is under 3:1. The timeline's hover card is dark in both
+  modes, so its +/− numbers always use the dark-mode pair (#c8bd6f, #e08a8a). In light mode #86803e text is 3.7:1 on the page, under the system's 4.5:1;
+  kept as chosen. No blue is left in the app.
+- **Dark mode's browns are #120f0c and #2a2520** (owner's call): `--dark-page` (#120f0c) is the page and sidebar,
+  `--dark-2` (#2a2520) the cards, panels and dark tips, replacing #1a1613 / #1a1714 there (light mode's `--dark` ink
+  is unchanged). Bands inside cards (#332d27, #3b342d), hairlines (#2e2823, #40372f), bars and the empty draft page
+  (#2a2520) are re-warmed around them.
+
+## 2026-12-14 — Compare Existing: a page picks its draft too
+- **Clicking a page lists the project's drafts** (owner's call), in case the timeline's dots aren't obvious. Comparing
+  drafts already in a project, the empty page says "Choose a Draft · or pick a dot below" rather than "Click to Upload
+  Document", which made no sense for drafts already uploaded. A click (or Enter) opens a menu over the page: each draft
+  by its timeline name, its number when the name doesn't say it, and its date; a check on the one on this page; the
+  other page's draft listed but not choosable ("On the other page"). The chosen draft goes on that page exactly (no
+  reordering by date; the swap button is there for that), its line from the dot darkens as the page settles in.
+- A filled page opens the same menu, to change its draft; uploading a file there would make no sense either. Adding a
+  draft and comparing new files are unchanged: their pages still choose a file.
+- **A highlighted draft in the menu points at its dot** (owner's call): pointed at or focused there, the dot shows as
+  if hovered (grown a little), with its page peeking above it, its card (changes, date) beside it and the line drawing
+  in from the dot to the menu's page, so the menu teaches the dots. Pointing moves the menu's focus, so one row is
+  lit. The timeline takes this as `pointed`.
+- **The other page's draft is inert in the menu** (owner's call): listed, dimmed, "On the other page", but disabled:
+  no highlight, no focus, no dot, no pick; the pointer passes over it. Escape closes the menu wherever the focus is,
+  and a press on the menu's padding or that row keeps the focus in the menu, so Escape never leaves the page instead.
+- The timeline's card stays inside the window: by the right edge it no longer trails off the screen.
+- **Compare Existing's timeline sits on the bottom of the page** (owner's call): the labels under its line are 48px
+  from the bottom edge at any window height. Its box there is 100px rather than 150px (the rail held where it was, the
+  line 61px down), so nothing hangs below the page; spare height is split between above the title and above the
+  timeline, which keeps the pages centred in what's left.
+
+## 2026-12-14 — Export and email
+- **Review's Export button** (owner's request): a share icon beside the document's title opens a menu: Download PDF,
+  Download Word document, Email PDF, Email Word document. What happened is said in a line under the title for 8s.
+- **Word: real tracked changes.** `writeRedlineDocx` (packages/docx) writes the revised draft's text with every
+  insertion as `w:ins` and every deletion as `w:del` (author "Redline", the export's time), so the other side can
+  accept or reject each in Word; a whole added or removed paragraph marks its paragraph mark too. Page size, margins,
+  body font and spacing are the revised draft's. Accepting everything gives back the revised draft's text (tested by
+  reading the file back). Not carried over yet: paragraph formatting, list numbering, headers and footers, which the
+  reader doesn't keep.
+- **PDF: marked up as on screen.** A new pure package, `@redline/pdf` (pdf-lib, MIT, plain JavaScript), lays out the
+  inline redline on the revised draft's page size and margins: insertions olive on an olive highlight, deletions red
+  on a pale red highlight and struck through (so they still differ printed in black and white), a change bar in the
+  left margin beside every changed line. Page 1 opens with the draft's name, what it was compared with and the count
+  of changes, and a key; each page's foot names the comparison and says "Page N of M". It uses the standard PDF
+  faces nearest the draft's font (Times, Helvetica or Courier) rather than embedding it, so line breaks are close to
+  Word's but not the same, and characters those faces lack print as "?". Each word is placed at its measured spot,
+  since viewers draw those faces with near-alike fonts whose widths drift. pdf-lib is loaded only when a PDF is asked for.
+- **Email stays on this computer.** The file is made in the browser and handed to the system share sheet (Outlook,
+  Mail…) with the file attached where the browser has one (Chrome and Edge on Windows do); otherwise it is downloaded
+  and a new email opens (`mailto:`) with the subject and a line saying what to attach, since a mailto link can't carry
+  a file. No server sends anything, in keeping with "Starting stack and scope": a draft leaves the machine only when
+  the reviewer sends it from their own mail app.
+- File names are the revised draft's name plus " (redline).pdf" / ".docx".
+
+## 2026-12-14 — Writing the next draft in Redline
+- **Edit Into New Draft** (owner's request): a button floating at the bottom centre of Review's drafts opens the
+  draft being reviewed (the revised one) in an editor, to write the next draft by changing it. It reads "Continue New
+  Draft" while a working copy of that draft is under way.
+- **The editor merges with the changes screen.** The draft is one long editable sheet in its own font, size, spacing
+  and margins (not cut into pages while typing; scaled down to fit a narrow window). On the right, under the new
+  draft's name (editable in place), what has changed from the draft it started from, worked out again after each
+  short pause in typing (150ms): "+words −words · N changes". Clicking it opens the same list of changes as Review
+  (shared in `Changes.tsx`: the kind filter and the rows); a change in the list takes the page to it and puts the
+  caret there. Changed paragraphs carry a bar in the left margin, ochre for an edit, olive for a new paragraph.
+- **Paste is plain text**, one paragraph per line. Blank paragraphs are left out, as when a .docx is read.
+- **Save keeps a draft in progress; Finish makes it a draft** (owner's call, 2026-12-15: a saved draft should take
+  the New Draft's place on the timeline, and Home should list the drafts being worked on). The editor's foot has
+  Discard, Save (also Ctrl+S) and Finish Draft N, with the word count and "Saved 3:42 pm" / "Not saved" above them.
+  Save keeps the text and name in the browser as the project's draft in progress (`Project.inProgress`, at most one
+  per draft it was started from) and stays in the editor; saving again replaces it. Until finished, it stands on the
+  timeline in the New Draft dot's place (an ochre dotted ring, its name, "In progress"; clicking it goes back to
+  writing it), and the Home details list it under the timeline in **Drafts in Progress** (from which draft, when
+  saved, its changes, Continue). Going back into it from Home opens the editor whose Review mode is the comparison
+  ending at the draft it was started from. **Finish** adds it to the project, named "<Project> – Draft N", dated
+  today (date source "Written here") with the earlier draft's page layout, opens its comparison with the draft it was
+  written from, and the New Draft dot comes back. Discard (with a confirm) drops the working copy and the saved draft
+  in progress. Edits after a save last while the tab is open until saved again.
+- **Review and Edit are one screen** (owner's call): the page on the right, in the same place and size in both
+  (the editor fits the page as Review's stacked pages do), and a 300px side panel on the left; only the panel
+  changes. Its head is shared (`SidePanel.tsx`): back, the document (a sage document icon, its name, "Compared with
+  Draft 3"), and a Review / Edit switch. Review keeps the floating Edit Into New Draft button too.
+- **Switching modes moves nothing but what belongs to a mode** (owner's calls, 2026-12-15: the switch flashed;
+  then everything of a mode should animate out and in). The two modes are still separate components, but the switch
+  hands over where the reader is (`Anchor`: the paragraph at the reading line, found again by its text, and how far
+  down the desk it is), and the mode switched to opens there before its first frame. The page, the panel's head and
+  the screen don't move or replay their entrances; the switch's pill slides at once. What belongs to one mode goes
+  out first (`useLeave`, `.review.leaving`, ~260ms): the panel's sections sink and fade 25ms apart, and on the page
+  Review's paragraph numbers, change lines, current band, the original's page beneath and the floating button (or
+  Edit's change bars) fade away. Then the other's come in (`.review.quiet`): sections rise 50ms apart, change lines
+  grow back from their middles, numbers and the page beneath fade in. Review switched to from Edit draws its changes
+  at once rather than playing them in. Any other way into Review or Edit (opening a comparison, saving a draft)
+  keeps the full entrance. Leaving the editor hands the app its text first, so a word typed just before switching
+  or going back isn't lost to the pause the editor waits for.
+- **The draft's name wraps in both modes** (owner's call): Edit's name field is a textarea that grows to fit its
+  text (`field-sizing: content`) instead of a one-line input cut off with an ellipsis, so it breaks onto two lines
+  exactly as Review's heading does. It still holds one line of text: Enter finishes, pasted line breaks become
+  spaces.
+- **The panel's heading swaps when the mode does, and carries no draft tag** (owner's call, 2026-12-15). Under the
+  name is just which drafts: "Compared with Draft 1" in Review, "Changing Draft 2" in Edit (the "Draft N" tag is
+  gone). On a switch the name and that line blur out upward and the other mode's blur in from below (Review's
+  Export with them), while the rest of the head stays put.
+- **Edit mode is Google Docs with its controls down the side** (owner's call): under the head, the menu bar (Edit,
+  View, Insert, Format, Tools), then the toolbar as three rows on a tan group: find, undo, redo, spelling, zoom ·
+  the draft's font and size (shown, set by the Word file) and B I U · symbols, today's date, capitalisation, clear
+  formatting, change bars. Then "Changes since Draft N" (+words −words · N changes), opening into the list; the word
+  count, Discard and Save at the foot. Find and replace (Ctrl+F / Ctrl+H) is a card over the page's top right;
+  matches are lit with the CSS Custom Highlight API so the text isn't touched; each replacement can be undone, one
+  at a time.
+- **Review's panel restyled to match:** small uppercase section labels ("Show", "Changes 1"), the list of changes
+  on a tan rounded group whose open change is a parchment card with the accent bar inside, the next step at the foot
+  under a hairline.
+- **Only the documents are white** (owner's call, 2026-12-15: the neutral ground's greys and white cards didn't
+  match the app's palette). In light mode the cards, panels, menus, buttons and fields lie on the page's parchment
+  (`--card` = `--canvas`, as on the design system's one flat ground, edged by hairlines and shadows), and the bands,
+  hovers, tracks, hairlines and bars are the parchment darkened with the app's tan (`--tan`, the brown of the current
+  paragraph and the pills) instead of the neutral greys. The documents (pages, the page beneath, the editor's sheet,
+  previews) stay white paper, also when Document Dark Mode lets them follow the app's theme in light mode. Dark mode
+  is unchanged: already the owner's browns.
+- **Drafts keep bold, italic and underline** (owner's request). A paragraph may carry `runs` (text with bold,
+  italic, underline) beside its text; plain paragraphs have none, so existing drafts, saved projects and samples are
+  unchanged. The .docx reader reads each run's own w:b, w:i, w:u (not formatting from styles); the Word export
+  writes them; the PDF uses the face's bold, italic and bold italic and draws underlines; Review, the previews and
+  the editor show them. **A formatting change is a change:** a word made bold is shown as taken out plain and put
+  back bold (struck, then inserted), like any edit, and counts in the change list; this is how the redline stays
+  text-based while still catching formatting edits. Pasting still brings plain text.
+- **Review's back button** (owner's request): above the title, top left, back to where Review was opened from: the
+  project's Home (named after the project), or Activity when the comparison was opened from there.
+- **84px clear above and below the document** (owner's request) in Review's drafts and in the editor, so the pages
+  don't start or end against the window's edge; Review's bottom room also keeps the floating button off the text.
+
+## 2026-12-17 — Insertions in the draft icon's sage
+- **On white paper and the light page an insertion is the draft icon's sage** (owner's call): the highlight is
+  `--tag-sage` (#d8e1b1) itself, the same as the icon's tile, and the text a dark sage, #475b1d (5.5:1 on the sage),
+  between the tile's hue and the icon glyph's. This covers Review's highlights, the change list and anywhere else an
+  insertion is marked. Set as `--ins-hl` / `--ins-fg` (`--app-green-ink`) in `app.css`.
+- **The sage highlight rests at half strength** (owner's call). In Review's entrance it draws in at full strength,
+  holds 150ms, then fades to 50% over 700ms (`hl-settle`, on a registered `--hl-k`); everywhere else, and with
+  reduced motion, it simply shows at 50%. The dark page's insertion highlight doesn't fade.
+- **How it got there:** the olive text first went darker (#3f4f14, then #2f3c0c) with the highlight at half strength,
+  but dark green didn't catch the eye; a vivid leaf green (#3f7a12) came next, then the icon's sage for both.
+- **The dark page is unchanged**, apart from its insertion highlight being the green tint at 30% rather than 60%.
+  Deletions keep their red and their 60% highlight everywhere.

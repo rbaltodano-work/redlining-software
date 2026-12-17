@@ -3,12 +3,14 @@
 // (and, in full, under the dot); a corrected date moves its dot. Pointing at a dot shows the draft's first page above it (as Easement
 // Map previews a scan); clicking it opens the whole draft. The line between dots is only drawn: it doesn't respond to
 // the pointer. On a project's Home the same line carries the
-// latest draft's page standing on the line above its dot (`latest`), the draft the project has got to.
+// latest draft's page standing on the line above its dot (`latest`), the draft the project has got to. After the latest
+// draft, joined by a dotted line, comes the next one: the drafts in progress (saved in the editor, not finished), or
+// else a New Draft dot to add one.
 import { compareDocuments, type Redline } from '@redline/diff-core';
 import { FilePlus, Pencil, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { changeCount, dayNumber, formatDay, type DraftDate, type Project, type ProjectDraft, type Run } from '../model.ts';
+import { changeCount, dayNumber, formatDay, formatSaved, type DraftDate, type DraftInProgress, type Project, type ProjectDraft, type Run } from '../model.ts';
 import { PageSheet } from './DraftPage.tsx';
 import { DocPane, type DocItem } from './Pages.tsx';
 import { formatCount, plural } from './ui.tsx';
@@ -27,13 +29,16 @@ const END_WITH_LATEST = 280;
 /** From the latest draft's dot to the New Draft dot after it. */
 const NEXT_GAP = 168;
 /** From the latest draft's dot to the New Draft dot on a compact timeline. */
-const COMPACT_NEXT_GAP = 120;
+const COMPACT_NEXT_GAP = 160;
+/** Space kept at each end of a compact line: half a label, so the end labels stay centred under their dots. */
+const COMPACT_END = COMPACT_LABEL_W / 2;
 
 const SOURCE: Record<DraftDate['source'], string> = {
   document: 'From the document',
   saved: 'Word’s saved date',
   file: 'File date',
   edited: 'Set by you',
+  written: 'Written here',
 };
 
 export function TimelinePage({
@@ -43,9 +48,14 @@ export function TimelinePage({
   onSetDate,
   latest,
   onNewDraft,
+  onContinue,
   draws = true,
   play = true,
   compact = false,
+  onPick,
+  picked = [],
+  onPeek,
+  pointed = null,
 }: {
   project: Project;
   runs: Run[];
@@ -55,6 +65,9 @@ export function TimelinePage({
   latest?: ReactNode;
   /** A dot after the latest draft, joined by a dotted line, for the next draft: adding one. */
   onNewDraft?: () => void;
+  /** Given, the project's drafts in progress take the New Draft dot's place (one dot each), and clicking one goes
+   * back to writing it (by the draft it was started from). */
+  onContinue?: (baseId: number) => void;
   /** The line draws in from left to right as it appears, each dot coming up on it as the line reaches it. */
   draws?: boolean;
   /** Whether the timeline is in view: each time this turns true the line draws in again (the Home tab's details,
@@ -63,6 +76,15 @@ export function TimelinePage({
   /** Only each draft's name under its dot; the rest (changes, date, where the date came from) in a card that follows
    * the pointer while it's over the draft. */
   compact?: boolean;
+  /** Clicking a dot picks the draft (the Compare page's Compare Existing) instead of opening it. */
+  onPick?: (draft: ProjectDraft) => void;
+  /** The drafts picked, marked on their dots. */
+  picked?: number[];
+  /** The draft whose dot is pointed at or focused, or null: so a page around the timeline can follow it. */
+  onPeek?: (draft: ProjectDraft | null) => void;
+  /** A draft pointed at from outside the timeline (a menu of the drafts): its dot shows as if the pointer were on it,
+   * with its page peeking above and its card beside it. */
+  pointed?: number | null;
 }) {
   const { drafts } = project;
 
@@ -79,9 +101,11 @@ export function TimelinePage({
   }, []);
 
   const nextGap = compact ? COMPACT_NEXT_GAP : NEXT_GAP;
-  // Compact, the line runs to the container's edges: the end dots touch them and their labels line up with them.
-  const endPad = compact ? DOT / 2 : END;
-  const endRight = (latest ? END_WITH_LATEST : endPad) + (onNewDraft ? nextGap : 0);
+  const endPad = compact ? COMPACT_END : END;
+  // After the latest draft: the drafts in progress, or the New Draft dot.
+  const working: DraftInProgress[] = onContinue ? (project.inProgress ?? []) : [];
+  const nexts = working.length || !onNewDraft ? working.length : 1;
+  const endRight = (latest ? END_WITH_LATEST : endPad) + nexts * nextGap;
   const xs = useMemo(
     () => place(drafts.map((d) => dayNumber(d.date.iso)), width, endRight, MIN_GAP, endPad),
     [drafts, width, endRight, endPad],
@@ -89,15 +113,14 @@ export function TimelinePage({
   const lineWidth = Math.max(width, (xs.at(-1) ?? 0) + endRight);
   const first = xs[0] ?? 0;
   const lastX = xs.at(-1) ?? 0;
-  const nextX = lastX + nextGap;
-  const end = onNewDraft ? nextX : lastX;
-  /** A stop at an edge of the line (compact only), its label aligned to that edge so it isn't cut off. */
-  const edge = (x: number) => (!compact ? '' : x <= endPad + 0.5 ? ' start' : x >= lineWidth - endPad - 0.5 ? ' end' : '');
-  // Which side of the line each label goes (the New Draft's last): below, unless it would run into the label before
+  const nextXs = Array.from({ length: nexts }, (_, i) => lastX + (i + 1) * nextGap);
+  const end = nextXs.at(-1) ?? lastX;
+  // Which side of the line each label goes (the next drafts' last): below, unless it would run into the label before
   // it there; then above. The latest draft's stays below when its page stands above the dot.
   const sides = useMemo(
-    () => labelSides([...xs, ...(onNewDraft ? [nextX] : [])], compact ? COMPACT_LABEL_W : LABEL_W, latest ? xs.length - 1 : -1),
-    [xs, nextX, onNewDraft, compact, latest],
+    () => labelSides([...xs, ...nextXs], compact ? COMPACT_LABEL_W : LABEL_W, latest ? xs.length - 1 : -1),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [xs, nexts, nextGap, compact, latest],
   );
   // Each time the timeline comes into view the rail is drawn afresh, so the line draws in again.
   const [round, setRound] = useState(0);
@@ -131,6 +154,28 @@ export function TimelinePage({
   useEffect(() => () => window.clearTimeout(tipHide.current), []);
   const [open, setOpen] = useState<ProjectDraft | null>(null);
 
+  // Pointed at from outside: the dot's peek and card, placed as if the pointer were on the dot; put away when the
+  // pointing ends.
+  const fromOutside = useRef(false);
+  useEffect(() => {
+    const d = pointed === null ? undefined : drafts.find((x) => x.id === pointed);
+    const dot = d && trackRef.current?.querySelector<HTMLElement>(`.timeline-stop[data-draft="${d.id}"] .timeline-dot`);
+    if (!d || !dot) {
+      if (fromOutside.current) {
+        fromOutside.current = false;
+        setPeek(null);
+        tipHide.current = window.setTimeout(() => setTip(null), 160);
+      }
+      return;
+    }
+    fromOutside.current = true;
+    window.clearTimeout(tipHide.current);
+    const r = dot.getBoundingClientRect();
+    if (!(drafts.indexOf(d) === drafts.length - 1 && latest)) setPeek({ draft: d, x: r.left + r.width / 2, y: r.top });
+    if (compact) setTip({ draft: d, x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointed]);
+
   return (
     <div className={['timeline', latest && 'with-latest', draws && 'draws', compact && 'compact'].filter(Boolean).join(' ')}>
       <div className="timeline-track" ref={trackRef}>
@@ -139,7 +184,7 @@ export function TimelinePage({
             {/* The line, and the dotted stretch to the next draft: one piece, so they draw in together. */}
             <div className="timeline-lines" style={{ left: first, width: end - first }} aria-hidden="true">
               <div className="timeline-line" style={{ left: 0, width: lastX - first }} />
-              {onNewDraft && <div className="timeline-line next" style={{ left: lastX - first, width: nextX - lastX }} />}
+              {nexts > 0 && <div className="timeline-line next" style={{ left: lastX - first, width: end - lastX }} />}
             </div>
 
 
@@ -149,7 +194,10 @@ export function TimelinePage({
               return (
                 <div
                   key={d.id}
-                  className={(sides[i] === 'above' ? 'timeline-stop above' : 'timeline-stop') + edge(xs[i]!)}
+                  data-draft={d.id}
+                  className={
+                    (sides[i] === 'above' ? 'timeline-stop above' : 'timeline-stop') + (picked.includes(d.id) ? ' picked' : '') + (pointed === d.id ? ' pointed' : '')
+                  }
                   style={{ left: xs[i], ...reach(xs[i]!) }}
                   onPointerMove={
                     compact
@@ -165,22 +213,34 @@ export function TimelinePage({
                   {last && latest && <div className="timeline-latest">{latest}</div>}
                   <button
                     className={last ? 'timeline-dot latest' : 'timeline-dot'}
-                    aria-label={`${d.name}, ${formatDay(d.date.iso)}: open the draft`}
+                    aria-label={`${d.name}, ${formatDay(d.date.iso)}: ${onPick ? 'compare this draft' : 'open the draft'}`}
+                    aria-pressed={onPick ? picked.includes(d.id) : undefined}
                     onPointerEnter={(e) => {
+                      onPeek?.(d);
                       if (!peeks) return;
                       const r = e.currentTarget.getBoundingClientRect();
                       setPeek({ draft: d, x: r.left + r.width / 2, y: r.top });
                     }}
-                    onPointerLeave={() => setPeek(null)}
-                    onFocus={(e) => {
-                      if (!peeks) return;
-                      const r = e.currentTarget.getBoundingClientRect();
-                      setPeek({ draft: d, x: r.left + r.width / 2, y: r.top });
-                    }}
-                    onBlur={() => setPeek(null)}
-                    onClick={() => {
+                    onPointerLeave={() => {
+                      onPeek?.(null);
                       setPeek(null);
-                      setOpen(d);
+                    }}
+                    onFocus={(e) => {
+                      onPeek?.(d);
+                      if (!peeks) return;
+                      const r = e.currentTarget.getBoundingClientRect();
+                      setPeek({ draft: d, x: r.left + r.width / 2, y: r.top });
+                    }}
+                    onBlur={() => {
+                      onPeek?.(null);
+                      setPeek(null);
+                    }}
+                    onClick={() => {
+                      // Picked before the pointing ends, so the page around can tell a pick from leaving the dot.
+                      if (onPick) onPick(d);
+                      else setOpen(d);
+                      onPeek?.(null);
+                      setPeek(null);
                     }}
                   >
                     {/* A bigger target than the dot itself (CSS .timeline-hit). */}
@@ -207,8 +267,34 @@ export function TimelinePage({
               );
             })}
 
-            {onNewDraft && (
-              <div className={(sides.at(-1) === 'above' ? 'timeline-stop next above' : 'timeline-stop next') + edge(nextX)} style={{ left: nextX, ...reach(nextX) }}>
+            {working.map((w, i) => {
+              const x = nextXs[i]!;
+              return (
+                <div
+                  key={`working-${w.baseId}`}
+                  className={sides[xs.length + i] === 'above' ? 'timeline-stop next working above' : 'timeline-stop next working'}
+                  style={{ left: x, ...reach(x) }}
+                >
+                  <button className="timeline-new" onClick={() => onContinue?.(w.baseId)} aria-label={`${w.name}, in progress: go on writing it`}>
+                    <span className="timeline-dot next working" aria-hidden="true">
+                      <svg className="timeline-ring" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="10.5" pathLength={100} />
+                      </svg>
+                    </span>
+                    <span className="timeline-label">
+                      <span className="timeline-name timeline-new-name" title={w.name}>
+                        <Pencil size={13} strokeWidth={1.7} aria-hidden="true" />
+                        {shortName(w.name, project.name)}
+                      </span>
+                      <span className="timeline-working-note">{compact ? 'In progress' : `In progress · saved ${formatSaved(w.savedAt)}`}</span>
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+
+            {onNewDraft && nexts > 0 && working.length === 0 && (
+              <div className={(sides.at(-1) === 'above' ? 'timeline-stop next above' : 'timeline-stop next')} style={{ left: nextXs[0], ...reach(nextXs[0]!) }}>
                 <button className="timeline-new" onClick={onNewDraft}>
                   <span className="timeline-dot next" aria-hidden="true">
                     <svg className="timeline-ring" viewBox="0 0 24 24">
@@ -403,7 +489,8 @@ function Tip({
       const k = reduce ? 1 : 0.2;
       at.x += (t.x - at.x) * k;
       at.y += (t.y - at.y) * k;
-      el.style.left = `${at.x + 14}px`;
+      // Kept inside the window: by the right edge it can't trail to the right of the pointer.
+      el.style.left = `${Math.min(at.x + 14, window.innerWidth - el.offsetWidth - 8)}px`;
       el.style.top = `${at.y + 18}px`;
       raf = requestAnimationFrame(step);
     };

@@ -1,0 +1,102 @@
+// The head of the side panel that Review and the draft editor share, so the two read as two modes of one screen:
+// back to where Review was opened from, the document (an icon, its name, which drafts), and a switch between
+// reviewing the changes and editing the next draft. Only what is under it differs: the list of changes in Review,
+// the editing tools in Edit.
+import { ArrowLeft, Eye, FileText, PenLine } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Segmented, titleCase } from './ui.tsx';
+
+export type PanelMode = 'review' | 'edit';
+
+/**
+ * Where the reader is, handed from one mode to the other so switching moves nothing but the panel: the paragraph at
+ * the reading line (its index in the draft and its text, to find it again if paragraphs have come or gone) and how
+ * far its top is below the top of the desk.
+ */
+export interface Anchor {
+  index: number;
+  text: string;
+  offset: number;
+}
+
+/** How far apart the panel's sections leave, one after another (app.css .review.leaving). */
+const LEAVE_STAGGER = 25;
+const LEAVE_SECTIONS = 5;
+
+/**
+ * Leaving one mode for the other: `leaving` turns on (app.css .review.leaving: the panel's sections, and Review's
+ * floating button, sink and fade out), then `then` runs once they're gone and the other mode comes in. At once under
+ * reduced motion. A second request while leaving is ignored.
+ */
+export function useLeave(): [boolean, (then: () => void) => void] {
+  const [leaving, setLeaving] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  function leave(then: () => void) {
+    if (timer.current) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return then();
+    setLeaving(true);
+    const out = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-out')) || 160;
+    timer.current = window.setTimeout(then, out + LEAVE_STAGGER * (LEAVE_SECTIONS - 1));
+  }
+  return [leaving, leave];
+}
+
+/** Where a desk's reader is: a third of the way down, as Review's focus line. */
+export const READING_LINE = 0.3;
+
+/** The paragraph an anchor names among `texts`: the one with its text nearest its index, else the one at its index. */
+export function findAnchor(texts: string[], anchor: Anchor): number {
+  let best = -1;
+  texts.forEach((t, i) => {
+    if (t === anchor.text && (best < 0 || Math.abs(i - anchor.index) < Math.abs(best - anchor.index))) best = i;
+  });
+  return best >= 0 ? best : Math.max(0, Math.min(texts.length - 1, anchor.index));
+}
+
+export function PanelHead({
+  back,
+  title,
+  sub,
+  actions,
+  mode,
+  onMode,
+}: {
+  back: { label: string; onBack: () => void };
+  /** The document's name: a heading in Review, a field in Edit. */
+  title: ReactNode;
+  /** Under the name: which drafts. */
+  sub: ReactNode;
+  /** Beside the name (Review's Export). */
+  actions?: ReactNode;
+  mode: PanelMode;
+  onMode: (mode: PanelMode) => void;
+}) {
+  return (
+    <div className="side-head">
+      <button className="btn ghost page-back side-back" onClick={back.onBack}>
+        <ArrowLeft size={15} strokeWidth={1.7} aria-hidden="true" />
+        {titleCase(back.label)}
+      </button>
+      <div className="side-doc">
+        <span className="side-doc-icon" aria-hidden="true">
+          <FileText size={20} strokeWidth={1.5} />
+        </span>
+        <div className="side-doc-text">
+          {title}
+          <p className="side-sub">{sub}</p>
+        </div>
+        {actions}
+      </div>
+      <Segmented
+        label="Mode"
+        value={mode}
+        onChange={onMode}
+        options={[
+          { id: 'review', label: 'Review', icon: <Eye size={14} strokeWidth={1.7} aria-hidden="true" /> },
+          { id: 'edit', label: 'Edit', icon: <PenLine size={14} strokeWidth={1.7} aria-hidden="true" /> },
+        ]}
+      />
+    </div>
+  );
+}
