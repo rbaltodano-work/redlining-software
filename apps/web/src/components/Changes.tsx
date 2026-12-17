@@ -131,6 +131,7 @@ export function ChangeRow({
   current,
   seen,
   flag,
+  line,
   onOpen,
 }: {
   s: ChangeSummary;
@@ -139,6 +140,8 @@ export function ChangeRow({
   seen?: boolean;
   /** Flagged in Triage, to read properly: with its note, if one was written. */
   flag?: { note?: string };
+  /** In place of the words changed (Triage's card of several edits that change no words). */
+  line?: ReactNode;
   onOpen: () => void;
 }) {
   return (
@@ -149,7 +152,9 @@ export function ChangeRow({
           <span className="change-where-text">{s.clause ?? `Paragraph ${s.paragraph}`}</span>
           {rowTag(s) && <span className={s.moved ? 'mini-tag moved' : 'mini-tag'}>{rowTag(s)}</span>}
         </span>
-        {s.moved ? (
+        {line ? (
+          <span className="change-line">{line}</span>
+        ) : s.moved ? (
           <span className="change-line moved">
             {s.kind === 'insert' ? `From paragraph ${formatCount(s.moved.paragraph)} of the earlier draft` : `To paragraph ${formatCount(s.moved.paragraph)} of the later draft`}
           </span>

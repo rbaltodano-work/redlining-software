@@ -1142,3 +1142,36 @@ Shaped in discussion before building: the cards are the round's **changes**, not
   C, W pick one; Esc goes back to the Table. The bar's lens switch is there too, with none chosen. Opening a change
   from the Table's Record, writing, or finishing a draft still goes straight to the Desk. Set `SHOW_CHOOSER` to false
   to go back to opening on Compare.
+
+## 2026-12-17 — Triage in three columns, with the cards dragged between them
+Owner's notes after trying Triage; this replaces the panel layout above (the panel, its tally and the stamps on the
+card are gone).
+- **The draft's name above the deck; Flagged on the left, Fine on the right**, each a column of the cards sorted into
+  it, the latest at the top, with the note under a flagged one. Each column has a target at its top (its icon, name and
+  count). **The progress under the deck**: "3 of 8", the meter, Undo and the keys.
+- **The next cards are drawn whole and solid** under the top one, so nothing loads or pops in when it goes.
+- **A dragged card trails the pointer**, closing a fifth of the gap each frame, as the timeline's card does, and follows
+  most of the pointer's up-and-down (80%) as well as its side-to-side. It tilts with how far it has gone.
+- **Far enough (30% of the deck's width, 90–200px), the side it heads for lights up**: the column's target fills with
+  its colour and shows "Flag it" or "Pass as fine" with the icon, over the card. Let go there and the card flies into
+  that column, shrinking as it goes in; short of it, it settles back on the deck.
+- **The edges of the space fade into the canvas** (56px a side), so a card carried past them fades out instead of being
+  cut off.
+- **Cards can move again**: drag one out of a column back onto the deck ("Back on the deck" shows where it lands) or
+  across to the other column. It trails the pointer as a small card. Each also has two buttons, for the keyboard:
+  back on the deck, and to the other column. Clicking one still opens it in Compare. Undo takes back the last card sorted.
+- **On a phone** it is one column: the name, the deck and its progress, then Flagged and Fine. With the columns under
+  the deck, each side of the deck shows "Flag" or "Fine" with its icon as a card nears it.
+
+## 2026-12-17 — Triage's columns use Compare's rows; sorting doesn't wait for the animation
+Owner's notes on the three columns.
+- **The columns' items are Compare's list of changes**: the same row (`ChangeRow`) on the same surface, with its colour
+  dot, clause, the words taken out and put in, and the reviewed tick. The card of edits that change no words is one row,
+  its line saying what kind of edits they are (`ChangeRow` takes a `line` for that). A flagged change's note sits under
+  its row. The back-on-the-deck and other-column buttons show over the row's corner on hover. A row carried out of a
+  column trails the pointer as that same row.
+- **Sorting happens the moment the key is pressed** (or the card let go): the next card is up at once and can be sorted
+  straight away, while a copy of the one just sent flies into its column over it. Several can be in flight at once; each
+  row comes into its column as its flight lands.
+- **The progress sits further under the deck** (64px) and is a fixed width, 460px (about three-quarters of the card at
+  full width), not the card's width.

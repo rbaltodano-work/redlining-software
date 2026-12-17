@@ -404,57 +404,91 @@ button.strip-gap:hover::before { background: var(--ink-2); }
 .ws .merge-page .merge-back { display: none; }
 
 /* ------------------------------------------------------------------ the Triage lens (TriageView): a deck of changes
-   The panel says how far the sorting has got and lists what is flagged; beside it the deck, the top card in front and
-   the next two under it, each a little smaller and lower. The card is set in the draft's own font, on white paper as
-   the pages are. Dragged, it leans and tilts with the pointer, "Fine" (sage) or "Flag" (ochre) showing through as it
-   goes; let go far or fast enough and it flies off that side, the next card rising into its place. */
-.triage .changes-panel { gap: 18px; }
-.tri-tally { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; background: var(--surface); }
-.tri-tally-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
-.tri-tally-line b { color: var(--ink); font: 400 22px/1 var(--serif); margin-right: 2px; }
-.tri-tally-line .btn { margin-right: -6px; }
-.tri-tally .meter > div { transition: width var(--t-move) var(--ease); animation: none; }
-.tri-tally-counts { display: flex; gap: 14px; margin: 0; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.tri-count { display: inline-flex; align-items: center; gap: 5px; }
-.tri-count.fine { color: var(--sage-ink, var(--t-green-fg)); }
-.tri-count.flag { color: #8a5a08; }
-.tri-empty { margin: 0; font-size: 13px; line-height: 1.5; }
-.tri-flagged .change-row { align-items: flex-start; }
-.tri-flag-icon { flex: none; margin-top: 3px; color: var(--mod-dot, #c08a1e); }
-.tri-flagged > li { animation: change-row-in var(--t-item) var(--ease) backwards; }
-.tri-note { color: var(--ink-2); font-style: italic; }
-.tri-help { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.6; }
-.tri-help + .tri-help { margin-top: -4px; }
-.tri-help kbd { margin: 0 1px; }
-/* No keys to press on a touch screen. */
-@media (hover: none) { .tri-help:first-child { display: none; } }
+   The draft's name on top; under it three columns: Flagged on the left, the deck in the middle with the progress under
+   it, Fine on the right. The top card is set in the draft's own font on white paper, as the pages are, with the next
+   two whole under it (so nothing pops in as it goes). Dragged, it trails the pointer and tilts; the side it heads for
+   lights up with its name and icon once it is far enough, and it drops into that column. The edges of the space fade
+   into the canvas, so a card carried past them fades out rather than being cut off. */
+.ws-stage .review.triage { --tri-fade: 56px; }
+.tri-layout { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(190px, 260px) minmax(0, 1fr) minmax(190px, 260px);
+  grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "flag head fine" "flag center fine"; column-gap: clamp(16px, 3vw, 40px);
+  padding: 20px var(--tri-fade) 16px; margin-inline: -24px; overflow: hidden; }
+/* The fades: the canvas at the edge, clear a little way in, over everything (a carried card too). */
+.tri-layout::before, .tri-layout::after { content: ""; position: absolute; top: 0; bottom: 0; z-index: 10; width: var(--tri-fade); pointer-events: none; }
+.tri-layout::before { left: 0; background: linear-gradient(to right, var(--canvas), transparent); }
+.tri-layout::after { right: 0; background: linear-gradient(to left, var(--canvas), transparent); }
 
-.tri-stage { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 28px 0 40px; overflow: hidden; }
-.tri-deck { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: min(640px, 100%); }
-.tri-card { grid-area: 1 / 1; position: relative; display: flex; flex-direction: column; gap: 14px; min-height: 340px; padding: 26px 30px 20px; border-radius: 14px;
+.tri-head { grid-area: head; text-align: center; padding: 8px 0 4px; animation: rise var(--t-page) var(--ease) backwards; }
+.tri-title { margin: 0; color: var(--ink); font: 400 clamp(24px, 2.4vw, 32px)/1.15 var(--serif); letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.tri-sub { margin: 6px 0 0; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* The columns: a target at the top that lights up as a card nears it, and the cards sorted into it, latest first. */
+.tri-col { position: relative; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding-top: 12px; animation: fade var(--t) var(--ease) 120ms backwards; }
+.tri-col.flag { grid-area: flag; --tone: var(--mod-dot, #c08a1e); --tone-bg: #f6e6be; --tone-ink: #6b4505; }
+.tri-col.fine { grid-area: fine; --tone: var(--sage-line, #9aa86a); --tone-bg: var(--tag-sage); --tone-ink: #33451a; }
+/* Above a dragged card (z 7), so its name shows as the card comes in under it; the lists stay under the card. */
+.tri-zone { position: relative; z-index: 9; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 58px; padding: 12px 14px;
+  border: 1.5px dashed var(--line-2); border-radius: 14px; background: var(--surface); color: var(--ink);
+  transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+.tri-zone-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--card); color: var(--tone); transition: scale var(--t-fast) var(--ease); }
+.tri-zone-label { font: 400 18px/1.2 var(--serif); }
+.tri-zone-count { color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* "Flag it" / "Pass as fine": only once a card is far enough to drop. */
+.tri-zone-drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: inherit; background: var(--tone-bg); color: var(--tone-ink);
+  font: 600 15px/1 var(--sans); letter-spacing: 0.02em; opacity: 0; transition: opacity var(--t-fast) var(--ease); pointer-events: none; }
+.tri-zone-drop svg { scale: 0.6; transition: scale var(--t-move) cubic-bezier(0.3, 1.5, 0.5, 1); }
+.tri-col.armed .tri-zone-drop svg { scale: 1; }
+.tri-col.aim .tri-zone { border-color: var(--tone); }
+.tri-col.armed .tri-zone { border-style: solid; border-color: var(--tone); scale: 1.04; box-shadow: 0 8px 28px color-mix(in srgb, var(--tone) 30%, transparent); }
+.tri-col.armed .tri-zone-drop { opacity: 1; }
+.tri-col-empty { margin: 0; padding: 4px 4px 0; color: var(--faint); font-size: 12.5px; line-height: 1.5; }
+/* Each column's list is Compare's list of changes (the same row), on the same surface. */
+.tri-list { min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.tri-list > li { transition: opacity var(--t-fast) var(--ease); }
+/* A card sent by a key arrives as its flight lands, not before. */
+.tri-list > li.landing { animation-delay: calc(var(--t-move) * 0.55); }
+.tri-list > li.carried { opacity: 0.35; }
+.tri-row { position: relative; cursor: grab; touch-action: pan-y; user-select: none; }
+.tri-row:active { cursor: grabbing; }
+.tri-row .change-row { cursor: inherit; }
+.tri-row-note { margin: -6px 0 2px; padding: 0 12px 8px 34px; color: var(--ink-2); font-size: 12.5px; font-style: italic; line-height: 1.45; overflow-wrap: anywhere; }
+/* Back on the deck, or across: the keyboard's way to what dragging does. Over the row's corner, on hover. */
+.tri-item-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-2);
+  opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.tri-row:is(:hover, :focus-within) .tri-item-acts { opacity: 1; }
+.tri-item-acts .icon-btn { width: 24px; height: 24px; }
+@media (hover: none) { .tri-item-acts { opacity: 1; } }
+
+/* The middle: the deck, then the progress under it. */
+/* The deck and its progress together, in the middle of the space. */
+.tri-center { grid-area: center; position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; min-height: 0; }
+.tri-deck-area { position: relative; flex: 0 1 auto; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; width: 100%; min-height: 0; padding: 18px 0 8px; }
+/* The deck and the done state share a place: the last cards sent still fly from the deck as "All sorted" comes in. */
+.tri-deck, .tri-done { grid-area: 1 / 1; }
+.tri-deck { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); width: min(620px, 100%); }
+/* A card carried out of a column, over the deck: "Back on the deck". */
+.tri-deck-drop { position: absolute; inset: 12px 8%; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--line-2); border-radius: 18px;
+  background: color-mix(in srgb, var(--canvas) 94%, transparent); color: var(--ink); font: 500 14px/1 var(--sans); opacity: 0; pointer-events: none; transition: opacity var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.triage.carrying .tri-deck-drop { opacity: 0.85; }
+.triage.carrying .tri-center.aim .tri-deck-drop { opacity: 1; border-color: var(--ink-2); }
+
+.tri-card { grid-area: 1 / 1; position: relative; z-index: 5; display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 340px; padding: 26px 30px 20px; border-radius: 14px;
   background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 26%, var(--card)), 0 14px 44px rgba(40, 28, 12, 0.12);
-  translate: 0 calc(var(--depth) * 14px); scale: calc(1 - var(--depth) * 0.04); transform-origin: 50% 100%; touch-action: pan-y; user-select: none;
+  translate: 0 calc(var(--depth) * 14px); scale: calc(1 - var(--depth) * 0.04); transform-origin: 50% 100%; touch-action: none; user-select: none;
   transition: translate var(--t-move) var(--ease), scale var(--t-move) var(--ease), rotate var(--t-move) var(--ease), opacity var(--t-move) var(--ease), box-shadow var(--t-fast) var(--ease); }
-.tri-card:not(.top) { opacity: calc(1 - var(--depth) * 0.25); pointer-events: none; }
-.tri-card:not(.top) > :not(.tri-card-head) { visibility: hidden; }
-.tri-card.top { cursor: grab; animation: tri-rise var(--t-move) var(--ease) backwards; }
-.tri-card.top:active { cursor: grabbing; }
-/* (min-width keeps a long clause name from widening the card past the deck) */
-.tri-card { min-width: 0; }
-@keyframes tri-rise { from { translate: 0 14px; scale: 0.96; } }
-.tri-card.out { pointer-events: none; animation: tri-out var(--t-move) var(--ease-back) forwards; }
-.tri-card.out.right { --to: 120%; --to-r: 22deg; }
-.tri-card.out.left { --to: -120%; --to-r: -22deg; }
-@keyframes tri-out { from { translate: var(--from, 0px) 0; rotate: var(--from-r, 0deg); } to { translate: var(--to) 40px; rotate: var(--to-r); opacity: 0; } }
-.tri-card.back.right { animation: tri-back-r var(--t-move) var(--ease) backwards; }
-.tri-card.back.left { animation: tri-back-l var(--t-move) var(--ease) backwards; }
-@keyframes tri-back-r { from { translate: 120% 40px; rotate: 22deg; opacity: 0; } }
-@keyframes tri-back-l { from { translate: -120% 40px; rotate: -22deg; opacity: 0; } }
-/* "Fine" and "Flag" show through as the card is dragged toward them. */
-.tri-stamp { position: absolute; top: 22px; z-index: 2; padding: 4px 12px; border: 2px solid; border-radius: 8px; font: 700 13px/1.2 var(--sans); letter-spacing: 0.08em;
-  text-transform: uppercase; pointer-events: none; rotate: -8deg; }
-.tri-stamp.fine { left: 22px; border-color: var(--sage-line, #9aa86a); background: color-mix(in srgb, var(--tag-sage) 70%, #fff); color: #33451a; }
-.tri-stamp.flag { right: 22px; rotate: 8deg; border-color: var(--mod-dot, #c08a1e); background: #f8ecd0; color: #6b4505; }
+/* Solid, so the next card is there whole as the top one goes, and two under it don't show through each other. */
+.tri-card:not(.top) { z-index: calc(5 - var(--depth)); pointer-events: none; }
+.tri-card.top { cursor: grab; }
+.tri-card.dragging { cursor: grabbing; z-index: 7; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, var(--card)), 0 26px 60px rgba(40, 28, 12, 0.22); }
+/* Into a column: from where it was let go to the column's target, shrinking as it goes in. */
+.tri-card.out { z-index: 7; pointer-events: none; animation: tri-out var(--t-move) var(--ease) forwards; }
+@keyframes tri-out {
+  from { translate: var(--from-x, 0px) var(--from-y, 0px); rotate: var(--from-r, 0deg); }
+  to { translate: var(--to-x) var(--to-y); rotate: var(--to-r); scale: 0.28; opacity: 0; }
+}
+/* Back out of a column onto the deck. */
+.tri-card.back { animation: tri-back var(--t-move) var(--ease) backwards; }
+@keyframes tri-back { from { translate: var(--from-x, 0px) var(--from-y, 0px); scale: 0.28; opacity: 0; } }
 .tri-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 8px; }
 .tri-card-head .change-kind { margin-top: 0; }
 .tri-card-title { min-width: 0; margin: 0; color: var(--ink); font: 400 22px/1.2 var(--serif); letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -465,8 +499,9 @@ button.strip-gap:hover::before { background: var(--ink-2); }
 .tri-signal.money, .tri-signal.time { background: color-mix(in srgb, var(--tag-sage) 70%, #fff); color: #33451a; }
 .tri-signal.risk, .tri-signal.modal { background: #f8ecd0; color: #6b4505; }
 .tri-signal.warn { background: var(--t-red-bg); color: var(--t-red-fg); }
-.tri-text { flex: 1; display: flex; flex-direction: column; gap: var(--doc-after, 8pt); max-height: 46vh; overflow-y: auto; scrollbar-width: none; }
-.tri-para, .tri-near { margin: 0; font: var(--doc-size) / var(--doc-line) var(--doc-font); color: var(--ink); user-select: text; }
+.tri-text { flex: 1; display: flex; flex-direction: column; gap: var(--doc-after, 8pt); max-height: 40vh; overflow-y: auto; scrollbar-width: none; }
+.tri-para, .tri-near { margin: 0; font: var(--doc-size) / var(--doc-line) var(--doc-font); color: var(--ink); }
+.tri-card.top .tri-para { user-select: text; }
 .tri-near { color: var(--faint); font-size: calc(var(--doc-size) * 0.92); animation: fade var(--t-page) var(--ease) backwards; }
 .tri-near :is(ins, del) { background: none; color: inherit; text-decoration: none; padding: 0; }
 .tri-near del { display: none; }
@@ -481,28 +516,60 @@ button.strip-gap:hover::before { background: var(--ink-2); }
 .tri-card-foot { display: flex; flex-direction: column; gap: 12px; margin-top: auto; padding-top: 14px; border-top: 1px solid var(--line); }
 .tri-note-field:not(#\9) { height: 34px; border-color: var(--line-2); background: var(--surface); color: var(--ink); font-size: 13px; }
 .tri-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.tri-pos { color: var(--faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .tri-btn { min-width: 120px; justify-content: center; }
 .tri-btn.flag:hover { border-color: var(--mod-dot, #c08a1e); background: #fbf3df; color: #6b4505; }
 .tri-btn.fine:hover { border-color: var(--sage-line, #9aa86a); background: color-mix(in srgb, var(--tag-sage) 40%, #fff); color: #33451a; }
+
+/* Where the columns sit under the deck (a phone), each side of the deck says what it is as a card nears it. */
+.tri-edge { position: absolute; top: 50%; z-index: 9; display: none; flex-direction: column; align-items: center; gap: 6px; padding: 14px 10px; border-radius: 14px;
+  font: 600 13px/1 var(--sans); opacity: 0; translate: 0 -50%; pointer-events: none; transition: opacity var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.tri-edge.flag { left: 0; background: #f6e6be; color: #6b4505; }
+.tri-edge.fine { right: 0; background: var(--tag-sage); color: #33451a; }
+.tri-edge.aim { opacity: 0.55; }
+.tri-edge.armed { opacity: 1; scale: 1.08; }
+
+/* Under the deck: how far, the meter, Undo, and the keys. */
+/* Well clear of the cards under the top one; about three quarters of a card's width (a set width, not a share). */
+.tri-progress { flex: none; display: flex; flex-direction: column; gap: 8px; width: min(460px, 100%); padding: 64px 0 4px; }
+.tri-progress-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.tri-progress-pos b { color: var(--ink); font: 400 20px/1 var(--serif); margin-right: 2px; }
+.tri-progress-line .btn { margin-right: -6px; }
+.tri-progress .meter > div { transition: width var(--t-move) var(--ease); animation: none; }
+.tri-help { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.6; text-align: center; }
+.tri-help + .tri-help { margin-top: -6px; }
+.tri-help kbd { margin: 0 1px; }
+/* No keys to press on a touch screen. */
+@media (hover: none) { .tri-progress .tri-help:not(.dim) { display: none; } }
+
+/* Carried out of a column: a small card trailing the pointer, over everything. */
+.tri-ghost { position: fixed; z-index: 60; width: 260px; margin: 0; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2), var(--shadow-lg); rotate: -2deg;
+  pointer-events: none; animation: settle var(--t-popup) var(--ease) backwards; }
+.tri-ghost.changes-list > li { animation: none; }
+.tri-ghost .change-row { background: var(--card); opacity: 1; }
+
 /* Everything sorted. */
 .tri-done { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 440px; text-align: center; animation: rise var(--t-page) var(--ease) backwards; }
 .tri-done h2 { margin: 6px 0 0; color: var(--ink); font: 400 30px/1.15 var(--serif); letter-spacing: -0.015em; }
 .tri-done p { margin: 0; font-size: 14px; line-height: 1.55; }
 .tri-done-mark { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--tag-sage); color: #122a00; animation: settle var(--t-popup) var(--ease) backwards; }
 .tri-done-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 10px; }
-/* Narrow (a phone): the deck first, the tally and what's flagged under it. */
+
+/* Narrow (a phone): one column. The name, the deck and its progress, then Flagged and Fine under them; each side of
+   the deck lights up as a card nears it. */
 @media (max-width: 1000px) {
-  .triage .review-body { display: flex; flex-direction: column; }
-  .triage .tri-stage { order: -1; }
-  .triage .changes-panel .changes-list { max-height: none; flex: none; }
-  .triage .side-head { display: none; }
-  .tri-stage { padding-inline: 4px; }
+  .ws-stage .review.triage { --tri-fade: 20px; }
+  /* The page scrolls here, so the layout takes its own height rather than squeezing the deck into the window's. */
+  .tri-layout { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "head" "center" "flag" "fine"; row-gap: 18px; overflow: clip; }
+  .tri-center, .tri-deck-area { min-height: auto; }
+  .tri-deck-area { flex: none; }
+  .tri-col { padding-top: 0; }
+  .tri-list { overflow: visible; }
+  .tri-edge { display: flex; }
   .tri-card { padding: 20px 18px 16px; min-height: 300px; }
   .tri-btn { min-width: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tri-card, .tri-card.top, .tri-card.out, .tri-card.back.left, .tri-card.back.right { animation: none; transition: none; }
+  .tri-card, .tri-card.out, .tri-card.back { animation: none; transition: none; }
 }
 
 /* ------------------------------------------------------------------ the chooser in front of the Desk (Chooser.tsx)
