@@ -201,7 +201,7 @@ export function PageSheet({ draft }: { draft: Draft }) {
             style={{ top: m.top * PX_PER_PT, left: m.left * PX_PER_PT, right: m.right * PX_PER_PT, bottom: m.bottom * PX_PER_PT }}
           >
             {draft.doc.paragraphs.slice(0, PREVIEW_PARAGRAPHS).map((p, i) => (
-              <span key={i} className="doc-p" style={{ '--i': Math.min(i, 14) } as CSSProperties}>
+              <span key={i} className="doc-p" style={{ '--i': Math.min(i, 14), textAlign: p.align } as CSSProperties}>
                 {p.text ? <Styled part={p} /> : ' '}
               </span>
             ))}
@@ -226,7 +226,7 @@ export interface DraftChoices {
 }
 
 /** The menu's in and out, from the token. */
-function popupMs(): number {
+export function popupMs(): number {
   const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-popup'));
   return Number.isFinite(v) ? v : 200;
 }
@@ -235,9 +235,10 @@ function popupMs(): number {
  * The project's drafts, oldest first, in a menu over the middle of the page that opened it (one kind of thing, so no
  * icons): its name as on the timeline, its number (as on the page's tag, when the name doesn't say it) and date, a
  * check on the one on this page; the other page's draft is listed, dimmed, but can't be pointed at or chosen.
- * Arrows move, Enter picks, Escape or a click elsewhere closes.
+ * Arrows move, Enter picks, Escape or a click elsewhere closes. Also Edit's Compared with (place "under": under the
+ * button that opened it, its right edges lined up).
  */
-function DraftMenu({
+export function DraftMenu({
   anchor,
   leaving,
   label,
@@ -245,6 +246,8 @@ function DraftMenu({
   current,
   onChoose,
   onClose,
+  place = 'page',
+  name,
 }: {
   anchor: RefObject<HTMLElement | null>;
   leaving: boolean;
@@ -253,30 +256,35 @@ function DraftMenu({
   current: number | null;
   onChoose: (d: ProjectDraft) => void;
   onClose: (refocus: boolean) => void;
+  place?: 'page' | 'under';
+  /** The list's accessible name, when not "Choose the original draft". */
+  name?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
 
-  // Centred on the page, its top a little above the page's middle; kept inside the window.
+  // Centred on the page, its top a little above the page's middle (or under the button); kept inside the window.
   useLayoutEffect(() => {
-    const place = () => {
+    const put = () => {
       const a = anchor.current?.getBoundingClientRect();
       const m = ref.current;
       if (!a || !m) return;
       const w = m.offsetWidth;
       const h = m.offsetHeight;
-      const left = Math.min(Math.max(8, a.left + a.width / 2 - w / 2), window.innerWidth - w - 8);
-      const top = Math.min(Math.max(8, a.top + a.height * 0.42), window.innerHeight - h - 8);
+      const x = place === 'under' ? a.right - w : a.left + a.width / 2 - w / 2;
+      const y = place === 'under' ? a.bottom + 6 : a.top + a.height * 0.42;
+      const left = Math.min(Math.max(8, x), window.innerWidth - w - 8);
+      const top = Math.min(Math.max(8, y), window.innerHeight - h - 8);
       setAt({ left, top });
     };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
+    put();
+    window.addEventListener('resize', put);
+    window.addEventListener('scroll', put, true);
     return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', put);
+      window.removeEventListener('scroll', put, true);
     };
-  }, [anchor]);
+  }, [anchor, place]);
 
   // Focus the draft on this page, or the first that can be chosen.
   useEffect(() => {
@@ -329,9 +337,9 @@ function DraftMenu({
   return createPortal(
     <div
       ref={ref}
-      className={leaving ? 'select-menu draft-menu leaving' : 'select-menu draft-menu'}
+      className={['select-menu draft-menu', place === 'under' && 'under', leaving && 'leaving'].filter(Boolean).join(' ')}
       role="listbox"
-      aria-label={`Choose the ${label.toLowerCase()} draft`}
+      aria-label={name ?? `Choose the ${label.toLowerCase()} draft`}
       style={at ? { left: at.left, top: at.top } : { left: -9999, top: 0 }}
       onKeyDown={onKey}
       // A press on the list's own padding or a dimmed row keeps the focus where it is.

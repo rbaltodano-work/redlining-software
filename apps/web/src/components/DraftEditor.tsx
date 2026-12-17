@@ -1,34 +1,36 @@
 // Review's Edit mode: the next draft, written in Redline. The same screen as Review, the page where Review's drafts
-// are, with only the side panel switched: under the shared head (SidePanel), Google Docs' menus (Edit, View, Insert,
-// Format, Tools) and toolbar, down the side; then what has changed from the draft it started from, kept up to date
-// while typing ("+12 −3 · 4 changes"), which opens into the same list of changes as Review (a change in the list takes
-// the page to it); and Discard, Save and Finish at the foot. Saving keeps the draft in the browser as the project's
+// are, with the side panel switched: under the shared head (SidePanel), what has changed from the draft it started
+// from, kept up to date while typing ("+12 −3 · 4 changes"), which opens into the same list of changes as Review (a
+// change in the list takes the page to it); and Discard, Save and Finish at the foot. The editing tools are all at the
+// bottom of the page, in one floating pill (as Angrove's document reader keeps its controls): the changes before and
+// after at its ends, in sage, and between them Find, then undo and redo, bold, italic and underline, and Insert,
+// Format and View, whose menus open as cards above the pill. Saving keeps the draft in the browser as the project's
 // draft in progress (on the timeline in the New Draft's place) and stays here; finishing adds it to the project as
 // its newest draft and opens its comparison with the earlier draft.
 //
-// A draft is paragraphs of text with bold, italic and underline (DocumentText, TextRun), so those are the formatting
-// tools; the rest work on the text: undo and redo, find and replace, symbols and today's date, capitalisation, zoom,
-// spelling, word count. Formatting is read back from the page's <b>, <i> and <u> (and their CSS equivalents). A
-// paste comes in as plain text, one paragraph per line. Blank paragraphs are layout, as when a .docx is read, so they
-// are left out of the draft.
-import { compareDocuments, normalizeRuns, runsOf, summarizeChanges, type Block, type Paragraph, type TextRun } from '@redline/diff-core';
+// A draft is paragraphs of text whose runs carry bold, italic, underline, a font, a size and a colour, each paragraph
+// with an alignment (DocumentText, TextRun). The pill holds, after the picture the owner gave: find, undo and redo,
+// then the font and size (of the selection, or what is typed next; the draft's own when none is set), the text
+// colour, B I U, and left, centre, right and justified. Formatting is read back from the page's <b>, <i>, <u>, <font>
+// and inline styles; a font, size or colour that is the draft's own is left out, so it isn't counted as formatting.
+// A paste comes in as plain text, one paragraph per line. Blank paragraphs are layout, as when a .docx is read, so
+// they are left out of the draft.
+import { compareDocuments, findBlanks, normalizeRuns, runsOf, summarizeChanges, type Align, type Block, type Paragraph, type TextRun } from '@redline/diff-core';
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
   Bold,
-  Italic,
-  RemoveFormatting,
-  Underline,
-  CalendarDays,
-  CaseSensitive,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
-  Eye,
-  EyeOff,
-  Omega,
+  Italic,
   Redo2,
   Search,
   FileCheck2,
-  SpellCheck,
+  Underline,
   Undo2,
   X,
 } from 'lucide-react';
@@ -45,46 +47,64 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { createPortal } from 'react-dom';
-import { formatSaved, type Draft, type DraftInProgress } from '../model.ts';
-import { ALL_KINDS, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
+import { createPortal, flushSync } from 'react-dom';
+import { formatSaved, type Draft, type DraftInProgress, type ProjectDraft } from '../model.ts';
+import { DraftMenu, popupMs } from './DraftPage.tsx';
+import { shortName } from './TimelinePage.tsx';
+import { ALL_KINDS, ChangeItem, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
 import { PX_PER_PT, docVars } from './Pages.tsx';
 import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor } from './SidePanel.tsx';
 import { formatCount, plural } from './ui.tsx';
 
 /** Pause in typing before the changes are worked out again. */
 const DIFF_WAIT = 150;
-const ZOOMS = [50, 75, 90, 100, 125, 150, 200];
-const SYMBOLS: [string, string][] = [
-  ['§', 'Section sign'],
-  ['¶', 'Pilcrow'],
-  ['–', 'En dash'],
-  ['—', 'Em dash'],
-  ['…', 'Ellipsis'],
-  ['“”', 'Double quotes'],
-  ['’', 'Apostrophe'],
-  ['©', 'Copyright'],
-  ['®', 'Registered'],
-  ['™', 'Trade mark'],
-  ['°', 'Degree'],
-  ['½', 'One half'],
+/** Saving by itself: this long after typing stops, and at least this often while it goes on. */
+const SAVE_PAUSE = 2000;
+const SAVE_EVERY = 5000;
+/** The panel's numbers counting to those of another draft compared with. */
+const COUNT_MS = 520;
+const KIND_LABEL: Record<Kind, string> = { modify: 'edited', insert: 'added', delete: 'removed' };
+/** The fonts offered (the draft's own first), sizes in points, and text colours (Word's darker theme colours). */
+const FONTS = ['Times New Roman', 'Georgia', 'Garamond', 'Cambria', 'Arial', 'Calibri', 'Helvetica', 'Courier New'];
+const SIZES = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24];
+const COLORS: [string, string][] = [
+  ['Automatic', '000000'],
+  ['Dark grey', '595959'],
+  ['Navy', '1F3864'],
+  ['Blue', '2F5496'],
+  ['Purple', '7030A0'],
+  ['Dark red', 'C00000'],
+  ['Orange', 'C55A11'],
+  ['Dark green', '375623'],
 ];
-const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 
-type CaseKind = 'lower' | 'upper' | 'title';
-const toCase = (text: string, kind: CaseKind) =>
-  kind === 'lower'
-    ? text.toLocaleLowerCase()
-    : kind === 'upper'
-      ? text.toLocaleUpperCase()
-      : text.toLocaleLowerCase().replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (_, before: string, l: string) => before + l.toLocaleUpperCase());
+/** The draft's own font and size: runs in them carry neither. */
+type BaseFont = { family: string; sizePt: number };
+/** A CSS colour ("#1f3864", "rgb(31, 56, 100)") as six upper-case hex digits; undefined for anything else. */
+function toHex(css: string): string | undefined {
+  const h = /^#([0-9a-f]{6})$/i.exec(css.trim());
+  if (h) return h[1]!.toUpperCase();
+  const m = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(css.trim());
+  return m ? [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, '0')).join('').toUpperCase() : undefined;
+}
+/** A CSS size in points, to the nearest half point; undefined unless in pt or px. */
+function toPt(css: string): number | undefined {
+  const m = /^([\d.]+)(pt|px)$/.exec(css.trim());
+  if (!m) return undefined;
+  return Math.round(Number(m[1]) * (m[2] === 'px' ? 0.75 : 1) * 2) / 2;
+}
+const firstFamily = (css: string) => css.split(',')[0]!.trim().replace(/^["']|["']$/g, '');
 
-/** A text node's formatting, from the elements it sits in on the page (the nearest that says, for bold and italic). */
-function formatAt(node: Node, page: HTMLElement): Omit<TextRun, 'text'> {
+/** A text node's formatting, from the elements it sits in on the page (the nearest that says, for each property). A
+ * font, size or colour that is the draft's own is left out. */
+function formatAt(node: Node, page: HTMLElement, base: BaseFont): Omit<TextRun, 'text'> {
   let bold: boolean | undefined;
   let italic: boolean | undefined;
   let underline = false;
+  let font: string | undefined;
+  let sizePt: number | undefined;
+  let color: string | undefined;
   for (let el = node.parentElement; el && el !== page; el = el.parentElement) {
     const tag = el.tagName;
     const st = el.style;
@@ -97,37 +117,64 @@ function formatAt(node: Node, page: HTMLElement): Omit<TextRun, 'text'> {
       else if (st.fontStyle) italic = st.fontStyle === 'italic' || st.fontStyle === 'oblique';
     }
     if (tag === 'U' || /underline/.test(st.textDecorationLine || st.textDecoration)) underline = true;
+    if (font === undefined) {
+      const face = st.fontFamily || (tag === 'FONT' ? el.getAttribute('face') : null);
+      if (face) font = firstFamily(face);
+    }
+    if (sizePt === undefined && st.fontSize) sizePt = toPt(st.fontSize);
+    if (color === undefined) {
+      const c = st.color || (tag === 'FONT' ? el.getAttribute('color') : null);
+      if (c) color = toHex(c);
+    }
   }
-  return { ...(bold && { bold: true }), ...(italic && { italic: true }), ...(underline && { underline: true }) };
+  if (font && font.toLowerCase() === base.family.toLowerCase()) font = undefined;
+  if (sizePt === base.sizePt) sizePt = undefined;
+  if (color === '000000') color = undefined;
+  return {
+    ...(bold && { bold: true }),
+    ...(italic && { italic: true }),
+    ...(underline && { underline: true }),
+    ...(font && { font }),
+    ...(sizePt && { sizePt }),
+    ...(color && { color }),
+  };
 }
 
-/** One paragraph of the page as a draft's paragraph: its text and, when any is formatted, its runs. */
-function readParagraph(node: Node, page: HTMLElement): Paragraph {
+/** A paragraph element's alignment, when not left. */
+function alignOf(node: Node): Align | undefined {
+  if (!(node instanceof HTMLElement)) return undefined;
+  const a = (node.style.textAlign || node.getAttribute('align') || '').toLowerCase();
+  return a === 'center' || a === 'right' || a === 'justify' ? a : undefined;
+}
+
+/** One paragraph of the page as a draft's paragraph: its text, its runs when any is formatted, its alignment. */
+function readParagraph(node: Node, page: HTMLElement, base: BaseFont): Paragraph {
   const runs: TextRun[] = [];
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const text = (n.textContent ?? '').replace(/\u00a0/g, ' ');
-    if (text) runs.push({ text, ...formatAt(n, page) });
+    if (text) runs.push({ text, ...formatAt(n, page, base) });
   }
   if (node.nodeType === Node.TEXT_NODE) runs.push({ text: (node.textContent ?? '').replace(/\u00a0/g, ' ') });
   const text = runs.map((r) => r.text).join('');
   const tidy = normalizeRuns(runs);
-  return tidy ? { text, runs: tidy } : { text };
+  const align = alignOf(node);
+  return { text, ...(tidy && { runs: tidy }), ...(align && { align }) };
 }
 
 /** The page's paragraphs that hold text, and their elements (for marking and finding them). */
-function readPage(el: HTMLElement): { paras: Paragraph[]; nodes: HTMLElement[] } {
+function readPage(el: HTMLElement, base: BaseFont): { paras: Paragraph[]; nodes: HTMLElement[] } {
   const paras: Paragraph[] = [];
   const nodes: HTMLElement[] = [];
   for (const node of el.childNodes) {
     if ((node.textContent ?? '').trim() === '') continue;
-    paras.push(readParagraph(node, el));
+    paras.push(readParagraph(node, el, base));
     nodes.push(node instanceof HTMLElement ? node : el);
   }
   return { paras, nodes };
 }
 
-/** A run as page content: its text inside <b>, <i> and <u> as its formatting asks. */
+/** A run as page content: its text inside <b>, <i> and <u>, and a span for its font, size and colour. */
 function runNode(r: TextRun): Node {
   let node: Node = document.createTextNode(r.text);
   for (const [on, tag] of [[r.underline, 'u'], [r.italic, 'i'], [r.bold, 'b']] as const) {
@@ -136,13 +183,22 @@ function runNode(r: TextRun): Node {
     el.append(node);
     node = el;
   }
+  if (r.font || r.sizePt || r.color) {
+    const span = document.createElement('span');
+    if (r.font) span.style.fontFamily = `"${r.font}"`;
+    if (r.sizePt) span.style.fontSize = `${r.sizePt}pt`;
+    if (r.color) span.style.color = `#${r.color}`;
+    span.append(node);
+    node = span;
+  }
   return node;
 }
 
 function fillPage(el: HTMLElement, paragraphs: Paragraph[]) {
   el.replaceChildren(
-    ...(paragraphs.length ? paragraphs : [{ text: '' }]).map((para) => {
+    ...(paragraphs.length ? paragraphs : [{ text: '' } as Paragraph]).map((para) => {
       const p = document.createElement('p');
+      if (para.align) p.style.textAlign = para.align;
       if (para.text) p.append(...runsOf(para).map(runNode));
       else p.append(document.createElement('br'));
       return p;
@@ -184,11 +240,31 @@ function textRange(el: Node, start: number, end: number): Range | null {
   return null;
 }
 
+/** The browser's largest size step, as its size command writes it in CSS mode (turned into points by setSize). */
+const SIZE_STEP_7 = new Set(['xxx-large', '-webkit-xxx-large']);
+
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
 const keepFocus = (e: ReactMouseEvent) => e.preventDefault();
+
+/** The formatting at the caret, for the pill. */
+interface Active {
+  bold: boolean;
+  italic: boolean;
+  underline: boolean;
+  font?: string;
+  sizePt?: number;
+  color?: string;
+  align?: Align;
+}
+const NONE_ACTIVE: Active = { bold: false, italic: false, underline: false };
+const ALIGN_CMD = { left: 'justifyLeft', center: 'justifyCenter', right: 'justifyRight', justify: 'justifyFull' } as const;
 
 export function DraftEditor({
   base,
   baseNumber,
+  drafts,
+  projectName,
   number,
   name,
   initial,
@@ -205,6 +281,10 @@ export function DraftEditor({
   /** The draft being changed: the one the new draft is compared with. */
   base: Draft;
   baseNumber: number;
+  /** The project's drafts, in order: any of them can be the one the panel compares with. */
+  drafts: ProjectDraft[];
+  /** For the drafts' names in that menu, as the timeline gives them. */
+  projectName: string;
   /** The new draft's number in its project. */
   number: number;
   name: string;
@@ -233,22 +313,32 @@ export function DraftEditor({
   const pageH = page.heightPt * PX_PER_PT;
   const m = page.marginPt;
   const vars = useMemo(() => docVars(base.layout), [base.layout]);
+  const baseFont = useMemo<BaseFont>(() => ({ family: font.family ?? 'Times New Roman', sizePt: font.sizePt ?? 12 }), [font.family, font.sizePt]);
+  const baseRef = useRef(baseFont);
+  baseRef.current = baseFont;
 
   const pageRef = useRef<HTMLDivElement>(null);
   const deskRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const nodes = useRef<HTMLElement[]>([]);
   const [paras, setParas] = useState<Paragraph[]>(() => initial.filter((p) => p.text.trim() !== ''));
-  // What the caret is in (or the selection all has), for the toolbar's B, I and U.
-  const [active, setActive] = useState({ bold: false, italic: false, underline: false });
+  // What the caret is in (or where the selection starts), for the pill: B, I, U, the font, size, colour and alignment.
+  const [active, setActive] = useState<Active>(NONE_ACTIVE);
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState<Record<Kind, boolean>>(ALL_KINDS);
   const [current, setCurrent] = useState<number | null>(null);
+  // The draft the panel compares with (its number): the one started from, unless another is picked.
+  const [against, setAgainst] = useState(baseNumber);
+  // The draft compared with as last drawn: numbers that appear with a switch count up from nought.
+  const drawnAgainst = useRef(against);
+  useEffect(() => {
+    drawnAgainst.current = against;
+  }, [against]);
+  const againstDoc = drafts[against - 1]?.doc ?? base.doc;
   const [confirming, setConfirming] = useState(false);
   const [fitZoom, setFitZoom] = useState(1);
-  const [zoomPick, setZoomPick] = useState<'fit' | number>('fit');
-  const zoom = zoomPick === 'fit' ? fitZoom : zoomPick / 100;
-  const [showMarks, setShowMarks] = useState(true);
-  const [spelling, setSpelling] = useState(true);
+  const zoom = fitZoom;
   const [find, setFind] = useState<{ replace: boolean; nonce: number } | null>(null);
   // The menu open (a menu bar name, or a toolbar menu), and whether it was opened from the keyboard.
   const [menu, setMenu] = useState<{ id: string; keys: boolean } | null>(null);
@@ -258,7 +348,7 @@ export function DraftEditor({
     const el = pageRef.current;
     if (!el) return;
     fillPage(el, initial);
-    nodes.current = readPage(el).nodes;
+    nodes.current = readPage(el, baseRef.current).nodes;
     // Enter starts a new paragraph (<p>), not a <div>; bold, italic and underline are <b>, <i> and <u>.
     document.execCommand('defaultParagraphSeparator', false, 'p');
     document.execCommand('styleWithCSS', false, 'false');
@@ -307,24 +397,109 @@ export function DraftEditor({
     return () => ro.disconnect();
   }, [pageW]);
 
+  // The fades at the top and bottom of the page cover the page only (owner's call), not the ground beside it: as wide
+  // as the part of the sheet in view, and where it is, as the window, the zoom or a sideways scroll moves it. Each
+  // goes when the page is scrolled to its end: the top one at the very top, the bottom one at the very bottom. What
+  // scrolls is the desk, or the whole window in the one-column layout (app.css), so both are listened to.
+  const [fade, setFade] = useState<{ left: number; width: number; atTop: boolean; atBottom: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const desk = deskRef.current;
+    const sheet = sheetRef.current;
+    const wrap = dockRef.current;
+    if (!desk || !sheet || !wrap) return;
+    const place = () => {
+      const d = desk.getBoundingClientRect();
+      const s = sheet.getBoundingClientRect();
+      const w = wrap.getBoundingClientRect();
+      const left = Math.max(s.left, d.left);
+      const right = Math.min(s.right, d.left + desk.clientWidth);
+      const own = getComputedStyle(desk).overflowY !== 'visible';
+      const sc = own ? desk : document.scrollingElement ?? document.documentElement;
+      const atTop = sc.scrollTop <= 1;
+      const atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
+      const next = { left: Math.round(left - w.left), width: Math.max(0, Math.round(right - left)), atTop, atBottom };
+      setFade((f) =>
+        f && f.left === next.left && f.width === next.width && f.atTop === atTop && f.atBottom === atBottom ? f : next,
+      );
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(desk);
+    ro.observe(sheet);
+    desk.addEventListener('scroll', place, { passive: true });
+    window.addEventListener('scroll', place, { passive: true });
+    window.addEventListener('resize', place);
+    return () => {
+      ro.disconnect();
+      desk.removeEventListener('scroll', place);
+      window.removeEventListener('scroll', place);
+      window.removeEventListener('resize', place);
+    };
+  }, [zoom]);
+
   // Where the caret was on the page, so a tool used from the toolbar or a menu acts there.
   const saved = useRef<Range | null>(null);
+  // A size picked with nothing selected, for what is typed next, while the caret stays where it was.
+  const pendingSize = useRef<{ pt: number; node: Node; offset: number } | null>(null);
+  // The points each size the toolbar set stands for: redo puts back the browser's largest step, not the points.
+  const sizeOfStep = useRef(new WeakMap<HTMLElement, number>());
   useEffect(() => {
     const onSel = () => {
       const sel = getSelection();
       const el = pageRef.current;
       if (sel && sel.rangeCount && el?.contains(sel.anchorNode)) {
         saved.current = sel.getRangeAt(0).cloneRange();
-        const next = {
+        const wait = pendingSize.current;
+        if (wait && !(sel.isCollapsed && sel.anchorNode === wait.node && sel.anchorOffset === wait.offset)) {
+          pendingSize.current = null;
+        }
+        // The text the caret is at (an element's child at the offset, when the caret sits between nodes).
+        const at = sel.anchorNode!;
+        const node = at.nodeType === Node.ELEMENT_NODE ? (at.childNodes[sel.anchorOffset] ?? at) : at;
+        const f = formatAt(node, el, baseRef.current);
+        let para: Node | null = node;
+        while (para && para.parentNode !== el) para = para.parentNode;
+        const next: Active = {
           bold: document.queryCommandState('bold'),
           italic: document.queryCommandState('italic'),
           underline: document.queryCommandState('underline'),
+          font: f.font,
+          sizePt: pendingSize.current
+            ? pendingSize.current.pt === baseRef.current.sizePt
+              ? undefined
+              : pendingSize.current.pt
+            : f.sizePt,
+          color: f.color,
+          align: para ? alignOf(para) : undefined,
         };
-        setActive((a) => (a.bold === next.bold && a.italic === next.italic && a.underline === next.underline ? a : next));
+        setActive((a) => ((Object.keys(next) as (keyof Active)[]).every((k) => a[k] === next[k]) ? a : next));
       }
     };
     document.addEventListener('selectionchange', onSel);
-    return () => document.removeEventListener('selectionchange', onSel);
+    // The waiting size, put on the first character typed (as one edit, so Ctrl+Z takes it back).
+    const page = pageRef.current;
+    const onBefore = (e: InputEvent) => {
+      const wait = pendingSize.current;
+      if (!wait || e.inputType !== 'insertText' || !e.data) return;
+      e.preventDefault();
+      pendingSize.current = null;
+      document.execCommand('insertHTML', false, `<span style="font-size:${wait.pt}pt">${escapeHtml(e.data)}</span>`);
+    };
+    // After a redo, the points again in place of the browser's largest step.
+    const onRedo = (e: Event) => {
+      if ((e as InputEvent).inputType !== 'historyRedo' || !page) return;
+      for (const x of page.querySelectorAll<HTMLElement>('[style]')) {
+        const pt = SIZE_STEP_7.has(x.style.fontSize) && sizeOfStep.current.get(x);
+        if (pt) x.style.fontSize = `${pt}pt`;
+      }
+    };
+    page?.addEventListener('beforeinput', onBefore);
+    page?.addEventListener('input', onRedo);
+    return () => {
+      document.removeEventListener('selectionchange', onSel);
+      page?.removeEventListener('beforeinput', onBefore);
+      page?.removeEventListener('input', onRedo);
+    };
   }, []);
   function restore() {
     const el = pageRef.current;
@@ -346,7 +521,7 @@ export function DraftEditor({
     if (!el) return [];
     // Emptied (all selected and deleted): a paragraph to type into again.
     if (!el.firstElementChild && !el.textContent) fillPage(el, [{ text: '' }]);
-    const read = readPage(el);
+    const read = readPage(el, baseRef.current);
     nodes.current = read.nodes;
     setParas(read.paras);
     onChangeRef.current(read.paras);
@@ -372,7 +547,7 @@ export function DraftEditor({
     leave(() => onReview(at));
   }
 
-  const redline = useMemo(() => compareDocuments(base.doc, { paragraphs: paras }), [base.doc, paras]);
+  const redline = useMemo(() => compareDocuments(againstDoc, { paragraphs: paras }), [againstDoc, paras]);
   const summaries = useMemo(() => summarizeChanges(redline), [redline]);
   const visible = summaries.filter((s) => shown[s.kind]);
   const { wordsInserted, wordsDeleted } = redline.stats;
@@ -423,38 +598,54 @@ export function DraftEditor({
   // ---- the tools
   const undo = () => (restore(), document.execCommand('undo'));
   const redo = () => (restore(), document.execCommand('redo'));
-  const selectAll = () => pageRef.current && restore()?.selectAllChildren(pageRef.current);
-  const insert = (text: string) => (restore(), document.execCommand('insertText', false, text));
   /** Bold, italic, underline or clear formatting, on the selection or (collapsed) what is typed next. */
   const format = (cmd: 'bold' | 'italic' | 'underline' | 'removeFormat') => {
     restore();
     document.execCommand(cmd);
     document.dispatchEvent(new Event('selectionchange'));
   };
-  /** Changes the capitalisation of the selected text, paragraph by paragraph so no paragraph break is lost. */
-  function setCase(kind: CaseKind) {
+  /** The font of the selection, or of what is typed next (<font face>, read back by formatAt). */
+  const setFont = (family: string) => {
+    restore();
+    document.execCommand('fontName', false, family);
+    document.dispatchEvent(new Event('selectionchange'));
+  };
+  /** The size of the selection: the browser's own size command (so Ctrl+Z takes it back), at its largest step, which is
+   * then turned into the size in points it stands for. In CSS mode, so the size is always in a style attribute, which
+   * undo puts back as it was (in <font size>, undo can leave the points behind when the browser reused a <font>). With
+   * nothing selected, the size waits for what is typed next. */
+  const setSize = (pt: number) => {
     const sel = restore();
     const el = pageRef.current;
-    if (!sel || !sel.rangeCount || !el || sel.isCollapsed) return;
-    const whole = sel.getRangeAt(0);
-    const parts: Range[] = [];
-    for (const p of el.children) {
-      if (!whole.intersectsNode(p)) continue;
-      const r = document.createRange();
-      r.selectNodeContents(p);
-      if (whole.compareBoundaryPoints(Range.START_TO_START, r) > 0) r.setStart(whole.startContainer, whole.startOffset);
-      if (whole.compareBoundaryPoints(Range.END_TO_END, r) < 0) r.setEnd(whole.endContainer, whole.endOffset);
-      if (!r.collapsed) parts.push(r);
+    if (!el || !sel?.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    if (r.collapsed) {
+      pendingSize.current = { pt, node: r.startContainer, offset: r.startOffset };
+      document.dispatchEvent(new Event('selectionchange'));
+      return;
     }
-    for (const r of parts.reverse()) {
-      const text = r.toString();
-      const next = toCase(text, kind);
-      if (next === text) continue;
-      sel.removeAllRanges();
-      sel.addRange(r);
-      document.execCommand('insertText', false, next);
+    document.execCommand('styleWithCSS', false, 'true');
+    document.execCommand('fontSize', false, '7');
+    document.execCommand('styleWithCSS', false, 'false');
+    for (const x of el.querySelectorAll<HTMLElement>('[style]')) {
+      if (!SIZE_STEP_7.has(x.style.fontSize)) continue;
+      x.style.fontSize = `${pt}pt`;
+      sizeOfStep.current.set(x, pt);
     }
-  }
+    onInput();
+  };
+  /** The text colour (<font color>); Automatic is black, which is read back as no colour. */
+  const setColor = (hex: string) => {
+    restore();
+    document.execCommand('foreColor', false, `#${hex}`);
+    document.dispatchEvent(new Event('selectionchange'));
+  };
+  /** The alignment of the paragraphs the selection is in. */
+  const setAlign = (how: keyof typeof ALIGN_CMD) => {
+    restore();
+    document.execCommand(ALIGN_CMD[how]);
+    document.dispatchEvent(new Event('selectionchange'));
+  };
   const openFind = (replace: boolean) => {
     setMenu(null);
     setFind((f) => ({ replace: replace || (f?.replace ?? false), nonce: (f?.nonce ?? 0) + 1 }));
@@ -499,9 +690,17 @@ export function DraftEditor({
   function finish() {
     window.clearTimeout(timer.current);
     const latest = read();
-    if (latest.length) onFinish(latest);
+    if (!latest.length) return;
+    done.current = true;
+    onFinish(latest);
   }
-  // Ctrl+S saves, as in Word and Docs, instead of the browser saving the page.
+  function discard() {
+    done.current = true;
+    onDiscard();
+  }
+  // Finished or discarded: nothing is saved on the way out.
+  const done = useRef(false);
+  // Ctrl+S saves now, as in Word and Docs, instead of the browser saving the page (it saves by itself anyway).
   const saveRef = useRef(save);
   saveRef.current = save;
   useEffect(() => {
@@ -515,79 +714,115 @@ export function DraftEditor({
   }, []);
 
   const changes = summaries.length;
+  // Changes from the draft it was started from (what Finish and Discard go by), whichever the panel compares with.
+  const edits = useMemo(
+    () => (against === baseNumber ? changes : summarizeChanges(compareDocuments(base.doc, { paragraphs: paras })).length),
+    [against, baseNumber, changes, base.doc, paras],
+  );
   // Changed since the last save (the text, as read after each pause in typing, or the name).
   const savedText = useMemo(() => (kept ? JSON.stringify(kept.paragraphs) : null), [kept]);
   const unsaved = !kept || kept.name !== name.trim() || savedText !== JSON.stringify(paras);
-  const zoomLabel = zoomPick === 'fit' ? 'Fit' : `${zoomPick}%`;
-  const zoomItems: MenuEntry[] = [
-    { label: 'Fit to width', checked: zoomPick === 'fit', onSelect: () => setZoomPick('fit') },
-    'sep',
-    ...ZOOMS.map((z): MenuEntry => ({ label: `${z}%`, checked: zoomPick === z, onSelect: () => setZoomPick(z) })),
-  ];
-  const symbolItems: MenuEntry[] = SYMBOLS.map(([s, label]) => ({
-    label,
-    icon: <span className="editor-symbol">{s}</span>,
-    onSelect: () => insert(s),
+  // Saved by itself, as in Google Docs (owner's call): a pause in typing of SAVE_PAUSE, and at least every SAVE_EVERY
+  // while it goes on; then on the way out (to Review, back), unless finished or discarded. Nothing is saved until the
+  // text differs from the draft it was started from.
+  const toSave = unsaved && (edits > 0 || !!kept);
+  const dirtySince = useRef<number | null>(null);
+  useEffect(() => {
+    if (!toSave) {
+      dirtySince.current = null;
+      return;
+    }
+    dirtySince.current ??= Date.now();
+    const wait = Math.max(0, Math.min(SAVE_PAUSE, dirtySince.current + SAVE_EVERY - Date.now()));
+    const t = window.setTimeout(() => saveRef.current(), wait);
+    return () => window.clearTimeout(t);
+  }, [toSave, paras, name]);
+  const last = useRef({ paras, toSave, onSave });
+  last.current = { paras, toSave, onSave };
+  // The tab hidden or closed: saved now, before the browser stops the page (the app writes it straight away).
+  useEffect(() => {
+    const away = () => {
+      if (document.visibilityState === 'hidden' && last.current.toSave && !done.current) flushSync(() => saveRef.current());
+    };
+    document.addEventListener('visibilitychange', away);
+    return () => document.removeEventListener('visibilitychange', away);
+  }, []);
+  useEffect(
+    () => () => {
+      const l = last.current;
+      if (!done.current && l.toSave && l.paras.length) l.onSave(l.paras);
+    },
+    [],
+  );
+  // For the panel: changes by kind and the blanks left to fill in.
+  const kinds = useMemo(() => {
+    const n: Record<Kind, number> = { modify: 0, insert: 0, delete: 0 };
+    for (const s of summaries) n[s.kind]++;
+    return n;
+  }, [summaries]);
+  const blanks = useMemo(() => findBlanks(paras), [paras]);
+  // The next blank after the caret (the first, past the last), selected on the page so typing fills it in.
+  function nextBlank() {
+    const el = pageRef.current;
+    if (!el || blanks.length === 0) return;
+    // Where the caret ends, as a paragraph and how far into its text (the end of a selected blank, so it is passed).
+    const sel = saved.current;
+    const p = sel ? nodes.current.findIndex((n) => n.contains(sel.endContainer)) : -1;
+    let o = 0;
+    if (sel && p >= 0) {
+      const r = document.createRange();
+      r.selectNodeContents(nodes.current[p]!);
+      r.setEnd(sel.endContainer, sel.endOffset);
+      o = r.toString().length;
+    }
+    const b = blanks.find((x) => p < 0 || x.paragraph > p || (x.paragraph === p && x.start >= o)) ?? blanks[0]!;
+    const node = nodes.current[b.paragraph];
+    const range = node && textRange(node, b.start, b.end);
+    if (!range) return;
+    el.focus({ preventScroll: true });
+    const s = getSelection();
+    s?.removeAllRanges();
+    s?.addRange(range);
+    scrollToRect(range.getBoundingClientRect());
+  }
+  // The pill's menus: the font, the size and the colour, each ticking the one the caret is in.
+  const fontNow = active.font ?? baseFont.family;
+  const sizeNow = active.sizePt ?? baseFont.sizePt;
+  const colorNow = active.color ?? '000000';
+  const fontItems: MenuEntry[] = [baseFont.family, ...FONTS.filter((f) => f.toLowerCase() !== baseFont.family.toLowerCase())].map((f, i) => ({
+    label: i === 0 ? `${f} (the draft’s)` : f,
+    icon: <span className="editor-font-sample" style={{ fontFamily: `"${f}"` }}>Aa</span>,
+    checked: fontNow.toLowerCase() === f.toLowerCase() ? true : undefined,
+    onSelect: () => setFont(f),
   }));
-  const caseItems: MenuEntry[] = [
-    { label: 'lowercase', onSelect: () => setCase('lower') },
-    { label: 'UPPERCASE', onSelect: () => setCase('upper') },
-    { label: 'Title Case', onSelect: () => setCase('title') },
-  ];
-  const today = () => insert(DATE_FORMAT.format(new Date()));
-  const menus: { id: string; label: string; items: MenuEntry[] }[] = [
-    {
-      id: 'edit',
-      label: 'Edit',
-      items: [
-        { label: 'Undo', icon: <Undo2 />, shortcut: `${mod}Z`, onSelect: undo },
-        { label: 'Redo', icon: <Redo2 />, shortcut: `${mod}Y`, onSelect: redo },
-        'sep',
-        { label: 'Select all', shortcut: `${mod}A`, onSelect: selectAll },
-        'sep',
-        { label: 'Find', icon: <Search />, shortcut: `${mod}F`, onSelect: () => openFind(false) },
-        { label: 'Find and replace', shortcut: `${mod}H`, onSelect: () => openFind(true) },
-      ],
-    },
-    {
-      id: 'view',
-      label: 'View',
-      items: [
-        { label: 'Show changes', icon: <Eye />, checked: showMarks, onSelect: () => setShowMarks(!showMarks) },
-        { label: 'List of changes', checked: open, disabled: changes === 0, onSelect: () => setOpen(!open) },
-        'sep',
-        ...zoomItems,
-      ],
-    },
-    {
-      id: 'insert',
-      label: 'Insert',
-      items: [{ label: 'Today’s date', icon: <CalendarDays />, onSelect: today }, 'sep', ...symbolItems],
-    },
-    {
-      id: 'format',
-      label: 'Format',
-      items: [
-        { label: 'Bold', icon: <Bold />, shortcut: `${mod}B`, onSelect: () => format('bold') },
-        { label: 'Italic', icon: <Italic />, shortcut: `${mod}I`, onSelect: () => format('italic') },
-        { label: 'Underline', icon: <Underline />, shortcut: `${mod}U`, onSelect: () => format('underline') },
-        'sep',
-        { head: 'Capitalisation' },
-        ...caseItems,
-        'sep',
-        { label: 'Clear formatting', icon: <RemoveFormatting />, shortcut: `${mod}\\`, onSelect: () => format('removeFormat') },
-      ],
-    },
-    {
-      id: 'tools',
-      label: 'Tools',
-      items: [
-        { label: 'Spelling', icon: <SpellCheck />, checked: spelling, onSelect: () => setSpelling(!spelling) },
-        'sep',
-        { head: `${plural(words, 'word')} · ${plural(characters, 'character')} · ${plural(paras.length, 'paragraph')}` },
-      ],
-    },
-  ];
+  const sizeItems: MenuEntry[] = [...new Set([...SIZES, baseFont.sizePt])]
+    .sort((a, b) => a - b)
+    .map((z) => ({ label: z === baseFont.sizePt ? `${z} pt (the draft’s)` : `${z} pt`, checked: sizeNow === z ? true : undefined, onSelect: () => setSize(z) }));
+  const colorItems: MenuEntry[] = COLORS.map(([label, hex]) => ({
+    label,
+    icon: <span className="editor-swatch" style={{ background: `#${hex}` }} />,
+    checked: colorNow === hex ? true : undefined,
+    onSelect: () => setColor(hex),
+  }));
+  const fresh = drawnAgainst.current !== against;
+  // The drafts to compare with, in the Compare screen's list of a project's drafts (DraftMenu), under its button.
+  const againstBtn = useRef<HTMLButtonElement>(null);
+  const [againstMenu, setAgainstMenu] = useState<'open' | 'leaving' | null>(null);
+  useEffect(() => {
+    if (againstMenu !== 'leaving') return;
+    const t = window.setTimeout(() => setAgainstMenu(null), popupMs());
+    return () => window.clearTimeout(t);
+  }, [againstMenu]);
+  const closeAgainst = () => setAgainstMenu((m) => (m === 'open' ? 'leaving' : m));
+  const alignNow = active.align ?? 'left';
+  // Alignment as one menu, for a narrow pill (app.css .dock-align-menu).
+  const ALIGNS = [
+    ['left', 'Align left', <AlignLeft key="l" />],
+    ['center', 'Centre', <AlignCenter key="c" />],
+    ['right', 'Align right', <AlignRight key="r" />],
+    ['justify', 'Justify', <AlignJustify key="j" />],
+  ] as const;
+  const alignItems: MenuEntry[] = ALIGNS.map(([how, label, icon]) => ({ label, icon, checked: alignNow === how ? true : undefined, onSelect: () => setAlign(how) }));
   const menuProps = (id: string) => ({
     open: menu?.id === id,
     keys: menu?.id === id && menu.keys,
@@ -623,125 +858,142 @@ export function DraftEditor({
             onMode={(mode) => mode === 'review' && toReview()}
           />
 
-          {/* Google Docs' menus and toolbar, down the side: the menu bar, then the tools in groups. */}
-          <nav className="editor-menubar" aria-label="Menus">
-            {menus.map((mn) => (
-              <Menu key={mn.id} {...menuProps(mn.id)} items={mn.items} className="editor-menu-btn" label={mn.label}>
-                {mn.label}
-              </Menu>
-            ))}
-          </nav>
-          <div className="editor-toolbar" role="toolbar" aria-label="Editing tools">
-            <div className="editor-tool-row">
-              <Tool label={`Find and replace (${mod}H)`} onClick={() => openFind(true)} pressed={find !== null}>
-                <Search />
-              </Tool>
-              <Tool label={`Undo (${mod}Z)`} onClick={undo}>
-                <Undo2 />
-              </Tool>
-              <Tool label={`Redo (${mod}Y)`} onClick={redo}>
-                <Redo2 />
-              </Tool>
-              <Tool label="Spelling" onClick={() => setSpelling(!spelling)} pressed={spelling}>
-                <SpellCheck />
-              </Tool>
-              <span className="editor-tool-sep" />
-              <Menu {...menuProps('zoom')} items={zoomItems} className="editor-tool editor-tool-select" label="Zoom" wide>
-                {zoomLabel}
-                <ChevronDown aria-hidden="true" />
-              </Menu>
-            </div>
-            <div className="editor-tool-row">
-              <span className="editor-tool-static" title="The draft's font and size, from its Word file">
-                <span className="editor-font">{font.family ?? 'Times New Roman'}</span>
-                <span className="editor-size">{font.sizePt ?? 12}</span>
-              </span>
-              <span className="editor-tool-sep" />
-              <Tool label={`Bold (${mod}B)`} onClick={() => format('bold')} pressed={active.bold}>
-                <Bold />
-              </Tool>
-              <Tool label={`Italic (${mod}I)`} onClick={() => format('italic')} pressed={active.italic}>
-                <Italic />
-              </Tool>
-              <Tool label={`Underline (${mod}U)`} onClick={() => format('underline')} pressed={active.underline}>
-                <Underline />
-              </Tool>
-            </div>
-            <div className="editor-tool-row">
-              <Menu {...menuProps('symbols')} items={symbolItems} className="editor-tool" label="Insert a symbol">
-                <Omega />
-              </Menu>
-              <Tool label="Insert today’s date" onClick={today}>
-                <CalendarDays />
-              </Tool>
-              <Menu {...menuProps('case')} items={caseItems} className="editor-tool" label="Capitalisation">
-                <CaseSensitive />
-              </Menu>
-              <Tool label={`Clear formatting (${mod}\\)`} onClick={() => format('removeFormat')}>
-                <RemoveFormatting />
-              </Tool>
-              <span className="editor-tool-sep" />
-              <Tool label={showMarks ? 'Hide change bars' : 'Show change bars'} onClick={() => setShowMarks(!showMarks)} pressed={showMarks}>
-                {showMarks ? <Eye /> : <EyeOff />}
-              </Tool>
-            </div>
-          </div>
-
           <h2 className="side-label side-label-list">
-            Changes <span className="side-count">since Draft {formatCount(baseNumber)}</span>
+            Changes <span className="side-count">since Draft {formatCount(against)}</span>
           </h2>
-          <button className={open ? 'editor-diff open' : 'editor-diff'} aria-expanded={open} onClick={() => setOpen(!open)} disabled={changes === 0}>
-            {changes === 0 ? (
-              <span className="same">No changes yet</span>
-            ) : (
-              <>
-                <span className="added">+{formatCount(wordsInserted)}</span>
-                <span className="removed">−{formatCount(wordsDeleted)}</span>
-                <span className="editor-diff-count">{plural(changes, 'change')}</span>
-                <ChevronDown size={15} strokeWidth={1.7} aria-hidden="true" />
-              </>
+          {/* The draft at a glance, git-style (owner's call, after T3 Code's thread card): what has changed and by kind,
+              which opens into the list of changes; whether it is saved (it saves by itself), the draft it is compared
+              with (any of the project's, picked here; the numbers count to the new ones); and the blanks left. */}
+          <div className="editor-summary">
+            <button className={open ? 'editor-diff open' : 'editor-diff'} aria-expanded={open} onClick={() => setOpen(!open)} disabled={changes === 0}>
+              {changes === 0 ? (
+                <span className="same">{against === baseNumber ? 'No changes yet' : `The same as Draft ${formatCount(against)}`}</span>
+              ) : (
+                <>
+                  <span className="added">
+                    +<Count value={wordsInserted} run={against} fresh={fresh} />
+                  </span>
+                  <span className="removed">
+                    −<Count value={wordsDeleted} run={against} fresh={fresh} />
+                  </span>
+                  <span className="editor-diff-count">
+                    <Count value={changes} run={against} fresh={fresh} /> {changes === 1 ? 'change' : 'changes'}
+                  </span>
+                  <ChevronDown size={15} strokeWidth={1.7} aria-hidden="true" />
+                </>
+              )}
+            </button>
+            {changes > 0 && (
+              <div className="editor-kinds">
+                {(['modify', 'insert', 'delete'] as const)
+                  .filter((k) => kinds[k] > 0)
+                  .map((k) => (
+                    <span key={k} className={`editor-kind ${k}`}>
+                      <span className="editor-kind-dot" aria-hidden="true" />
+                      <Count value={kinds[k]} run={against} fresh={fresh} /> {KIND_LABEL[k]}
+                    </span>
+                  ))}
+              </div>
             )}
-          </button>
+            <dl className="editor-rows">
+              <div className="editor-row">
+                <dt>Status</dt>
+                <dd className={['editor-state', toSave ? 'saving' : !kept && 'idle'].filter(Boolean).join(' ')} aria-live="polite">
+                  <span className="editor-state-dot" aria-hidden="true" />
+                  {toSave ? 'Saving…' : kept ? `Saved ${formatSaved(kept.savedAt)}` : 'Saves as you type'}
+                </dd>
+              </div>
+              <div className="editor-row">
+                <dt>Compared with</dt>
+                <dd>
+                  <button
+                    ref={againstBtn}
+                    type="button"
+                    className={againstMenu === 'open' ? 'editor-against on' : 'editor-against'}
+                    aria-haspopup="listbox"
+                    aria-expanded={againstMenu === 'open'}
+                    aria-label={`Compared with Draft ${against}. Choose another draft`}
+                    onClick={() => (againstMenu === 'open' ? closeAgainst() : setAgainstMenu('open'))}
+                  >
+                    Draft {formatCount(against)}
+                    <ChevronDown aria-hidden="true" />
+                  </button>
+                  {againstMenu && (
+                    <DraftMenu
+                      anchor={againstBtn}
+                      place="under"
+                      leaving={againstMenu === 'leaving'}
+                      label="Compared"
+                      name="Compare with"
+                      choices={{
+                        drafts,
+                        otherId: null,
+                        numberOf: (d) => drafts.indexOf(d) + 1,
+                        nameOf: (d) => shortName(d.name, projectName),
+                        onChoose: () => {},
+                        onPoint: () => {},
+                      }}
+                      current={drafts[against - 1]?.id ?? null}
+                      onChoose={(d) => {
+                        setAgainst(drafts.indexOf(d) + 1);
+                        setCurrent(null);
+                        closeAgainst();
+                      }}
+                      onClose={(refocus) => {
+                        closeAgainst();
+                        if (refocus) againstBtn.current?.focus({ preventScroll: true });
+                      }}
+                    />
+                  )}
+                </dd>
+              </div>
+              <div className="editor-row">
+                <dt>Blanks left</dt>
+                <dd>
+                  {blanks.length > 0 ? (
+                    <button type="button" className="editor-blanks" onClick={nextBlank} title="Go to the next blank ([●], [____], [insert …])">
+                      {formatCount(blanks.length)}
+                      <ChevronRight aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <span className="editor-blanks none">
+                      None
+                      <Check aria-hidden="true" />
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          </div>
           {open && changes > 0 ? (
             <>
               <KindFilter summaries={summaries} shown={shown} onShown={setShown} />
-              {visible.length === 0 ? (
-                <p className="changes-empty dim">No changes of the kinds selected.</p>
-              ) : (
-                <ol className="changes-list side-list">
-                  {visible.map((s) => (
-                    <li key={`${s.kind}:${s.paragraph}:${s.block}`}>
-                      <ChangeRow s={s} current={s.block === current} onOpen={() => goTo(s.block)} />
-                    </li>
-                  ))}
-                </ol>
-              )}
+              <ol className={visible.length === 0 ? 'changes-list side-list empty' : 'changes-list side-list'}>
+                {summaries.map((s) => (
+                  <ChangeItem key={`${s.kind}:${s.paragraph}:${s.block}`} hidden={!shown[s.kind]}>
+                    <ChangeRow s={s} current={s.block === current} onOpen={() => goTo(s.block)} />
+                  </ChangeItem>
+                ))}
+              </ol>
+              {visible.length === 0 && <p className="changes-empty filtered dim">No changes of the kinds selected.</p>}
             </>
           ) : (
-            <p className="changes-empty editor-hint">
-              {changes === 0
-                ? 'Type on the page. What you add and take out of the earlier draft shows here as you go.'
-                : 'Open the changes to see each one and go to it.'}
-            </p>
+            changes === 0 && (
+              <p className="changes-empty editor-hint">
+                Type on the page. What you add and take out of the earlier draft shows here as you go.
+              </p>
+            )
           )}
 
           <div className="changes-foot side-foot">
             <div className="changes-nav">
-              <span className="changes-pos">
-                {plural(words, 'word')}
-                {kept && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className={unsaved ? 'editor-unsaved' : undefined}>{unsaved ? 'Not saved' : `Saved ${formatSaved(kept.savedAt)}`}</span>
-                  </>
-                )}
-              </span>
+              <span className="changes-pos">{plural(words, 'word')}</span>
             </div>
             <div className="changes-nav editor-actions">
               {confirming ? (
                 <>
-                  <span className="editor-confirm-text">{kept ? 'Discard this draft?' : 'Discard the changes?'}</span>
-                  <button className="btn danger" onClick={onDiscard}>
+                  <span className="editor-confirm-text">Discard this draft?</span>
+                  <button className="btn danger" onClick={discard}>
                     Discard
                   </button>
                   <button className="btn" onClick={() => setConfirming(false)}>
@@ -750,13 +1002,10 @@ export function DraftEditor({
                 </>
               ) : (
                 <>
-                  <button className="btn ghost" onClick={() => setConfirming(true)} disabled={changes === 0 && !kept}>
+                  <button className="btn ghost" onClick={() => setConfirming(true)} disabled={edits === 0 && !kept}>
                     Discard
                   </button>
-                  <button className="btn" onClick={save} disabled={!unsaved || (changes === 0 && !kept)} title="Keep it as a draft in progress (Ctrl+S)">
-                    Save
-                  </button>
-                  <button className="btn primary" onClick={finish} disabled={changes === 0} title="Add it to the project as its newest draft">
+                  <button className="btn primary" onClick={finish} disabled={edits === 0} title="Add it to the project as its newest draft">
                     <FileCheck2 size={15} strokeWidth={1.7} aria-hidden="true" />
                     Finish Draft {formatCount(number)}
                   </button>
@@ -782,8 +1031,15 @@ export function DraftEditor({
               }}
             />
           )}
+          {/* The page fades in from the top too, while there is more of it above. */}
+          <div className="editor-top-wrap" aria-hidden="true">
+            {fade && fade.width > 0 && (
+              <div className={fade.atTop ? 'editor-fade top gone' : 'editor-fade top'} style={{ left: fade.left, width: fade.width }} />
+            )}
+          </div>
           <div className="editor-desk" ref={deskRef}>
             <div
+              ref={sheetRef}
               className="editor-sheet"
               style={{ ...vars, width: pageW, minHeight: pageH, padding: `${m.top * PX_PER_PT}px ${m.right * PX_PER_PT}px ${m.bottom * PX_PER_PT}px ${m.left * PX_PER_PT}px`, zoom } as CSSProperties}
               onMouseDown={(e) => {
@@ -796,18 +1052,81 @@ export function DraftEditor({
             >
               <div
                 ref={pageRef}
-                className={showMarks ? 'editor-doc' : 'editor-doc marks-off'}
+                className="editor-doc"
                 contentEditable
                 suppressContentEditableWarning
                 role="textbox"
                 aria-multiline="true"
                 aria-label={`${name}: the draft's text`}
-                spellCheck={spelling}
+                spellCheck
                 onInput={onInput}
                 onPaste={onPaste}
                 onKeyDown={onKeyDown}
               />
             </div>
+          </div>
+          {/* Everything for editing, at the bottom of the page, which fades out under it. */}
+          <div className="editor-dock-wrap" ref={dockRef}>
+            {fade && fade.width > 0 && (
+              <div className={fade.atBottom ? 'editor-fade bottom gone' : 'editor-fade bottom'} aria-hidden="true" style={{ left: fade.left, width: fade.width }} />
+            )}
+          <div className="editor-dock" role="toolbar" aria-label="Editing tools">
+            <div className="dock-tools">
+              <Tool label={`Find and replace (${mod}H)`} onClick={() => openFind(true)} pressed={find !== null}>
+                <Search />
+              </Tool>
+              <Tool label={`Undo (${mod}Z)`} onClick={undo}>
+                <Undo2 />
+              </Tool>
+              <Tool label={`Redo (${mod}Y)`} onClick={redo}>
+                <Redo2 />
+              </Tool>
+              <span className="editor-tool-sep" />
+              <Menu {...menuProps('font')} items={fontItems} className="editor-tool dock-pick dock-font" label={`Font: ${fontNow}`} place="above">
+                <span className="dock-pick-label" style={{ fontFamily: `"${fontNow}"` }}>{fontNow}</span>
+                <span className="dock-font-short" style={{ fontFamily: `"${fontNow}"` }} aria-hidden="true">Aa</span>
+                <ChevronDown aria-hidden="true" />
+              </Menu>
+              <Menu {...menuProps('size')} items={sizeItems} className="editor-tool dock-pick" label={`Size: ${sizeNow} pt`} place="above">
+                <span className="dock-pick-label">{sizeNow}<span className="dock-label"> pt</span></span>
+                <ChevronDown aria-hidden="true" />
+              </Menu>
+              <Menu {...menuProps('color')} items={colorItems} className="editor-tool dock-color" label="Text colour" place="above">
+                <span className="dock-color-dot" style={{ background: `#${colorNow}` }} aria-hidden="true" />
+              </Menu>
+              <span className="editor-tool-sep" />
+              <Tool label={`Bold (${mod}B)`} onClick={() => format('bold')} pressed={active.bold}>
+                <Bold />
+              </Tool>
+              <Tool label={`Italic (${mod}I)`} onClick={() => format('italic')} pressed={active.italic}>
+                <Italic />
+              </Tool>
+              <Tool label={`Underline (${mod}U)`} onClick={() => format('underline')} pressed={active.underline}>
+                <Underline />
+              </Tool>
+              <span className="editor-tool-sep" />
+              <span className="dock-align-group">
+                <Tool label="Align left" onClick={() => setAlign('left')} pressed={alignNow === 'left'}>
+                  <AlignLeft />
+                </Tool>
+                <Tool label="Centre" onClick={() => setAlign('center')} pressed={alignNow === 'center'}>
+                  <AlignCenter />
+                </Tool>
+                <Tool label="Align right" onClick={() => setAlign('right')} pressed={alignNow === 'right'}>
+                  <AlignRight />
+                </Tool>
+                <Tool label="Justify" onClick={() => setAlign('justify')} pressed={alignNow === 'justify'}>
+                  <AlignJustify />
+                </Tool>
+              </span>
+              <span className="dock-align-menu">
+                <Menu {...menuProps('align')} items={alignItems} className="editor-tool dock-pick" label="Alignment" place="above">
+                  {ALIGNS.find(([how]) => how === alignNow)![2]}
+                  <ChevronDown aria-hidden="true" />
+                </Menu>
+              </span>
+            </div>
+          </div>
           </div>
         </section>
       </div>
@@ -832,6 +1151,43 @@ function Tool({ label, onClick, pressed, children }: { label: string; onClick: (
   );
 }
 
+/**
+ * A number in the panel. When `run` changes (another draft compared with) it counts from the number shown to the new
+ * one, easing out; otherwise (typing) it simply changes.
+ */
+function Count({ value, run, fresh = false }: { value: number; run: unknown; fresh?: boolean }) {
+  // Shown because of the switch (there was nothing to count before): from nought.
+  const [shown, setShown] = useState(fresh ? 0 : value);
+  const at = useRef(fresh ? 0 : value);
+  const lastRun = useRef(fresh ? null : run);
+  // The number being counted to: a count cut off (React runs effects twice in development) carries on.
+  const goal = useRef<number | null>(null);
+  useEffect(() => {
+    const from = at.current;
+    const counts =
+      (lastRun.current !== run || goal.current === value) && from !== value && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    lastRun.current = run;
+    if (!counts) {
+      goal.current = null;
+      at.current = value;
+      setShown(value);
+      return;
+    }
+    goal.current = value;
+    const start = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const k = Math.min(1, (now - start) / COUNT_MS);
+      const v = Math.round(from + (value - from) * (1 - (1 - k) ** 3));
+      at.current = v;
+      setShown(v);
+      if (k < 1) frame = requestAnimationFrame(step);
+      else goal.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [value, run]);
+  return <>{formatCount(shown)}</>;
+}
+
 type MenuEntry = 'sep' | { head: string } | { label: string; icon?: ReactNode; shortcut?: string; checked?: boolean; disabled?: boolean; onSelect: () => void };
 
 /**
@@ -849,6 +1205,7 @@ function Menu({
   className,
   label,
   wide = false,
+  place = 'below',
   children,
 }: {
   open: boolean;
@@ -861,6 +1218,8 @@ function Menu({
   label: string;
   /** Lists choices, one ticked: leaves room for the tick. */
   wide?: boolean;
+  /** Above the button, centred on it, as a card (the pill's menus at the bottom of the page). */
+  place?: 'below' | 'above';
   children: ReactNode;
 }) {
   const btn = useRef<HTMLButtonElement>(null);
@@ -871,9 +1230,14 @@ function Menu({
     if (!open) return;
     const r = btn.current?.getBoundingClientRect();
     const w = list.current?.offsetWidth ?? 220;
-    if (r) setAt({ left: Math.min(r.left, window.innerWidth - w - 8), top: r.bottom + 4 });
+    const h = list.current?.offsetHeight ?? 0;
+    if (r && place === 'above') {
+      const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+      // Clear of the pill (its edge is 10px under the button) by 12px, as the reader's cards are.
+      setAt({ left, top: Math.max(8, r.top - 22 - h) });
+    } else if (r) setAt({ left: Math.min(r.left, window.innerWidth - w - 8), top: r.bottom + 4 });
     if (keys) list.current?.querySelector<HTMLButtonElement>('.select-option:not(:disabled)')?.focus();
-  }, [open, keys]);
+  }, [open, keys, place]);
 
   useEffect(() => {
     if (!open) return;
@@ -926,7 +1290,7 @@ function Menu({
         createPortal(
           <div
             ref={list}
-            className={wide ? 'select-menu editor-menu wide' : 'select-menu editor-menu'}
+            className={['select-menu editor-menu', wide && 'wide', place === 'above' && 'dock-menu'].filter(Boolean).join(' ')}
             role="menu"
             aria-label={label}
             style={at ?? { left: -9999, top: 0 }}

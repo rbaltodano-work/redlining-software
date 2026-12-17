@@ -25,12 +25,25 @@ export interface Draft {
   sample?: boolean;
 }
 
+/** Which side of the deal sent a draft: the reviewer's side, or the other party. */
+export type DraftSide = 'ours' | 'theirs';
+
 /** A draft in a project. */
 export interface ProjectDraft extends Draft {
   id: number;
   /** When it was added, to order drafts that share a date. */
   addedAt: string;
+  /** Who sent it, once the reviewer has said: for whose wording each clause is (ProjectDetails' Who Wrote What). */
+  side?: DraftSide;
+  /** A point the deal reached with this draft, shown on the timeline ("Sent to counterparty", "Execution version"). */
+  milestone?: string;
 }
+
+/** Milestones offered when naming one; any other words will do. */
+export const MILESTONES = ['Sent to counterparty', 'Received from counterparty', 'Agreed in principle', 'Final for signature', 'Execution version', 'Signed'];
+
+/** A draft's side as a word: "Us" or "Them". */
+export const sideLabel = (side: DraftSide | undefined) => (side === 'ours' ? 'Us' : side === 'theirs' ? 'Them' : null);
 
 /**
  * The next draft, written in Redline's editor and saved but not finished: changes to one of the project's drafts.

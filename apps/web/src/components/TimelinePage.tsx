@@ -7,12 +7,13 @@
 // draft, joined by a dotted line, comes the next one: the drafts in progress (saved in the editor, not finished), or
 // else a New Draft dot to add one.
 import { compareDocuments, type Redline } from '@redline/diff-core';
-import { FilePlus, Pencil, X } from 'lucide-react';
+import { FilePlus, Flag, Pencil, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { changeCount, dayNumber, formatDay, formatSaved, type DraftDate, type DraftInProgress, type Project, type ProjectDraft, type Run } from '../model.ts';
 import { PageSheet } from './DraftPage.tsx';
 import { DocPane, type DocItem } from './Pages.tsx';
+import { Styled } from './RedlineView.tsx';
 import { formatCount, plural } from './ui.tsx';
 
 /** A dot's size (CSS --dot). Dots sit by date; two closer than this plus 8px (drafts of the same day) are pushed
@@ -256,6 +257,12 @@ export function TimelinePage({
                     <span className="timeline-name" title={d.name}>
                       {shortName(d.name, project.name)}
                     </span>
+                    {d.milestone && (
+                      <span className="timeline-milestone" title={d.milestone}>
+                        <Flag size={11} strokeWidth={1.9} aria-hidden="true" />
+                        {d.milestone}
+                      </span>
+                    )}
                     {!compact && (
                       <>
                         <DiffStat segment={into.get(d.id)} onOpen={(s) => onOpenPair(s.a, s.b)} />
@@ -581,7 +588,7 @@ function Peek({ draft, x, y }: { draft: ProjectDraft; x: number; y: number }) {
 /** The whole draft, its pages as in the review, over the timeline. Escape or the close button puts it away. */
 function DraftViewer({ draft, onSetDate, onClose }: { draft: ProjectDraft; onSetDate: (iso: string) => void; onClose: () => void }) {
   const items = useMemo<DocItem[]>(
-    () => draft.doc.paragraphs.map((p, i) => ({ block: i, number: i + 1, changed: false, content: p.text })),
+    () => draft.doc.paragraphs.map((p, i) => ({ block: i, number: i + 1, changed: false, align: p.align, content: <Styled part={p} /> })),
     [draft],
   );
   useEffect(() => {

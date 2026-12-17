@@ -8,6 +8,7 @@
 // size and scaled down as a whole (transform), so the lines wrap exactly as measured.
 
 import type { DocFont, PageSetup, ParagraphSpacing } from '@redline/docx';
+import type { Align } from '@redline/diff-core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 export interface DocLayout {
@@ -22,6 +23,8 @@ export interface DocItem {
   /** Paragraph number shown in the margin; null for none. */
   number: number | null;
   changed: boolean;
+  /** The paragraph's alignment, when not left. */
+  align?: Align;
   content: ReactNode;
 }
 
@@ -122,7 +125,7 @@ export function paginate(geo: Geo[], height: number): PageRange[] {
 
 function Para({ item, style }: { item: DocItem; style?: CSSProperties }) {
   return (
-    <p className={item.changed ? 'doc-p changed' : 'doc-p'} data-block={item.block} style={style}>
+    <p className={item.changed ? 'doc-p changed' : 'doc-p'} data-block={item.block} style={item.align ? { ...style, textAlign: item.align } : style}>
       {item.number !== null && (
         <span className="doc-num" aria-hidden="true">
           <i>{item.number}</i>

@@ -1,7 +1,7 @@
 import { compareDocuments, type DocumentText } from '@redline/diff-core';
 import { PDFDocument } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
-import { faceFor, layout, paragraphsOf, writeRedlinePdf, type Frame } from '../src/index.ts';
+import { alignsOf, faceFor, layout, paragraphsOf, writeRedlinePdf, type Frame } from '../src/index.ts';
 
 const doc = (...texts: string[]): DocumentText => ({ paragraphs: texts.map((text) => ({ text })) });
 // Every character 1pt wide, so widths are easy to reason about.
@@ -104,3 +104,40 @@ describe('writeRedlinePdf', () => {
     expect(faceFor(undefined)).toBe('serif');
   });
 });
+
+describe('alignment, sizes and colours', () => {
+  const eq = (text: string) => [{ kind: 'equal' as const, text }];
+
+  it('centres and right-aligns lines', () => {
+    const [page] = layout([eq('Title'), eq('Signed')], frame(), measure, ['center', 'right']);
+    expect(page!.lines.map((l) => l.runs[0]!.x)).toEqual([7.5, 14]);
+  });
+
+  it('justifies wrapped lines by widening their spaces, but not a paragraph’s last line', () => {
+    const [page] = layout([eq('aaa bbb ccc ddd eee fff')], frame(), measure, ['justify']);
+    const [first, last] = page!.lines;
+    expect(first!.runs.map((r) => r.text).join('')).toBe('aaa bbb ccc ddd eee');
+    expect(first!.spaceGap).toBe(0.25);
+    expect(first!.runs.at(-1)!.x + first!.runs.at(-1)!.width).toBe(20);
+    expect(last!.spaceGap).toBeUndefined();
+  });
+
+  it('makes a line taller for larger text on it', () => {
+    const tall = frame({ lineHeightOf: (fmt) => (fmt?.includes('s24') ? 28 : 10) });
+    const r = compareDocuments({ paragraphs: [{ text: 'Big' }] }, { paragraphs: [{ text: 'Big', runs: [{ text: 'Big', sizePt: 24 }] }] });
+    const [page] = layout(paragraphsOf(r.blocks), tall, measure, alignsOf(r.blocks));
+    expect(page!.lines[0]!.height).toBe(28);
+  });
+
+  it('writes a PDF with fonts, sizes, colours and alignment', async () => {
+    const after: DocumentText = {
+      paragraphs: [
+        { text: 'EQUIPMENT LEASE', align: 'center', runs: [{ text: 'EQUIPMENT LEASE', bold: true, sizePt: 16 }] },
+        { text: 'Rent is due monthly in advance on the first day.', align: 'justify', runs: [{ text: 'Rent', font: 'Arial', color: '1F3864' }, { text: ' is due monthly in advance on the first day.' }] },
+      ],
+    };
+    const bytes = await writeRedlinePdf(compareDocuments(doc('EQUIPMENT LEASE', 'Rent is due monthly.'), after), { heading: 'Lease' });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+  });
+});
+

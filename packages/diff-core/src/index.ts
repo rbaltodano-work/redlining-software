@@ -8,19 +8,34 @@
 //      insertions or deletions.
 
 import { diffArrays } from 'diff';
+import { evenQuotes } from './text.ts';
 
-/** A stretch of a paragraph's text with one character formatting. */
+export { evenQuotes };
+
+/** A stretch of a paragraph's text with one character formatting. Font, size and colour are left out where the
+ * text is in the draft's own body font, size and colour. */
 export interface TextRun {
   text: string;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** Font family, as Word names it ("Arial"). */
+  font?: string;
+  /** Size in points. */
+  sizePt?: number;
+  /** Text colour: six hex digits, upper case, no "#" (as Word writes it, "1F3864"). */
+  color?: string;
 }
+
+/** A paragraph's alignment other than left (the default, left out). */
+export type Align = 'center' | 'right' | 'justify';
 
 export interface Paragraph {
   text: string;
   /** Character formatting, when the paragraph has any: runs whose texts join to `text`. Left out for plain text. */
   runs?: TextRun[];
+  /** Left out for left-aligned. */
+  align?: Align;
 }
 
 export interface DocumentText {
@@ -36,11 +51,14 @@ export interface Segment {
   runs?: TextRun[];
 }
 
+/** Each block carries its paragraph's alignment (the revised draft's, for an edit; the original's, for a removal).
+ * A paragraph moved elsewhere in the draft, its words unchanged (bar its clause number), is a removal where it was
+ * and an insertion where it went, each naming the other's block (`movedTo`, `movedFrom`). */
 export type Block =
-  | { kind: 'equal'; text: string; runs?: TextRun[]; originalIndex: number; revisedIndex: number }
-  | { kind: 'insert'; text: string; runs?: TextRun[]; revisedIndex: number }
-  | { kind: 'delete'; text: string; runs?: TextRun[]; originalIndex: number }
-  | { kind: 'modify'; segments: Segment[]; originalIndex: number; revisedIndex: number };
+  | { kind: 'equal'; text: string; runs?: TextRun[]; align?: Align; originalIndex: number; revisedIndex: number }
+  | { kind: 'insert'; text: string; runs?: TextRun[]; align?: Align; revisedIndex: number; movedFrom?: number }
+  | { kind: 'delete'; text: string; runs?: TextRun[]; align?: Align; originalIndex: number; movedTo?: number }
+  | { kind: 'modify'; segments: Segment[]; align?: Align; originalIndex: number; revisedIndex: number };
 
 export interface RedlineStats {
   paragraphsModified: number;
@@ -83,14 +101,26 @@ export function compareDocuments(
   let gapDeleted: number[] = [];
   let gapInserted: number[] = [];
 
+  // A paragraph whose words are the same but formatted differently is not the same paragraph: it is paired as an edit.
+  const parts = diffArrays(pa.map(alignKey), pb.map(alignKey));
+  // Moved paragraphs are found first and kept out of the pairing, so none is taken for an edit of a neighbour.
+  const moves = findMoves(parts, a, b);
   const flushGap = () => {
-    blocks.push(...pairGap(pa, pb, gapDeleted, gapInserted, threshold));
+    const out = pairGap(
+      pa,
+      pb,
+      gapDeleted.filter((i) => !moves.from.has(i)),
+      gapInserted.filter((i) => !moves.to.has(i)),
+      threshold,
+    );
+    for (const i of gapDeleted) if (moves.from.has(i)) place(out, { kind: 'delete', text: a[i] ?? '', ...withRuns(pa[i]), originalIndex: i });
+    for (const i of gapInserted) if (moves.to.has(i)) place(out, { kind: 'insert', text: b[i] ?? '', ...withRuns(pb[i]), revisedIndex: i });
+    blocks.push(...out);
     gapDeleted = [];
     gapInserted = [];
   };
 
-  // A paragraph whose words are the same but formatted differently is not the same paragraph: it is paired as an edit.
-  for (const part of diffArrays(pa.map(alignKey), pb.map(alignKey))) {
+  for (const part of parts) {
     const count = part.value.length;
     if (part.removed) {
       for (let k = 0; k < count; k++) gapDeleted.push(ai++);
@@ -106,8 +136,109 @@ export function compareDocuments(
   }
   flushGap();
 
+  // Each half of a move names the other's block.
+  const blockOfDeleted = new Map<number, number>();
+  const blockOfInserted = new Map<number, number>();
+  blocks.forEach((bl, k) => {
+    if (bl.kind === 'delete' && moves.from.has(bl.originalIndex)) blockOfDeleted.set(bl.originalIndex, k);
+    if (bl.kind === 'insert' && moves.to.has(bl.revisedIndex)) blockOfInserted.set(bl.revisedIndex, k);
+  });
+  for (const bl of blocks) {
+    if (bl.kind === 'delete' && moves.from.has(bl.originalIndex)) bl.movedTo = blockOfInserted.get(moves.from.get(bl.originalIndex)!)!;
+    if (bl.kind === 'insert' && moves.to.has(bl.revisedIndex)) bl.movedFrom = blockOfDeleted.get(moves.to.get(bl.revisedIndex)!)!;
+  }
+
   return { blocks, stats: computeStats(blocks) };
 }
+
+/** Fewest words a paragraph needs to count as moved: shorter ones ("Signed:", "Schedule A") recur by chance. */
+const MOVE_MIN_WORDS = 4;
+
+/** A paragraph's words for spotting a move: its clause number left out (a moved clause is renumbered), and case,
+ * quotes and spacing evened out. */
+function moveKey(text: string): string {
+  return normalize(evenQuotes(text).replace(/^\s*\d+[A-Za-z]?(?:\.\d+)*\.?\s+/, '')).toLowerCase();
+}
+
+/** Paragraphs taken out in one place and put in at another with the same words: original index ↔ revised index. */
+function findMoves(parts: { value: string[]; added?: boolean; removed?: boolean }[], a: string[], b: string[]) {
+  // Each removed and added paragraph with the gap (between unchanged paragraphs) it is in.
+  const removed: { i: number; gap: number }[] = [];
+  const added: { i: number; gap: number }[] = [];
+  let ai = 0;
+  let bi = 0;
+  let gap = 0;
+  for (const part of parts) {
+    const n = part.value.length;
+    if (part.removed) for (let k = 0; k < n; k++) removed.push({ i: ai++, gap });
+    else if (part.added) for (let k = 0; k < n; k++) added.push({ i: bi++, gap });
+    else {
+      ai += n;
+      bi += n;
+      gap++;
+    }
+  }
+  const waiting = new Map<string, { i: number; gap: number }[]>();
+  for (const r of removed) {
+    const text = a[r.i] ?? '';
+    if (countWords(text) < MOVE_MIN_WORDS) continue;
+    const key = moveKey(text);
+    waiting.set(key, [...(waiting.get(key) ?? []), r]);
+  }
+  // Paragraphs with the same words taken out and put back: [original index, revised index, same gap].
+  const matches: [number, number, boolean][] = [];
+  for (const { i: j, gap: g } of added) {
+    const text = b[j] ?? '';
+    if (countWords(text) < MOVE_MIN_WORDS) continue;
+    const list = waiting.get(moveKey(text));
+    if (!list?.length) continue;
+    // One in the same gap first: it may not have moved at all.
+    const k = Math.max(0, list.findIndex((r) => r.gap === g));
+    const [r] = list.splice(k, 1);
+    matches.push([r!.i, j, r!.gap === g]);
+  }
+  // Across an unchanged paragraph, it has moved. Within one gap, the most that stay in order stay put (only their
+  // number changed: an edit), and the rest have moved.
+  const stay = new Set(inOrder(matches.filter((m) => m[2])));
+  const from = new Map<number, number>();
+  const to = new Map<number, number>();
+  for (const m of matches) {
+    if (stay.has(m)) continue;
+    from.set(m[0], m[1]);
+    to.set(m[1], m[0]);
+  }
+  return { from, to };
+}
+
+/** The longest run of pairs, in original order, whose revised indices also rise. */
+function inOrder<T extends [number, number, ...unknown[]]>(pairs: T[]): T[] {
+  const sorted = [...pairs].sort((x, y) => x[0] - y[0]);
+  const len = sorted.map(() => 1);
+  const prev = sorted.map(() => -1);
+  for (let i = 0; i < sorted.length; i++) {
+    for (let k = 0; k < i; k++) {
+      if (sorted[k]![1] < sorted[i]![1] && len[k]! + 1 > len[i]!) {
+        len[i] = len[k]! + 1;
+        prev[i] = k;
+      }
+    }
+  }
+  let at = len.indexOf(Math.max(0, ...len));
+  const out: T[] = [];
+  for (; at !== -1; at = prev[at]!) out.push(sorted[at]!);
+  return out.reverse();
+}
+
+/** Puts a moved paragraph's block among a gap's blocks in document order: before the first block after it. */
+function place(out: Block[], block: Block & { kind: 'delete' | 'insert' }) {
+  const at =
+    block.kind === 'delete'
+      ? out.findIndex((x) => (x.kind === 'delete' || x.kind === 'modify') && x.originalIndex > block.originalIndex)
+      : out.findIndex((x) => (x.kind === 'insert' || x.kind === 'modify') && x.revisedIndex > block.revisedIndex);
+  if (at === -1) out.push(block);
+  else out.splice(at, 0, block);
+}
+
 
 /**
  * Pair similar paragraphs inside one gap, keeping document order. A missed pair is the costly mistake: the
@@ -156,7 +287,13 @@ function pairGap(
     if (i < n) {
       const di = deleted[i]!;
       const ri = inserted[j]!;
-      out.push({ kind: 'modify', segments: diffParagraphs(pa[di] ?? { text: '' }, pb[ri] ?? { text: '' }), originalIndex: di, revisedIndex: ri });
+      out.push({
+        kind: 'modify',
+        segments: diffParagraphs(pa[di] ?? { text: '' }, pb[ri] ?? { text: '' }),
+        ...withAlign(pb[ri]),
+        originalIndex: di,
+        revisedIndex: ri,
+      });
     }
     pi = i + 1;
     pj = j + 1;
@@ -213,16 +350,20 @@ export function diffWords(original: string, revised: string): Segment[] {
 
 /**
  * Word-level diff of one paragraph, formatting included: a word whose formatting changed (made bold, say) is shown as
- * taken out and put back in, so formatting edits are seen like any other. Segments carry their formatting.
+ * taken out and put back in, so formatting edits are seen like any other. Segments carry their formatting. A
+ * paragraph whose alignment changed is a formatting change of all of it: shown as taken out and put back whole.
  */
 export function diffParagraphs(original: Paragraph, revised: Paragraph): Segment[] {
   const ta = formattedTokens(original);
   const tb = formattedTokens(revised);
   const key = (k: Token) => (k.f ? `${k.f}\u0001${k.t}` : k.t);
+  const realigned = (original.align ?? '') !== (revised.align ?? '');
+  const keyA = realigned ? (k: Token) => `${original.align ?? 'left'}\u0003${key(k)}` : key;
+  const keyB = realigned ? (k: Token) => `${revised.align ?? 'left'}\u0003${key(k)}` : key;
   const parts: { kind: SegmentKind; tokens: Token[] }[] = [];
   let ia = 0;
   let ib = 0;
-  for (const part of diffArrays(ta.map(key), tb.map(key))) {
+  for (const part of diffArrays(ta.map(keyA), tb.map(keyB))) {
     const kind: SegmentKind = part.added ? 'insert' : part.removed ? 'delete' : 'equal';
     const n = part.value.length;
     let tokens: Token[];
@@ -246,14 +387,31 @@ export function diffParagraphs(original: Paragraph, revised: Paragraph): Segment
 
 // ---- character formatting
 
-/** A run's formatting as a short key: "b", "i", "u" and their combinations, "" for none. */
-const formatKey = (r: TextRun) => (r.bold ? 'b' : '') + (r.italic ? 'i' : '') + (r.underline ? 'u' : '');
+/** A run's formatting as a short key, "" for none: "b", "i", "u" and their combinations, then the font ("\u0002f"),
+ * size ("\u0002s") and colour ("\u0002c") when it has them. The PDF writer reads the same keys (`formatOf`). */
+export function formatKey(r: Omit<TextRun, 'text'>): string {
+  let k = (r.bold ? 'b' : '') + (r.italic ? 'i' : '') + (r.underline ? 'u' : '');
+  if (r.font) k += `\u0002f${r.font}`;
+  if (r.sizePt) k += `\u0002s${r.sizePt}`;
+  if (r.color) k += `\u0002c${r.color.toUpperCase()}`;
+  return k;
+}
 /** The formatting a key stands for. */
-const formatOf = (k: string): Omit<TextRun, 'text'> => ({
-  ...(k.includes('b') && { bold: true }),
-  ...(k.includes('i') && { italic: true }),
-  ...(k.includes('u') && { underline: true }),
-});
+export function formatOf(k: string): Omit<TextRun, 'text'> {
+  const [flags = '', ...rest] = k.split('\u0002');
+  const f: Omit<TextRun, 'text'> = {
+    ...(flags.includes('b') && { bold: true }),
+    ...(flags.includes('i') && { italic: true }),
+    ...(flags.includes('u') && { underline: true }),
+  };
+  for (const part of rest) {
+    const v = part.slice(1);
+    if (part[0] === 'f') f.font = v;
+    else if (part[0] === 's') f.sizePt = Number(v);
+    else if (part[0] === 'c') f.color = v;
+  }
+  return f;
+}
 
 /** Runs tidied: empty ones dropped, neighbours with the same formatting joined; undefined when none is formatted. */
 export function normalizeRuns(runs: TextRun[] | undefined): TextRun[] | undefined {
@@ -274,9 +432,11 @@ export function runsOf(p: { text: string; runs?: TextRun[] }): TextRun[] {
   return normalizeRuns(p.runs) ?? (p.text ? [{ text: p.text }] : []);
 }
 
-const withRuns = (p: Paragraph | undefined): { runs?: TextRun[] } => {
+const withAlign = (p: Paragraph | undefined): { align?: Align } => (p?.align ? { align: p.align } : {});
+/** A paragraph's runs (when formatted) and alignment (when not left), for its block. */
+const withRuns = (p: Paragraph | undefined): { runs?: TextRun[]; align?: Align } => {
   const runs = normalizeRuns(p?.runs);
-  return runs ? { runs } : {};
+  return { ...(runs && { runs }), ...withAlign(p) };
 };
 
 interface Token {
@@ -293,9 +453,9 @@ function formattedTokens(p: Paragraph): Token[] {
 }
 
 /** What aligns paragraphs: the text with its whitespace evened out, and for a formatted paragraph, which of its words
- * carry which formatting. A plain paragraph's key is its text alone. */
+ * carry which formatting, and its alignment when not left. A plain left-aligned paragraph's key is its text alone. */
 function alignKey(p: Paragraph): string {
-  const text = normalize(p.text);
+  const text = normalize(p.text) + (p.align ? `\u0003${p.align}` : '');
   if (!normalizeRuns(p.runs)) return text;
   const words = formattedTokens(p).filter((k) => /\S/.test(k.t));
   return `${text}\u0000${words.map((k) => k.f).join(',')}`;
@@ -345,14 +505,15 @@ function computeStats(blocks: Block[]): RedlineStats {
     wordsDeleted: 0,
   };
   for (const block of blocks) {
+    // A moved paragraph counts as a change where it went and where it was, but its words are not new.
     switch (block.kind) {
       case 'insert':
         stats.paragraphsInserted++;
-        stats.wordsInserted += countWords(block.text);
+        if (block.movedFrom === undefined) stats.wordsInserted += countWords(block.text);
         break;
       case 'delete':
         stats.paragraphsDeleted++;
-        stats.wordsDeleted += countWords(block.text);
+        if (block.movedTo === undefined) stats.wordsDeleted += countWords(block.text);
         break;
       case 'modify':
         stats.paragraphsModified++;
@@ -380,4 +541,7 @@ function countWords(text: string): number {
   return text.match(/\S+/g)?.length ?? 0;
 }
 
-export { summarizeChanges, type ChangeSummary, type SummaryOptions } from './summary.ts';
+export { summarizeChanges, clauseOf, noiseOf, type ChangeSummary, type Noise, type SummaryOptions } from './summary.ts';
+export { findBlanks, type TextSpot } from './checks.ts';
+export { paragraphHistory, provenance, reopenedPoints, searchHistory, type Provenance, type Reopened, type SearchHit, type SearchResult, type Version } from './history.ts';
+export { mergeDrafts, mergeWords, type MergedParagraph, type MergeResult } from './merge.ts';

@@ -71,16 +71,26 @@ function useStart(reveal: Reveal | null, block: Block, part: string) {
   return [ref, start] as const;
 }
 
-/** Text with character formatting: bold, italic and underline as spans (app.css "fmt"). */
+/** Text with character formatting, as spans (app.css "fmt"): bold, italic and underline as classes; a run's own font
+ * and size inline; its colour as --run-color (class "c"), which inserted and deleted text leave for the redline's. */
 type Part = { text: string; runs?: TextRun[] };
-const fmtClass = (r: TextRun) => [r.bold && 'b', r.italic && 'i', r.underline && 'u'].filter(Boolean).join(' ');
+const fmtClass = (r: TextRun) => [r.bold && 'b', r.italic && 'i', r.underline && 'u', r.color && 'c'].filter(Boolean).join(' ');
+export function runStyle(r: TextRun): CSSProperties | undefined {
+  if (!r.font && !r.sizePt && !r.color) return undefined;
+  return {
+    ...(r.font && { fontFamily: `"${r.font.replace(/["\\;]/g, '')}", var(--doc-font)` }),
+    ...(r.sizePt && { fontSize: `${r.sizePt}pt` }),
+    ...(r.color && { '--run-color': `#${r.color}` }),
+  } as CSSProperties;
+}
 export function Styled({ part }: { part: Part }) {
   if (!part.runs) return <>{part.text}</>;
   return (
     <>
       {runsOf(part).map((r, i) => {
         const c = fmtClass(r);
-        return c ? <span key={i} className={`fmt ${c}`}>{r.text}</span> : r.text;
+        const st = runStyle(r);
+        return c || st ? <span key={i} className={c ? `fmt ${c}` : 'fmt'} style={st}>{r.text}</span> : r.text;
       })}
     </>
   );
@@ -105,6 +115,8 @@ function sliceRuns(runs: TextRun[], start: number, end: number): TextRun[] {
  * in one after another. Until it's scrolled into view it waits at the entrance's first frame (`waiting`).
  */
 function Mark({ kind, part, block, partKey }: { kind: 'insert' | 'delete'; part: Part; block: Block; partKey: string }) {
+  // A paragraph moved, not added or removed, is marked as a move (app.css .moved).
+  const moved = (block.kind === 'insert' && block.movedFrom !== undefined) || (block.kind === 'delete' && block.movedTo !== undefined);
   const reveal = useContext(RevealContext);
   const animated = !!reveal && reveal.delays.has(block);
   const [ref, start] = useStart(animated ? reveal : null, block, partKey);
@@ -114,7 +126,8 @@ function Mark({ kind, part, block, partKey }: { kind: 'insert' | 'delete'; part:
   const coreRuns = sliceRuns(runsOf(part), lead!.length, lead!.length + core.length);
   const inner = <Styled part={{ text: core, runs: part.runs && coreRuns }} />;
   if (!animated) {
-    const mark: ReactNode = kind === 'insert' ? <ins>{inner}</ins> : <del>{inner}</del>;
+    const cls = moved ? 'moved' : undefined;
+    const mark: ReactNode = kind === 'insert' ? <ins className={cls}>{inner}</ins> : <del className={cls}>{inner}</del>;
     return <>{lead}{mark}{trail}</>;
   }
   // Words, each in its run's formatting, numbered for their turn to come in.
@@ -123,16 +136,17 @@ function Mark({ kind, part, block, partKey }: { kind: 'insert' | 'delete'; part:
     r.text.split(/(\s+)/).map((piece, j) => {
       if (piece === '') return null;
       const c = fmtClass(r);
-      if (j % 2) return c ? <span key={`${ri}.${j}`} className={`fmt ${c}`}>{piece}</span> : piece;
+      const st = runStyle(r);
+      if (j % 2) return c || st ? <span key={`${ri}.${j}`} className={c ? `fmt ${c}` : 'fmt'} style={st}>{piece}</span> : piece;
       return (
-        <span key={`${ri}.${j}`} className={c ? `w fmt ${c}` : 'w'} style={{ '--w': w++ } as CSSProperties}>
+        <span key={`${ri}.${j}`} className={c || st ? `w fmt ${c}` : 'w'} style={{ ...st, '--w': w++ } as CSSProperties}>
           {piece}
         </span>
       );
     }),
   );
   const style = { '--d': start === null ? '0ms' : `${Math.round(start - performance.now())}ms`, '--ws': `${Math.min(40, 360 / Math.max(1, w))}ms` } as CSSProperties;
-  const className = start === null ? 'mark-in waiting' : 'mark-in';
+  const className = [start === null ? 'mark-in waiting' : 'mark-in', moved && 'moved'].filter(Boolean).join(' ');
   const mark =
     kind === 'insert' ? (
       <ins ref={ref} className={className} style={style}>

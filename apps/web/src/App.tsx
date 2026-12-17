@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Activity } from './components/Activity.tsx';
 import { ComparePage } from './components/ComparePage.tsx';
 import { DraftEditor } from './components/DraftEditor.tsx';
+import { MergePage } from './components/MergePage.tsx';
 import type { DocLayout } from './components/Pages.tsx';
 import type { ProjectTab } from './components/ProjectHeader.tsx';
 import { ProjectHome } from './components/ProjectHome.tsx';
@@ -27,6 +28,7 @@ import {
   type Draft,
   type DraftDate,
   type DraftInProgress,
+  type DraftSide,
   type Project,
   type ProjectDraft,
   type Run,
@@ -44,7 +46,7 @@ const openingView = (): DocView => (window.innerWidth > WIDE ? 'side' : 'stack')
 /** The reviewer's name in History until there are accounts. */
 const CURRENT_USER = 'You';
 
-type Screen = 'compare' | 'project' | 'edit' | 'activity' | 'settings';
+type Screen = 'compare' | 'project' | 'edit' | 'merge' | 'activity' | 'settings';
 
 /** The next draft being written in the editor: changes to one of a project's drafts, kept until saved or discarded. */
 interface WorkingDraft {
@@ -110,7 +112,9 @@ export function App() {
   useEffect(() => {
     if (!loaded) return;
     clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => void save({ projects, runs }), 300);
+    // With the tab hidden (perhaps closing), at once: the editor saves its draft then.
+    if (document.visibilityState === 'hidden') void save({ projects, runs });
+    else saveTimer.current = window.setTimeout(() => void save({ projects, runs }), 300);
   }, [projects, runs, loaded]);
 
   const nextId = (items: { id: number }[]) => items.reduce((m, x) => Math.max(m, x.id), 0) + 1;
@@ -276,10 +280,11 @@ export function App() {
     setScreen('project');
   }
 
-  /** From the timeline: the comparison of two drafts, made now if it hasn't been. */
-  function openPair(p: Project, original: ProjectDraft, revised: ProjectDraft) {
+  /** From the timeline: the comparison of two drafts, made now if it hasn't been; at one of its changes if `block` is given. */
+  function openPair(p: Project, original: ProjectDraft, revised: ProjectDraft, block?: number) {
     const { run, isNew } = runFor(p.id, original, revised);
     if (isNew) setRuns((rs) => [...rs, run]);
+    if (block !== undefined) select(run.id, block);
     setCurrentId(run.id);
     setProjectId(p.id);
     setDocView(openingView());
@@ -325,6 +330,81 @@ export function App() {
     }
     setReviewFrom('home');
     editDraft(p, baseId);
+  }
+
+  /**
+   * The editor on a draft of the project with text already changed from it (put back from an earlier draft, or two
+   * markups combined): the working copy, opened at `at`. Its Review mode is the comparison ending at that draft.
+   */
+  function editWith(p: Project, baseId: number, paragraphs: Paragraph[], at: Anchor | null) {
+    const i = p.drafts.findIndex((d) => d.id === baseId);
+    const before = p.drafts[i - 1];
+    if (i > 0 && before) {
+      const { run, isNew } = runFor(p.id, before, p.drafts[i]!);
+      if (isNew) setRuns((rs) => [...rs, run]);
+      setCurrentId(run.id);
+      setTab('review');
+    } else setTab('home');
+    setReviewFrom('home');
+    const saved = p.inProgress?.find((w) => w.baseId === baseId);
+    setWorking({
+      projectId: p.id,
+      baseId,
+      name: (working?.projectId === p.id && working.baseId === baseId ? working.name : saved?.name) ?? `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`,
+      paragraphs,
+    });
+    setHandoff(at);
+    setScreen('edit');
+  }
+
+  /**
+   * Puts back one paragraph's wording as an earlier draft had it (Home's Who Wrote What): the editor on the latest
+   * draft (or the next draft already being written from it), with that paragraph changed, open at it.
+   */
+  function restoreWording(p: Project, paragraph: number, text: string) {
+    const latest = p.drafts.at(-1);
+    if (!latest) return;
+    const current =
+      (working?.projectId === p.id && working.baseId === latest.id ? working.paragraphs : null) ??
+      p.inProgress?.find((w) => w.baseId === latest.id)?.paragraphs ??
+      latest.doc.paragraphs;
+    // The paragraph as the latest draft has it, found again in a draft already being changed.
+    const was = latest.doc.paragraphs[paragraph]?.text;
+    let at = current.findIndex((q) => q.text === was);
+    if (at === -1) at = Math.min(paragraph, current.length - 1);
+    const old = current[at];
+    // The clause keeps the number it has now: the wording comes back, not an old place in the draft.
+    const NUMBER = /^\s*\d+[A-Za-z]?(?:\.\d+)*\.?(?=\s)/;
+    const number = old?.text.match(NUMBER)?.[0];
+    const put = number && NUMBER.test(text) ? text.replace(NUMBER, number) : text;
+    const paragraphs = current.map((q, k) => (k === at ? { text: put, ...(old?.align && { align: old.align }) } : q));
+    editWith(p, latest.id, paragraphs, { index: at, text: put, offset: 160 });
+  }
+
+  /** Who sent a draft (null: not said), or its milestone (empty: none). */
+  function setDraftInfo(p: Project, draftId: number, info: { side?: DraftSide | null; milestone?: string }) {
+    setProjects((ps) =>
+      ps.map((x) =>
+        x.id === p.id
+          ? {
+              ...x,
+              drafts: x.drafts.map((d) => {
+                if (d.id !== draftId) return d;
+                const next = { ...d };
+                if (info.side !== undefined) {
+                  if (info.side) next.side = info.side;
+                  else delete next.side;
+                }
+                if (info.milestone !== undefined) {
+                  if (info.milestone) next.milestone = info.milestone;
+                  else delete next.milestone;
+                }
+                return next;
+              }),
+            }
+          : x,
+      ),
+    );
   }
 
   /** Keeps the editor's text as the project's draft in progress (replacing the one saved before); the editor stays open. */
@@ -438,7 +518,7 @@ export function App() {
     setRuns((rs) => rs.map((r) => (r.id === runId ? { ...r, notes: [...r.notes, { text, at: new Date() }] } : r)));
   }
 
-  const place = screen === 'edit' ? 'project' : screen === 'project' && !project ? 'compare' : screen;
+  const place = screen === 'edit' || screen === 'merge' ? 'project' : screen === 'project' && !project ? 'compare' : screen;
   const editing = screen === 'edit' && project && working?.projectId === project.id ? working : null;
   const editBase = editing ? project?.drafts.find((d) => d.id === editing.baseId) : undefined;
   // Review's back button, and the editor's (the same screen in its other mode): where Review was opened from.
@@ -474,8 +554,11 @@ export function App() {
               key={project.id}
               project={project}
               runs={runs}
-              onOpenPair={(a, b) => openPair(project, a, b)}
+              onOpenPair={(a, b, block) => openPair(project, a, b, block)}
               onContinue={(baseId) => continueDraft(project, baseId)}
+              onCombine={() => setScreen('merge')}
+              onSetDraft={(id, info) => setDraftInfo(project, id, info)}
+              onRestore={(paragraph, text) => restoreWording(project, paragraph, text)}
               onSetDate={(draftId, iso) => setDraftDate(project, draftId, iso)}
               onReview={() => showTab('review')}
               onAddDraft={() => growToCompare(project)}
@@ -514,6 +597,8 @@ export function App() {
             key={`${editing.projectId}:${editing.baseId}`}
             base={editBase}
             baseNumber={project.drafts.indexOf(editBase) + 1}
+            drafts={project.drafts}
+            projectName={project.name}
             number={project.drafts.length + 1}
             name={editing.name}
             initial={editing.paragraphs}
@@ -535,6 +620,13 @@ export function App() {
             onFinish={(paragraphs) => finishWorking(project, editing, paragraphs)}
           />
         </main>
+      ) : screen === 'merge' && project ? (
+        <MergePage
+          key={project.id}
+          project={project}
+          onBack={() => (setTab('home'), setScreen('project'))}
+          onOpen={(baseId, paragraphs) => editWith(project, baseId, paragraphs, null)}
+        />
       ) : screen === 'settings' ? (
         <SettingsPage onStartOver={startOver} />
       ) : screen === 'activity' ? (
