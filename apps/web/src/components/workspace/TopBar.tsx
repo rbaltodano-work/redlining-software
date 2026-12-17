@@ -1,8 +1,8 @@
 // The bar across the top of every screen. Its left end says where you are, as the way back out: Projects (the Shelf),
-// then the project (its Table), then the draft on the Desk. On the Desk its middle holds the lens: Read, Compare or
-// Write, three ways of looking at the same page, and beside Compare the draft compared against, which can be any
-// earlier one. Its right end holds Settings.
-import { BookOpen, ChevronDown, ChevronRight, GitCompareArrows, PenLine, Settings } from 'lucide-react';
+// then the project (its Table), then the draft on the Desk. On the Desk its middle holds the lens: Read, Triage,
+// Compare or Write, four ways of looking at the same draft, and beside Triage and Compare the draft compared against,
+// which can be any earlier one. Its right end holds Settings.
+import { BookOpen, ChevronDown, ChevronRight, GalleryVerticalEnd, GitCompareArrows, PenLine, Settings } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Project, ProjectDraft } from '../../model.ts';
 import { DraftMenu, popupMs } from '../DraftPage.tsx';
@@ -52,13 +52,15 @@ export function TopBar({ crumbs, middle, onHome, onSettings, settingsOpen }: { c
 
 const LENSES: { id: Lens; label: string; icon: ReactNode; key: string }[] = [
   { id: 'read', label: 'Read', icon: <BookOpen size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'R' },
+  { id: 'triage', label: 'Triage', icon: <GalleryVerticalEnd size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'T' },
   { id: 'compare', label: 'Compare', icon: <GitCompareArrows size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'C' },
   { id: 'write', label: 'Write', icon: <PenLine size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'W' },
 ];
 
 /**
- * The lens: a radio group, as the design system's segmented control (arrows move the choice), with Compare off for a
- * draft that has nothing before it. Beside it while comparing, the draft compared against: a menu of the earlier ones.
+ * The lens: a radio group, as the design system's segmented control (arrows move the choice), with Triage and Compare
+ * off for a draft that has nothing before it. Beside them, the draft compared against: a menu of the earlier ones.
+ * With no lens chosen (`lens` null: the chooser in front of the Desk), every lens is a way in and none is checked.
  */
 export function LensSwitch({
   lens,
@@ -68,7 +70,7 @@ export function LensSwitch({
   against,
   onAgainst,
 }: {
-  lens: Lens;
+  lens: Lens | null;
   onLens: (lens: Lens) => void;
   project: Project;
   subject: ProjectDraft;
@@ -78,10 +80,11 @@ export function LensSwitch({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const earlier = project.drafts.slice(0, project.drafts.indexOf(subject));
-  const able = (l: Lens) => l !== 'compare' || earlier.length > 0;
+  const able = (l: Lens) => (l !== 'compare' && l !== 'triage') || earlier.length > 0;
   function onKey(e: KeyboardEvent) {
     const open = LENSES.filter((l) => able(l.id));
     const i = open.findIndex((l) => l.id === lens);
+    if (i < 0) return;
     const to = e.key === 'ArrowRight' ? Math.min(open.length - 1, i + 1) : e.key === 'ArrowLeft' ? Math.max(0, i - 1) : -1;
     if (to < 0 || to === i) return;
     e.preventDefault();
@@ -111,7 +114,7 @@ export function LensSwitch({
             key={l.id}
             role="radio"
             aria-checked={l.id === lens}
-            tabIndex={l.id === lens ? 0 : -1}
+            tabIndex={l.id === lens || lens === null ? 0 : -1}
             className={l.id === lens ? 'on' : undefined}
             disabled={!able(l.id)}
             title={able(l.id) ? `${l.label} (${l.key})` : 'The first draft has nothing before it to compare with'}
@@ -122,7 +125,7 @@ export function LensSwitch({
           </button>
         ))}
       </div>
-      {lens === 'compare' && against && (
+      {(lens === 'compare' || lens === 'triage') && against && (
         <>
           <button
             ref={btn}

@@ -534,7 +534,7 @@ function Tip({
  * keyed from the right, so moving to a new value rolls each place from where it was; a place that's new (the number
  * grew a digit) rolls up from 0, as every place does on first showing. The rightmost digits roll a little later.
  */
-function Odometer({ value }: { value: number }) {
+export function Odometer({ value }: { value: number }) {
   const chars = [...formatCount(value)];
   let place = 0;
   const cells = chars

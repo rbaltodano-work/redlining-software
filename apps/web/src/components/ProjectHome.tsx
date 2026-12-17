@@ -186,11 +186,22 @@ export function ProjectHome({
  * upper one lit; going over to the details, the lower one opens into a track as they come in, with a smaller thumb
  * inside it for scrolling through them. Driven by `--open`, `--size` and `--at`, set each frame by ProjectHome.
  */
-function PageDots({ ref, onFirst, onNext }: { ref: RefObject<HTMLDivElement | null>; onFirst: () => void; onNext: () => void }) {
+export function PageDots({
+  ref,
+  onFirst,
+  onNext,
+  labels = ['Overview', 'Project details'],
+}: {
+  ref: RefObject<HTMLDivElement | null>;
+  onFirst: () => void;
+  onNext: () => void;
+  /** What the two pages are called, for a screen reader. */
+  labels?: [string, string];
+}) {
   return (
     <div className="page-dots" ref={ref} data-page="1">
-      <button className="page-dot" onClick={onFirst} aria-label="Overview" />
-      <button className="page-dot page-dot-next" onClick={onNext} aria-label="Project details">
+      <button className="page-dot" onClick={onFirst} aria-label={labels[0]} />
+      <button className="page-dot page-dot-next" onClick={onNext} aria-label={labels[1]}>
         <span className="page-dot-thumb" />
       </button>
     </div>

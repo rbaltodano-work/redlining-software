@@ -1044,3 +1044,134 @@ panels and pages, export, the history tools, the tokens and component styles. Ne
 - A view arrived at by zoom never plays its own entrance, during the flight or after it.
 - Not built: deleting or reordering drafts, and deleting a project (as before). "Try the Sample Lease" makes a new
   sample project each time.
+
+## 2026-12-17 — The Crown Fold, back on the Table
+Owner's ask: bring back the scroll effect from the old Home page (the Crown Fold, after the Apple Watch's digital
+crown), between a project's drafts and the Record under them.
+- **The Table is two pages with the fold between them**, as Home was: the drafts (heading, the row of pages with its
+  ribbons, the legend) are the first screen, all of it, and **The Record** is the next. Scrolling at the fold pushes
+  the page, the Record peeking in blurred and faint; far enough in one go and it glides over, short of that it
+  springs back. The same going back up from the Record's top. It is the same `useScrollGate` with the feel the owner
+  tuned, unchanged.
+- **The first screen is at least the window's height**, so the fold is at the bottom of the window. The pages take
+  the height the window leaves them under the heading (520px at most, 200px at least), and the row sits in the
+  middle of that space. The Record no longer shows under the row until the fold is pushed.
+- **A thin arrow at the foot** says the Record is below and glides over to it; it fades as the Record comes in.
+- **The scroll bar is the page dots** at the right edge, as on Home: two dots, the lower one opening into a track
+  with a thumb while the Record is up.
+- **The Record's parts rise in** once the fold is crossed (movement only), each time it is reached.
+- Scrolling sideways along the row of drafts doesn't push at the fold.
+
+## 2026-12-17 — The strip floats, and rests as a line of dots
+Owner's ask: the Desk's strip took a band of the window for little; float it over the page with no ground of its own,
+as the old timeline's dots on a line, opening into the pages on hover.
+- **The strip floats** at the foot of the Desk (`position: absolute`, no background or border); the page runs to the
+  bottom of the window under it, with 72px kept clear at the end of the page so the last line isn't under the dots.
+- **At rest it is the timeline's line of dots**: each draft a ring with a dot inside, joined by a line; the draft on
+  the page in ink, ringed again; the draft it is compared with in sage, the line between the two in sage; a draft
+  being written an ochre dashed ring, the next draft an empty dashed one; an unread round's red dot above its stretch
+  of line. The counts and names fold away.
+- **Pointed at, it opens** into the pages as before (each page grows out of its dot); it also opens when tabbed into,
+  and stays open while its "Next draft" menu is up. It folds back 90ms after the pointer leaves, so passing out and
+  back doesn't flicker it. It moves quicker than the app's other size changes (owner's call): about 210ms for the
+  pages growing and shrinking, 130ms for the fades (55% and 60% of `--t-move` and `--t-fast`, so reduced motion
+  still stills it).
+- With no ground under it, the names and counts keep a soft halo of the canvas colour so they read over the page.
+- **Opened, a gradient rises behind it** (owner's ask): the canvas colour, solid at the foot and fading out upward
+  and to the sides (an ellipse centred under the strip, so the changes panel beside it is left alone). It is there
+  at rest too (owner's call), smaller, just round the line of dots, and grows with the strip when it opens.
+- **Open, the drafts are joined by lines, not counts** (owner's ask): the +/− between two pages is gone; the line
+  between them is the line of dots' own, **the same length open and at rest** (26px; owner's call): opening, only
+  the dots grow, each into its page, and the lines run between the pages with 6px clear of each (at rest they
+  still touch the dots). So a draft is as wide as its page,
+  and its name, wider, is centred under it without taking room (it can use about half the way to each neighbour,
+  so long names are cut shorter than before). Sage between the two drafts being compared (the line that ran under the strip's names is gone
+  with it). Pointed at, a line darkens and **a tip trails the pointer** above it: the round's words added and removed
+  (rolling, as on the old timeline's card; but the card arrives at full strength, no fade, and the counts pop to 115%
+  and back over about 420ms, in place of its blur-in),
+  "→ Draft 2" (only the draft the round led to), and how many of its changes are still to read. A click still opens the round. The red "to read" dot sits
+  just over its line, open or at rest.
+- **Shelved for now** (owner's call, later the same day): the strip is taken off the Desk, its code kept as it is
+  (`Strip.tsx` and its styles, with everything above). It is behind `SHOW_STRIP` in `App.tsx`; set it to `true` to
+  bring it back. Without it, drafts are reached by the breadcrumb and `[` `]`; "Add next draft", once every change is
+  read, opens the file picker instead of the strip's menu.
+
+## 2026-12-17 — The Table's ribbons shelved: a dotted line between the drafts
+Owner's ask: take away the coloured shapes between a project's drafts on the Table, and put a dotted line with a card
+that shows the diff, as the Desk's strip had; keep the code.
+- **The ribbons, the figures under them and their legend are shelved**, their code kept as it is, behind
+  `SHOW_RIBBONS` in `Table.tsx`; set it to `true` to bring them back. With the legend gone the pages get its room.
+- **Between two pages, a dotted line** across the gap at the pages' middle, 14px clear of each page; the whole gap,
+  the pages' height, is its target. Pointed at, it darkens and **the strip's card** (`GapTip`, now exported from
+  `Strip.tsx`) trails the pointer: the words added and removed (rolling), "Draft 1 → Draft 2", how many changes and
+  how many days later, and how many are still to read. A click opens the round, as the figures did.
+- An unread round keeps its red dot, just over its line.
+- A draft being written: its line is ochre, and its card says "Being written: so far". A click carries on writing.
+
+## 2026-12-17 — Triage, a fourth lens; and a chooser in front of the Desk (a trial)
+Owner's idea: a quick way through a draft's changes as cards to swipe, for a lawyer on the go (the phone app later).
+Shaped in discussion before building: the cards are the round's **changes**, not passages of the draft; it is
+**sorting, not reviewing**; and a change that touches a defined term says so, since a card on its own hides that.
+- **Triage is a lens**, between Read and Compare: **Read · Triage · Compare · Write**, `T` for it. Off for a first
+  draft, as Compare is, and compared against the same draft (the "vs" menu shows beside it too).
+- **One card per change**, set in the draft's font on white paper (it follows Document Dark Mode as the pages do): the
+  clause, its kind, what it touches, and the paragraph marked up; "Show the clauses around it" (or Space) adds the
+  paragraphs either side. The next two cards show under it.
+- **Swipe right (or →) passes it as fine, left (or ←) flags it**, with an optional note typed on the card (Enter flags
+  with it). Dragged, the card leans and tilts, "Fine" or "Flag" showing through; far or fast enough and it flies off.
+  Z (or Backspace, or Undo) takes the last one back. Every swipe has a button and a key.
+- **Order: the weightiest first** (`triageChanges` in packages/diff-core, with tests). Signals, found in the words
+  alone: a definition put in, changed or taken out (with how many other paragraphs use the term; taken out while still
+  used ranks highest), a defined term brought into the clause (and where it is defined; terms in a third or more of
+  the paragraphs, like the parties, are left out), money, time or dates, liability or risk words, and "shall" turned
+  "may" (or back). A bracketed definition — (“Lessor”) — is the words just before it, so a date changed in the same
+  sentence doesn't read as a new meaning. **Edits that change no words** (spacing, quotes, capitals, numbers,
+  formatting) come last on one card, passed or flagged together.
+- **Kept apart from reading**: marks are stored on the comparison (`Run.triage`), not in `seen`. A change passed as
+  fine stays unticked in Compare; a flagged one shows an ochre flag in Compare's list (its note as the tip). The panel
+  lists what is flagged; a click opens it in Compare, which counts as reading it. Finished, the deck offers "Read the
+  flagged changes".
+- **On a phone** the deck comes first and the tally and flagged list under it; the key hints hide on touch screens.
+  Under 520px the bar keeps only the brand, the four lenses and Settings (the crumbs give way; the brand goes home).
+- **The chooser (a trial, behind `SHOW_CHOOSER` in App.tsx; owner's call: try it, and cut it if the lenses alone are
+  better).** A draft that arrives (dropped, chosen or a sample) or is picked on the Table opens on it rather than
+  straight into Compare: the draft's first page on the right (the page flies there from the Table), on the left its
+  number, date and what changed since the draft before, and the four ways in, each with a line and its state ("3 of 8
+  sorted", "5 of 8 read"). One is **suggested** and has the focus, so Enter opens it: Read for a first draft or one
+  with no changes; Triage for 6 or more changes not yet sorted or read; Compare while any are unread; else Write. R, T,
+  C, W pick one; Esc goes back to the Table. The bar's lens switch is there too, with none chosen. Opening a change
+  from the Table's Record, writing, or finishing a draft still goes straight to the Desk. Set `SHOW_CHOOSER` to false
+  to go back to opening on Compare.
+
+## 2026-12-17 — Triage in three columns, with the cards dragged between them
+Owner's notes after trying Triage; this replaces the panel layout above (the panel, its tally and the stamps on the
+card are gone).
+- **The draft's name above the deck; Flagged on the left, Fine on the right**, each a column of the cards sorted into
+  it, the latest at the top, with the note under a flagged one. Each column has a target at its top (its icon, name and
+  count). **The progress under the deck**: "3 of 8", the meter, Undo and the keys.
+- **The next cards are drawn whole and solid** under the top one, so nothing loads or pops in when it goes.
+- **A dragged card trails the pointer**, closing a fifth of the gap each frame, as the timeline's card does, and follows
+  most of the pointer's up-and-down (80%) as well as its side-to-side. It tilts with how far it has gone.
+- **Far enough (30% of the deck's width, 90–200px), the side it heads for lights up**: the column's target fills with
+  its colour and shows "Flag it" or "Pass as fine" with the icon, over the card. Let go there and the card flies into
+  that column, shrinking as it goes in; short of it, it settles back on the deck.
+- **The edges of the space fade into the canvas** (56px a side), so a card carried past them fades out instead of being
+  cut off.
+- **Cards can move again**: drag one out of a column back onto the deck ("Back on the deck" shows where it lands) or
+  across to the other column. It trails the pointer as a small card. Each also has two buttons, for the keyboard:
+  back on the deck, and to the other column. Clicking one still opens it in Compare. Undo takes back the last card sorted.
+- **On a phone** it is one column: the name, the deck and its progress, then Flagged and Fine. With the columns under
+  the deck, each side of the deck shows "Flag" or "Fine" with its icon as a card nears it.
+
+## 2026-12-17 — Triage's columns use Compare's rows; sorting doesn't wait for the animation
+Owner's notes on the three columns.
+- **The columns' items are Compare's list of changes**: the same row (`ChangeRow`) on the same surface, with its colour
+  dot, clause, the words taken out and put in, and the reviewed tick. The card of edits that change no words is one row,
+  its line saying what kind of edits they are (`ChangeRow` takes a `line` for that). A flagged change's note sits under
+  its row. The back-on-the-deck and other-column buttons show over the row's corner on hover. A row carried out of a
+  column trails the pointer as that same row.
+- **Sorting happens the moment the key is pressed** (or the card let go): the next card is up at once and can be sorted
+  straight away, while a copy of the one just sent flies into its column over it. Several can be in flight at once; each
+  row comes into its column as its flight lands.
+- **The progress sits further under the deck** (64px) and is a fixed width, 460px (about three-quarters of the card at
+  full width), not the card's width.
