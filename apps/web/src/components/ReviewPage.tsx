@@ -7,14 +7,15 @@ import { summarizeChanges, type Block } from '@redline/diff-core';
 import { ChevronUp, FilePlus, PenLine } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { DocView, Run } from '../model.ts';
-import { ALL_KINDS, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
-import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor } from './SidePanel.tsx';
+import { ALL_KINDS, ChangeItem, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
+import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor, type LensRef } from './SidePanel.tsx';
 import { Notice, formatCount, plural } from './ui.tsx';
 import { PageSheet } from './DraftPage.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
 import { SideBySideView, StackView, type Focus } from './Viewers.tsx';
 import { blockTops } from './Pages.tsx';
 import { RevealContext, revealDelay, type Reveal } from './RedlineView.tsx';
+import { useFlown } from './workspace/zoom.ts';
 
 /** The changes' entrance: after the pages are in, one change every STEP ms (closer together for many, so all are in
  * within SPAN), each drawn in on the page as its row appears in the list. */
@@ -33,6 +34,7 @@ export function ReviewPage({
   resuming = false,
   handoff = null,
   back,
+  lens,
   numbers,
   arriving = false,
 }: {
@@ -51,7 +53,10 @@ export function ReviewPage({
   /** Back from Edit (the same screen in its other mode): open where the editor was, with no entrance of its own. */
   handoff?: Anchor | null;
   /** Where the button above the title goes: the screen Review was opened from. */
-  back: { label: string; onBack: () => void };
+  back?: { label: string; onBack: () => void };
+  /** On the Desk (Workspace): the top bar goes back and switches lens, through this, so the panel shows neither and
+   * the floating button is left out. */
+  lens?: LensRef;
   /** The two drafts' numbers in their project, for the panel's "Draft 4 · Compared with Draft 3". */
   numbers?: { original: number; revised: number };
   /** Pages are flying in (from Compare, or apart into side by side): hold the drafts at their first page until they
@@ -62,13 +67,17 @@ export function ReviewPage({
   const summaries = useMemo(() => summarizeChanges(redline), [redline]);
   const seen = useMemo(() => new Set(run.seen), [run.seen]);
   const [shown, setShown] = useState<Record<Kind, boolean>>(ALL_KINDS);
-  const visible = summaries.filter((s) => shown[s.kind]);
+  // Edits that changed no words (spacing, quotes, a clause number, formatting), hidden from the list when asked.
+  const [noiseHidden, setNoiseHidden] = useState(false);
+  const isShown = (s: (typeof summaries)[number]) => shown[s.kind] && !(noiseHidden && s.noise);
+  const visible = summaries.filter(isShown);
   // Opened by the pages flying in (from Compare): the changes start drawing a little later.
-  const [flown] = useState(arriving);
+  const zoomed = useFlown();
+  const [flown] = useState(arriving || zoomed);
   // Pages have flown in, at opening or apart into side by side: from then on the screen and its pages skip their own
   // entrance, so it neither plays under the copies (moving where they land) nor replays once they have. Set during
   // render, so the side-by-side pages are drawn without it from the first frame.
-  const [flewIn, setFlewIn] = useState(arriving);
+  const [flewIn, setFlewIn] = useState(arriving || zoomed);
   if (arriving && !flewIn) setFlewIn(true);
   // Switched to from Edit: nothing moves but the panel (app.css .review.quiet), and the changes are already drawn.
   const [quiet] = useState(() => handoff !== null);
@@ -154,6 +163,15 @@ export function ReviewPage({
     leave(() => onNewDraft(at));
   };
 
+  // The Desk's lens switch and draft strip, through the handle: where the reader is, and leaving for another lens.
+  useEffect(() => {
+    if (!lens) return;
+    lens.current = { anchor: readAnchor, leave: (then) => { const at = readAnchor(); leave(() => then(at)); } };
+    return () => {
+      lens.current = null;
+    };
+  });
+
   const view = useRef(docView);
   view.current = docView;
   const onDocViewRef = useRef(onDocView);
@@ -211,11 +229,11 @@ export function ReviewPage({
             }
             actions={<ExportMenu run={run} />}
             mode={leaving ? 'edit' : 'review'}
-            onMode={(m) => m === 'edit' && newDraft()}
+            onMode={lens ? undefined : (m) => m === 'edit' && newDraft()}
           />
           {summaries.length > 0 && (
             <section className="side-section">
-              <KindFilter summaries={summaries} shown={shown} onShown={setShown} />
+              <KindFilter summaries={summaries} shown={shown} onShown={setShown} noise={{ hidden: noiseHidden, onHidden: setNoiseHidden }} />
             </section>
           )}
           <h2 className="side-label side-label-list">
@@ -228,16 +246,17 @@ export function ReviewPage({
                 The two drafts have the same text.
               </Notice>
             </div>
-          ) : visible.length === 0 ? (
-            <p className="changes-empty dim">No changes of the kinds selected.</p>
           ) : (
-            <ol className="changes-list side-list" ref={listRef}>
-              {visible.map((s) => (
-                <RevealItem key={s.block} reveal={reveal} at={reveal.delays.get(redline.blocks[s.block]!) ?? 0}>
-                  <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} onOpen={() => open(s.block)} />
-                </RevealItem>
-              ))}
-            </ol>
+            <>
+              <ol className={visible.length === 0 ? 'changes-list side-list empty' : 'changes-list side-list'} ref={listRef}>
+                {summaries.map((s) => (
+                  <RevealItem key={s.block} reveal={reveal} at={reveal.delays.get(redline.blocks[s.block]!) ?? 0} hidden={!isShown(s)}>
+                    <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} onOpen={() => open(s.block)} />
+                  </RevealItem>
+                ))}
+              </ol>
+              {visible.length === 0 && <p className="changes-empty filtered dim">No changes of the kinds selected.</p>}
+            </>
           )}
 
           <div className="changes-foot side-foot">
@@ -294,10 +313,12 @@ export function ReviewPage({
             />
           )}
           {/* The next draft, written here: the reviewed draft opens in the editor to be changed. */}
-          <button className="btn primary new-draft-btn" onClick={newDraft}>
-            <PenLine size={15} strokeWidth={1.7} aria-hidden="true" />
-            {resuming ? 'Continue New Draft' : 'Edit Into New Draft'}
-          </button>
+          {!lens && (
+            <button className="btn primary new-draft-btn" onClick={newDraft}>
+              <PenLine size={15} strokeWidth={1.7} aria-hidden="true" />
+              {resuming ? 'Continue New Draft' : 'Edit Into New Draft'}
+            </button>
+          )}
         </section>
         </RevealContext.Provider>
       </div>
@@ -307,11 +328,15 @@ export function ReviewPage({
 
 /** A row of the list, sliding 8px in from the left `at` ms after Review opened (app.css change-row-in). The delay is
  * set once, when the row appears: rewritten on a later render, it would count from the animation's start and bring
- * every row still waiting in at once. A row shown again later (a filter, the list reopening) is past its time and
- * appears at once. */
-function RevealItem({ reveal, at, children }: { reveal: Reveal; at: number; children: ReactNode }) {
+ * every row still waiting in at once. A row a filter hides stays, folded away (ChangeItem); one shown again in a list
+ * that reopens is past its time and appears at once. */
+function RevealItem({ reveal, at, hidden, children }: { reveal: Reveal; at: number; hidden: boolean; children: ReactNode }) {
   const [delay] = useState(() => revealDelay(reveal, at));
-  return <li style={{ animationDelay: delay }}>{children}</li>;
+  return (
+    <ChangeItem hidden={hidden} style={{ animationDelay: delay }}>
+      {children}
+    </ChangeItem>
+  );
 }
 
 /** How far through the list: a small ring that fills clockwise from the top. */

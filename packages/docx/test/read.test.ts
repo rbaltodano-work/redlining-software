@@ -107,6 +107,37 @@ describe('readDocx', () => {
     expect(bare.spacing).toEqual({});
   });
 
+  it('reads a run’s font, size and colour, and a paragraph’s alignment', () => {
+    const d = readDocx(
+      makeDocx(
+        '<w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:t>TITLE</w:t></w:r></w:p>' +
+          '<w:p><w:pPr><w:jc w:val="both"/></w:pPr>' +
+          '<w:r><w:rPr><w:rFonts w:ascii="Arial"/><w:color w:val="1f3864"/><w:sz w:val="21"/></w:rPr><w:t>Rent</w:t></w:r>' +
+          '<w:r><w:rPr><w:color w:val="auto"/></w:rPr><w:t xml:space="preserve"> is due.</w:t></w:r></w:p>' +
+          '<w:p><w:pPr><w:jc w:val="left"/></w:pPr><w:r><w:t>Left.</w:t></w:r></w:p>',
+      ),
+    );
+    expect(d.paragraphs).toEqual([
+      { text: 'TITLE', align: 'center' },
+      { text: 'Rent is due.', align: 'justify', runs: [{ text: 'Rent', font: 'Arial', sizePt: 10.5, color: '1F3864' }, { text: ' is due.' }] },
+      { text: 'Left.' },
+    ]);
+  });
+
+  it('leaves out a run’s font, size and colour where they are the body’s own', () => {
+    const xml =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+      '<w:p><w:r><w:rPr><w:rFonts w:ascii="Georgia"/><w:color w:val="000000"/><w:sz w:val="24"/></w:rPr><w:t>Plain.</w:t></w:r></w:p>' +
+      '</w:body></w:document>';
+    const styles =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr>' +
+      '<w:rFonts w:ascii="Georgia"/><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>';
+    const d = readDocx(zipSync({ 'word/document.xml': strToU8(xml), 'word/styles.xml': strToU8(styles) }));
+    expect(d.paragraphs).toEqual([{ text: 'Plain.' }]);
+  });
+
   it('rejects files that are not .docx', () => {
     expect(() => readDocx(strToU8('%PDF-1.7 not a zip'))).toThrow(DocxReadError);
     expect(() => readDocx(zipSync({ 'other.xml': strToU8('<a/>') }))).toThrow(DocxReadError);

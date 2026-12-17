@@ -787,7 +787,8 @@ opens that comparison.
   name is just which drafts: "Compared with Draft 1" in Review, "Changing Draft 2" in Edit (the "Draft N" tag is
   gone). On a switch the name and that line blur out upward and the other mode's blur in from below (Review's
   Export with them), while the rest of the head stays put.
-- **Edit mode is Google Docs with its controls down the side** (owner's call): under the head, the menu bar (Edit,
+- **Edit mode is Google Docs with its controls down the side** (owner's call; superseded 2026-12-17 by the pill at
+  the bottom, below): under the head, the menu bar (Edit,
   View, Insert, Format, Tools), then the toolbar as three rows on a tan group: find, undo, redo, spelling, zoom ·
   the draft's font and size (shown, set by the Word file) and B I U · symbols, today's date, capitalisation, clear
   formatting, change bars. Then "Changes since Draft N" (+words −words · N changes), opening into the list; the word
@@ -828,3 +829,218 @@ opens that comparison.
   but dark green didn't catch the eye; a vivid leaf green (#3f7a12) came next, then the icon's sage for both.
 - **The dark page is unchanged**, apart from its insertion highlight being the green tint at 30% rather than 60%.
   Deletions keep their red and their 60% highlight everywhere.
+
+## 2026-12-17 — The editor's tools in one pill at the bottom
+- **All the editing tools are at the bottom of the page, in one floating pill** (owner's call; its tools replaced
+  2026-12-17 by the picture's, below: "like the document
+  reader in Angrove", whose controls sit in a single pill at the bottom: the chapter before and after at its ends,
+  Contents between them, its card opening above). Here: "‹ Change 1" and "Change 3 ›" at the ends, stepping through
+  the changes from the one last gone to (the first when none has been; an end goes at the first or last change, and
+  both with no changes); between them find (on the left, owner's call) · undo, redo · B I U · Insert, Format, View. Insert, Format and View hold
+  what the side panel's menu bar and toolbar had (today's date and symbols; the font, B I U, capitalisation and clear
+  formatting; change bars, the list of changes, spelling, zoom and the word count), and open as cards above the pill,
+  centred on their button. The panel keeps the name, the changes and Discard, Save and Finish.
+- **In Redline's colours:** the pill is the card colour with a hairline and the float shadow, as Edit Into New Draft
+  is on Review; the change links are the dark sage of the insertions (#475b1d; the sage accent #b8c47e on the dark
+  page) and pressed tools sit on the draft icon's sage. The pill rises in from a third of its size out of a blur, as
+  the reader's does; a new change number blurs in.
+- **The page fades out under it** (200px, to the page colour at 95%): the page only, not the ground or the panel
+  beside it (owner's call), so the fade is placed over the part of the sheet in view and follows the zoom, the window
+  and sideways scrolling. The sheet keeps 140px clear below instead of 84px, so its last lines can scroll up past
+  the pill.
+- **And in from the top** (owner's call): a matching fade over the top of the page, 120px (no pill there). Each fade
+  goes, easing out, when the page is scrolled to its end: the top one at the very top, the bottom one at the very
+  bottom. In the one-column layout, where the whole window scrolls, the top fade is held at the window's top.
+- **Narrow:** the pill steps down with its width (container queries): first the menus' names and the word "Change"
+  go, then the dividers; in the one-column layout (under 1000px) it stays pinned to the window's bottom.
+- **In the one-column layout the side panel shows all of itself** (fix): its 46vh cap clipped the foot's buttons
+  (Discard, Save and Finish; Review's Previous and Next) with no scrollbar to say so. The screen scrolls as a whole
+  there, so the cap is now on the list of changes alone, which scrolls in place.
+
+## 2026-12-17 — The draft at a glance, in Edit's panel
+- **What T3 Code shows in its thread card, Edit shows in the side panel's Changes section** (owner's request, then
+  call: first tried as a floating card over the top right of the page, folding into a chip; then "not a card at all",
+  its content in place of the Changes section). Under "Changes since Draft N": the "+words −words · N changes" button,
+  which still opens the list of changes, then the changes by kind ("5 edited · 3 added · 1 removed", each with its
+  dot), then rows, label dim on the left and value on the right: **Status** (a dot, ochre while not saved, sage once it
+  is: "Not saved yet", "Not saved · 2 edits", "Saved 3:42 pm"), **Compared with** Draft N, **Since saving** "+12 −3"
+  (only when it has changed since the last save), and **Blanks left** (a press selects the next blank after the caret
+  on the page, wrapping round to the first, so typing fills it in; "None" with a tick when there are none). The list
+  of changes, when open, comes under these. The hint "Open the changes to see each one" is gone; the one for no
+  changes stays.
+- **The foot keeps the word count, Discard, Save and Finish**; whether it is saved moved up into Status. *(Save and
+  Since saving went when the draft began to save by itself; see "Edit saves by itself" below.)*
+- **No progress line** (owner's call): the strip of change ticks with "you're here" from the first sketch is left out.
+- **Blanks** are found by the engine (`findBlanks` in `packages/diff-core`, tested): `[●]`, `[•]`, `[ ]`, brackets
+  around a line or dots, a bare line of three or more underscores, `[insert …]`, `[TBC]`, `[TBD]`, and placeholders in
+  capitals such as `[LANDLORD NAME]`. Ordinary brackets ("[Tenant]", "3[a]") aren't blanks.
+
+## 2026-12-17 — Font, size, colour and alignment; the pill's tools as in the owner's picture
+- **The pill holds the tools of the owner's picture** (a text editor's bar: font ⌄, size ⌄, a colour dot, B I U,
+  left / centre / right alignment), and of what it had, only find, undo and redo (owner's call). From the left: find ·
+  undo · redo | the font (its name, in it) ⌄ · the size ("12 pt") ⌄ · the colour (a dot of it in a ring) | B I U |
+  left, centre, right, justified (justified added: legal drafts use it). Each shows what the caret is in, and works
+  on the selection or what is typed next. The change arrows at the ends and the Insert, Format and View menus are
+  gone, and with them today's date, symbols, capitalisation, the change-bars and spelling switches and zoom (the
+  page fits its width; spelling and change bars stay on). Ctrl+\ still clears formatting; the list of changes opens
+  from the panel.
+- **Narrow:** under 680px the pill drops "pt" and shortens the font's name; under 560px the font shows as "Aa" in
+  it and the four alignments fold into one menu; under 470px the dividers go.
+- **Drafts store all of it** (owner's call, "everything in the picture"): a run may carry a font, a size (points)
+  and a colour (six hex digits, as Word writes it) beside bold, italic and underline, and a paragraph an alignment
+  (centre, right, justify; left is the default and left out). Only what differs from the draft's body font and size
+  is kept, and black is no colour, so files that repeat the body font on every run don't come out "formatted".
+  - **The redline:** like bold, a word put in another font, size or colour is shown as taken out and put back. A
+    paragraph aligned differently is a formatting change of all of it: taken out and put back whole. Blocks carry
+    their paragraph's alignment, so Review, the PDF and Word show it.
+  - **Word:** the reader reads each run's own w:rFonts (ascii), w:sz and w:color, and each paragraph's w:jc (not
+    styles); the writer writes them back.
+  - **PDF:** a run's font picks the nearest standard face (Times, Helvetica or Courier); larger text makes its line
+    taller (not under exact line spacing); lines are centred, right-aligned or justified (a paragraph's wrapped lines
+    have their spaces widened; its last line isn't).
+  - **Review and the previews** draw fonts and sizes as they are, and colours on unchanged text only: inserted and
+    deleted text keep the redline's sage and red.
+  - **The editor** sets them with the browser's own commands (fontName, foreColor, justify…; a size goes in as the
+    largest step and is turned into its points) and reads them back from <font> and inline styles.
+  - **A size change undoes with Ctrl+Z** (owner's call), and with the pill's undo and redo. The size command runs
+    in the browser's CSS mode, so the size always lands in a style attribute, which undo puts back exactly; written
+    as `<font size>`, undo left the points behind whenever the browser reused a <font> it had made for a colour or a
+    font. Redo puts back the browser's step rather than the points, so the editor remembers each element's points
+    and restores them after a redo. Rewriting the touched paragraphs with insertHTML was tried and dropped: the
+    browser merged paragraphs and carried one's alignment onto the next.
+  - **A size picked with nothing selected** waits for the next character typed (shown in the pill while the caret
+    stays put), which goes in at that size as one edit; typing carries on in it. Before, the browser's own step 7
+    was left waiting and the text came out huge.
+- **The colours offered** are Word's darker ones: Automatic, dark grey, navy, blue, purple, dark red, orange, dark
+  green. The fonts: the draft's own first, then Times New Roman, Georgia, Garamond, Cambria, Arial, Calibri,
+  Helvetica, Courier New. Sizes 8 to 24 pt, with the draft's own among them.
+
+
+## 2026-12-17 — Filtering the changes folds rows away, not out
+- **A kind turned off in "Show" folds its rows away instead of dropping them** (owner's ask): each row fades and
+  slides 8px left (the way rows come in), then its height closes and the rows below rise into the gap; turned back on,
+  the gap opens first and the row slides back in. The list keeps every change and marks the hidden ones (`inert`,
+  `aria-hidden`), so nothing is remounted; J/K and "1 of 6" still count only what is shown. Shared by Review and
+  Edit (`ChangeItem` in `Changes.tsx`, `.fold` in app.css).
+- **The "N of M hidden" bar folds the same way**, keeping its last count while it goes. With every kind off, the
+  list's tan group closes and "No changes of the kinds selected" fades in.
+- Exits use the quicker exit timing (--t-out fade, then --t-move collapse); entrances --t-move open, then a --t-page
+  fade. All tokens, so reduce motion turns it off.
+
+## 2026-12-17 — Edit saves by itself; Compared with picks the draft
+- **The draft in progress saves by itself, as in Google Docs** (owner's call: "something they don't even need to
+  think about"). It saves 2 seconds after typing stops, and at least every 5 seconds while typing goes on. It also
+  saves on the way out (to Review, back) and when the tab is hidden or closed; then the app writes to the browser's
+  storage at once instead of after its usual 300ms. Nothing is saved until the text differs from the draft it was
+  started from (so opening Edit and leaving makes no draft in progress), and nothing is saved after Finish or
+  Discard. Ctrl+S still saves at once.
+  - **Status** reads "Saves as you type" (a faint dot) before there is anything to save, "Saving…" (an ochre dot,
+    breathing) while a save waits, and "Saved 11:12 am" (sage) after.
+  - **The Save button and the Since saving row are gone**: with saving automatic they only gave something to worry
+    about. The foot is the word count, Discard and Finish; Discard always asks "Discard this draft?", since there is
+    now always a saved draft to drop.
+- **Compared with is a menu of the project's drafts** (owner's call), the Compare screen's own list of a project's
+  drafts (`DraftMenu`, exported from `DraftPage.tsx`; owner's call, "like when selecting a draft in the Compare
+  screen"): each draft's name as on the timeline, "Draft N · date" under it, a tick on the one compared with, opening
+  down from its button with the right edges lined up (place "under"). The draft started from is picked to begin with. Picking another compares the page with it: the heading ("Changes since
+  Draft 1"), the +/− words, the number of changes, the kinds, the list and the bars beside the page. The choice is
+  only for this visit: it starts at the draft started from each time, and Finish still makes the new draft's
+  comparison with that draft. Finish and Discard go by the changes from the draft started from, whichever is shown.
+- **The numbers count to the new draft's** when another is picked: from those shown, or up from nought when there
+  were none, easing out over about half a second (reduced motion: they change at once). While typing they simply
+  change.
+
+## 2026-12-17 — The history read as Git reads a repository's
+Owner's ask: the space below the History timeline on Home should hold more useful information, taking the tools Git
+has for tracking changes over to drafts. Everything already there stays (owner's call: "keep everything"); four
+sections are added under it, and three tools go elsewhere. The reading is in the engine, free of DOM and Node APIs
+(`packages/diff-core/src/history.ts`, `merge.ts`); a paragraph is followed from draft to draft through each round's
+comparison: unchanged, edited or moved.
+- **Reopened Points** (a revert): changes that put back words an earlier round took out, or take out words an earlier
+  round put in, in an edited paragraph or as a whole paragraph. **"Reopened"** (orange) when the earlier change had
+  stood through at least one round in between, so the point looked settled; **"Pushed back"** when it answers the
+  round just before. Settled ones first. Shown from two rounds on.
+- **Search Every Draft** (`git log -S`): how many times some words are in each draft (a column per draft), and each
+  round that put them in or took them out, with the clause and the words around them. Case, curly quotes and spacing
+  don't count; a moved paragraph is not a change.
+- **Who Wrote What** (`git blame`, with `-w`): each clause of the latest draft with the draft its wording is from
+  ("Unchanged since Draft 1", "Wording from Draft 3", "Put in by Draft 2"), with that draft's side, and a bar of how
+  many clauses are in our wording, theirs, or the first draft's. Edits that changed no words (spacing, quotes, number,
+  formatting) leave a clause's wording whose it was. Opening a clause shows it in every draft (`git log -L`), each
+  change marked against the draft before and runs of unchanged drafts on one line.
+  - **"Put back this wording"** (a revert of one clause): the editor opens on the next draft from the latest (or the
+    one already being written from it) with that clause's earlier wording, at that clause. The clause keeps the number
+    it has now.
+- **Drafts and Milestones** (tags): who sent each draft, **Us** (blue) or **Them** (purple), and a milestone typed in
+  or picked from the usual ones (Sent to counterparty, Agreed in principle, Execution version...). Milestones show
+  under the draft's name on the timeline. Stored on the draft (`side`, `milestone` on `ProjectDraft`).
+- **Moved paragraphs** (`--color-moved`), in the engine: a paragraph taken out in one place and put in at another with
+  the same words (its clause number, case, quotes and spacing aside) is a move, each half naming the other
+  (`movedFrom`, `movedTo`). Within one stretch of changes, the paragraphs that stay in order are only renumbered (an
+  edit); the rest have moved. A move's words aren't counted as words put in or taken out. Review tags them "Moved
+  here" / "Moved away" with where the other half is, and the page marks them in purple with a double underline
+  (purple restated on paper, like the other tag colours).
+- **Edits that change no words** (`git diff -w`): an edit that changed only formatting, spacing, quotes, capitals or
+  the clause number is tagged so in the list ("Quotes only", "Number only"...), and Review's Show row has a chip,
+  "No word changed", to hide them. The marks on the page stay.
+- **Combine Markups** (a three-way merge), a fourth action on the Home page: pick the draft both markups were made
+  from and the two markups (the last three drafts to begin with). A clause only one changed takes that change; a
+  clause both edited takes both when their edits touch different words; the same edit by both is taken once; a clause
+  one moved (edited or not) goes where it was moved, with the other's edits. Where edits meet, or one took out a
+  clause the other edited, it is a conflict: the three versions side by side to pick from, or leave it out. Once every
+  conflict is settled, the result opens in the editor as the next draft, compared with the later markup. Clauses
+  combined word by word lose their character formatting.
+
+## 2026-12-17 — The workspace: one space at three distances
+Owner's ask: the UI as it stood "isn't doing it", so reimagine how the pieces fit together (projects, storing drafts,
+comparing new with old, writing the next draft in the app) as something more cohesive, and not a safe version of the
+same. Built as a working trial on the branch `redline-reimagined-workspace`, on top of the engine and the existing
+Review, Edit and history components. **Accepted by the owner the same day** ("better than what I had before"),
+merged into `redline-draft-editor-export`, and the starting point for frontend design from here on. Where it
+differs from an earlier entry about navigation, Home, Compare, Activity or the Timeline page, this one stands.
+
+**The idea.** A draft is a page, and it is the same page everywhere. There is no screen per task (Home, Compare,
+Review, Edit, Timeline, Activity); there is one space looked at from three distances, and moving between them is a
+zoom in which each page travels from where it was to where it is next (a view transition; straight there under
+reduce-motion or without the API).
+- **The Shelf** (every project): each project is a pile of its drafts, the latest on top, with its unread changes and
+  a "Being written" tag. A new project is a drop or a choice of files on the first tile; there is no separate upload
+  page. Most recently touched first.
+- **The Table** (one project): every draft in a row as a page, oldest to newest, and between each two the round's
+  changes drawn as **ribbons**: a page's edge stands for the whole draft top to bottom (by length), and each ribbon
+  runs from where a change was in the earlier draft to where it is in the later. Edits in ochre, additions opening
+  out in sage, removals closing in red, moves crossing in purple. A draft being written sits in the row as a ghost
+  page, and the row ends in the place for the next draft (drop it, choose it, or write it here). One primary button
+  names the next step (carry on writing, else read the latest changes, else write the next draft). The row takes the
+  height that shows every draft at once when it can; longer rows scroll sideways from their latest end and fade at
+  the end that has more. Under it, **The Record**: Clauses in Play, Reopened Points, Search Every Draft, Who Wrote
+  What, and Drafts and Milestones, as tabs.
+- **The Desk** (one draft): the page, with the row shrunk to a **strip** along the foot. Three **lenses** on the same
+  page, which stays where it is when the lens changes (the reading position is carried across):
+  **Read** (the clean draft, its facts and a clause outline), **Compare** (the marked-up page and the list of
+  changes, as Review was) and **Write** (the editor, as Edit was, which makes the next draft from this one).
+  - Compare is against the draft before by default; any earlier draft can be picked ("vs" in the bar, or Shift+click
+    on the strip). Picking a later one swaps the two.
+  - The strip flips drafts by click or by dragging along it; `[` and `]` step, `R` `C` `W` pick the lens.
+  - A draft joins from the strip's "+" (a Word file, written here, or a sample) or by dropping files anywhere, and
+    opens compared with the one before. "Add next draft", once every change is read, opens the same menu.
+  - Finishing a draft in Write makes it the draft on the page, compared with the one it came from.
+- **The bar** along the top: the breadcrumb (Projects › project › draft) is the way out and the only navigation; the
+  lens switch sits in its middle on the Desk; Settings at the end.
+
+**What this replaces.** The sidebar (and with it the design system's sidebar navigation, a knowing departure), the
+Home page with the Crown Fold, the Compare/upload page, the Activity page and the full Timeline page. Their files
+are still in the tree, unused by the shell (`Sidebar`, `ComparePage`, `Activity`, and most of `ProjectHome` and
+`TimelinePage`, which still lend the shell a few small parts); removing them is a clean-up not yet done. Combine
+Markups and Settings are the same pages, opened inside the shell.
+
+**Kept as they were.** The engine, the store and the model (nothing stored changes shape), Review's and Edit's
+panels and pages, export, the history tools, the tokens and component styles. New styles are in
+`apps/web/src/styles/workspace.css`, which uses the existing tokens; the design-system copies are not edited.
+
+**Smaller decisions made on the way.**
+- A draft being written carries no number on the strip or the Table until it is finished. If another draft arrives
+  while one still has the name it was given ("… – Draft 3"), that name moves up with the count.
+- A view arrived at by zoom never plays its own entrance, during the flight or after it.
+- Not built: deleting or reordering drafts, and deleting a project (as before). "Try the Sample Lease" makes a new
+  sample project each time.

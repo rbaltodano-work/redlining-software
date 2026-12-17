@@ -7,12 +7,12 @@
 // The PDF uses the standard Times, Helvetica or Courier faces (nearest to the draft's font) rather than embedding the
 // draft's own, so line breaks are close to Word's but not the same, and characters those faces lack print as "?".
 
-import type { Redline } from '@redline/diff-core';
+import { formatOf, type Redline } from '@redline/diff-core';
 import type { DocFont, PageSetup, ParagraphSpacing } from '@redline/docx';
 import { PDFDocument, StandardFonts, rgb, type Color, type PDFFont, type PDFPage } from 'pdf-lib';
-import { layout, paragraphsOf, type Frame, type LaidPage } from './layout.ts';
+import { alignsOf, layout, paragraphsOf, type Frame, type LaidPage } from './layout.ts';
 
-export { layout, paragraphsOf, type Frame, type LaidPage, type Line, type Measure, type Run } from './layout.ts';
+export { alignsOf, layout, paragraphsOf, type Frame, type LaidPage, type Line, type Measure, type Run } from './layout.ts';
 
 export interface RedlinePdfOptions {
   /** The revised draft's page, font and spacing. A4 with 1-inch margins and Times 12pt when missing. */
@@ -76,13 +76,18 @@ export async function writeRedlinePdf(redline: Redline, o: RedlinePdfOptions): P
   const after = o.spacing?.afterPt ?? 0;
 
   const pdf = await PDFDocument.create();
-  const [regularName, boldName, italicName, boldItalicName] = FACES[faceFor(o.font?.family)];
-  const body = await pdf.embedFont(regularName);
-  const bold = await pdf.embedFont(boldName);
-  const italic = await pdf.embedFont(italicName);
-  const boldItalic = await pdf.embedFont(boldItalicName);
-  /** The face a run's formatting calls for. */
-  const faceOf = (fmt = '') => (fmt.includes('b') ? (fmt.includes('i') ? boldItalic : bold) : fmt.includes('i') ? italic : body);
+  // Every standard face, regular, bold, italic and bold italic: a run's own font picks its family.
+  const faces = {} as Record<Face, PDFFont[]>;
+  for (const face of Object.keys(FACES) as Face[]) faces[face] = await Promise.all(FACES[face].map((f) => pdf.embedFont(f)));
+  const bodyFace = faceFor(o.font?.family);
+  const [body, bold] = faces[bodyFace] as [PDFFont, PDFFont];
+  /** The face a run's formatting (diff-core's formatKey) calls for: its own font's family or the body's, bold, italic. */
+  const faceOf = (fmt = '') => {
+    const f = formatOf(fmt);
+    return faces[f.font ? faceFor(f.font) : bodyFace][(f.bold ? 1 : 0) + (f.italic ? 2 : 0)]!;
+  };
+  /** The size a run's formatting calls for. */
+  const sizeOf = (fmt = '') => formatOf(fmt).sizePt ?? size;
   const small = await pdf.embedFont(StandardFonts.Helvetica);
   const plain = printable(body);
   const plainSmall = printable(small);
@@ -122,14 +127,23 @@ export async function writeRedlinePdf(redline: Redline, o: RedlinePdfOptions): P
     headY += 4 + Math.max(18, lineHeight);
   }
 
-  const frame: Frame = { width: textWidth, top: m.top, bottom: H - m.bottom, firstTop: headY, lineHeight, after };
+  const frame: Frame = {
+    width: textWidth,
+    top: m.top,
+    bottom: H - m.bottom,
+    firstTop: headY,
+    lineHeight,
+    // Larger text makes its line taller, as in Word (but not under exact line spacing).
+    lineHeightOf: o.spacing?.lineExactPt ? undefined : (fmt) => sizeOf(fmt) * single * (o.spacing?.lineMultiple ?? 1),
+    after,
+  };
   const paragraphs = paragraphsOf(redline.blocks).map((ps) => ps.map((p) => ({ ...p, text: plain(p.text.replace(/\t/g, '    ')) })));
-  const pages = layout(paragraphs, frame, (t, fmt) => faceOf(fmt).widthOfTextAtSize(t, size));
+  const pages = layout(paragraphs, frame, (t, fmt) => faceOf(fmt).widthOfTextAtSize(t, sizeOf(fmt)), alignsOf(redline.blocks));
 
   pages.forEach((laid, i) => {
     const page = pdf.addPage([W, H]);
     if (i === 0) headOps.forEach((op) => op(page));
-    drawLines(page, laid, { left: m.left, height: H, size, lineHeight, faceOf });
+    drawLines(page, laid, { left: m.left, height: H, size, faceOf, sizeOf });
     // Foot: the caller's line on the left, the page number on the right, halfway down the bottom margin.
     const footY = Math.max(18, m.bottom / 2) - 3;
     const label = `Page ${i + 1} of ${pages.length}`;
@@ -154,24 +168,32 @@ export async function writeRedlinePdf(redline: Redline, o: RedlinePdfOptions): P
 function drawLines(
   page: PDFPage,
   laid: LaidPage,
-  g: { left: number; height: number; size: number; lineHeight: number; faceOf: (fmt?: string) => PDFFont },
+  g: { left: number; height: number; size: number; faceOf: (fmt?: string) => PDFFont; sizeOf: (fmt?: string) => number },
 ) {
-  const { left, height, size, lineHeight, faceOf } = g;
-  const fillH = Math.min(lineHeight, size * 1.2);
+  const { left, height, faceOf, sizeOf } = g;
   for (const line of laid.lines) {
-    const baseline = height - (line.top + lineHeight / 2 + size * 0.28);
-    const fillY = height - (line.top + (lineHeight + fillH) / 2);
+    const lineHeight = line.height;
+    // One baseline for the line, set by its largest text.
+    const big = Math.max(g.size, ...line.runs.map((r) => sizeOf(r.fmt)));
+    const baseline = height - (line.top + lineHeight / 2 + big * 0.28);
+    const gap = line.spaceGap ?? 0;
     if (line.changed) {
       page.drawRectangle({ x: left - 14, y: height - line.top - lineHeight, width: 1.5, height: lineHeight, color: BAR });
     }
     for (const run of line.runs) {
       const x = left + run.x;
+      const size = sizeOf(run.fmt);
+      const fillH = Math.min(lineHeight, size * 1.2);
+      // The highlight centred on this run's own text, on the line's shared baseline.
+      const fillY = baseline + size * 0.28 - fillH / 2;
       if (run.kind === 'insert') {
         page.drawRectangle({ x, y: fillY, width: run.width, height: fillH, color: INS_FILL, opacity: INS_FILL_OPACITY });
       } else if (run.kind === 'delete') {
         page.drawRectangle({ x, y: fillY, width: run.width, height: fillH, color: DEL_FILL, opacity: DEL_FILL_OPACITY });
       }
-      const color = run.kind === 'insert' ? INS_TEXT : run.kind === 'delete' ? DEL_TEXT : INK;
+      const f = formatOf(run.fmt ?? '');
+      // Changed text keeps the redline's colours; unchanged text its own.
+      const color = run.kind === 'insert' ? INS_TEXT : run.kind === 'delete' ? DEL_TEXT : f.color ? hex(`#${f.color}`) : INK;
       const font = faceOf(run.fmt);
       // Each word at its own measured place: viewers draw the standard faces with their own near-alike fonts, whose
       // widths drift over a long run and would close the gap before a highlight. Each word carries its trailing space,
@@ -179,12 +201,13 @@ function drawLines(
       let wx = x;
       for (const token of run.text.match(/^\s+|\S+\s*/g) ?? []) {
         if (/\S/.test(token)) page.drawText(token, { x: wx, y: baseline, size, font, color });
-        wx += font.widthOfTextAtSize(token, size);
+        wx += font.widthOfTextAtSize(token, size) + (/\s$/.test(token) ? gap : 0);
       }
-      if (run.fmt?.includes('u')) {
+      if (f.underline) {
         // Under the text, not its trailing space.
         const y = baseline - size * 0.12;
-        const w = font.widthOfTextAtSize(run.text.replace(/\s+$/, ''), size);
+        const trimmed = run.text.replace(/\s+$/, '');
+        const w = font.widthOfTextAtSize(trimmed, size) + gap * (trimmed.match(/\s+/g)?.length ?? 0);
         page.drawLine({ start: { x, y }, end: { x: x + w, y }, thickness: Math.max(0.5, size * 0.05), color });
       }
       if (run.kind === 'delete') {

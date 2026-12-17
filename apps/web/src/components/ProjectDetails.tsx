@@ -1,10 +1,12 @@
 // Below the fold on a project's Home tab: where the project stands in more detail. The drafts on their timeline (as
-// on History), the drafts in progress (written here, saved, not finished), what the latest draft changed clause by clause (with a bar of how the changes split), every round with bars sized to its changes, and the clauses that keep changing. Each part rises in
-// a short stagger after the other when the fold is passed (ProjectHome).
+// on History), the drafts in progress (written here, saved, not finished), what the latest draft changed clause by clause (with a bar of how the changes split), every round with bars sized to its changes, and the clauses that keep changing. Then the history read as Git reads a repository's
+// (HistoryTools): points reopened, a search of every draft, who sent each draft, and who wrote each clause with its
+// wording in every draft. Each part rises in a short stagger after the other when the fold is passed (ProjectHome).
 import { compareDocuments, summarizeChanges, type ChangeSummary, type Redline } from '@redline/diff-core';
 import { ArrowRight, Pencil } from 'lucide-react';
 import { memo, useMemo } from 'react';
-import { changeCount, dayNumber, formatDay, formatSaved, type Project, type ProjectDraft, type Run } from '../model.ts';
+import { changeCount, dayNumber, formatDay, formatSaved, type DraftSide, type Project, type ProjectDraft, type Run } from '../model.ts';
+import { DraftSides, ReopenedPoints, SearchDrafts, WhoWroteWhat } from './HistoryTools.tsx';
 import { shortName, TimelinePage } from './TimelinePage.tsx';
 import { formatCount, plural } from './ui.tsx';
 
@@ -27,12 +29,19 @@ export const ProjectDetails = memo(function ProjectDetails({
   onSetDate,
   onAddDraft,
   onContinue,
+  onSetDraft,
+  onRestore,
   revealed = true,
 }: {
   project: Project;
   runs: Run[];
   onReview: () => void;
-  onOpenPair: (original: ProjectDraft, revised: ProjectDraft) => void;
+  /** A comparison of two drafts, at one of its changes if `block` is given. */
+  onOpenPair: (original: ProjectDraft, revised: ProjectDraft, block?: number) => void;
+  /** Sets who sent a draft, or its milestone. */
+  onSetDraft: (draftId: number, info: { side?: DraftSide | null; milestone?: string }) => void;
+  /** The editor on the latest draft, with one paragraph's wording put back as an earlier draft had it. */
+  onRestore: (paragraph: number, text: string) => void;
   onSetDate: (draftId: number, iso: string) => void;
   onAddDraft: () => void;
   /** Back to writing a draft in progress, by the draft it was started from. */
@@ -62,6 +71,13 @@ export const ProjectDetails = memo(function ProjectDetails({
         .reverse(),
     [project.inProgress, drafts],
   );
+  const docs = useMemo(() => drafts.map((d) => d.doc), [drafts]);
+  const redlines = useMemo(() => rounds.map((r) => r.redline), [rounds]);
+  const openRound = (round: number, block: number) => {
+    const a = drafts[round];
+    const b = drafts[round + 1];
+    if (a && b) onOpenPair(a, b, block);
+  };
   const name = (d: ProjectDraft) => shortName(d.name, project.name);
   const first = drafts[0];
   const latest = drafts.at(-1);
@@ -257,6 +273,11 @@ export const ProjectDetails = memo(function ProjectDetails({
           </ul>
         </section>
       )}
+
+      <ReopenedPoints project={project} docs={docs} redlines={redlines} onOpen={openRound} />
+      <SearchDrafts project={project} docs={docs} redlines={redlines} onOpen={openRound} />
+      <WhoWroteWhat project={project} docs={docs} redlines={redlines} onOpen={openRound} onRestore={onRestore} />
+      <DraftSides project={project} onSetDraft={onSetDraft} />
     </>
   );
 });

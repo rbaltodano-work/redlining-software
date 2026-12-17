@@ -4,7 +4,7 @@
 // Known gaps (see docs/decisions.md): automatic list numbering ("1.", "(a)") is not in the text yet,
 // headers, footers, footnotes and comments are skipped, and existing tracked changes are read as if accepted.
 
-import { normalizeRuns, type DocumentText, type Paragraph, type TextRun } from '@redline/diff-core';
+import { normalizeRuns, type Align, type DocumentText, type Paragraph, type TextRun } from '@redline/diff-core';
 import { DOMParser, type Element, type Node } from '@xmldom/xmldom';
 import { strFromU8, unzipSync } from 'fflate';
 
@@ -83,16 +83,17 @@ export function readDocx(bytes: Uint8Array): DocxDocument {
   if (!body) throw new DocxReadError('The file is damaged: Word’s document text couldn’t be found inside it.');
 
   const paragraphs: Paragraph[] = [];
+  const font = readFont(files);
   const all = body.getElementsByTagNameNS(W, 'p');
   for (let i = 0; i < all.length; i++) {
     const p = all[i];
     if (!p) continue;
-    const para = paragraphContent(p);
+    const para = paragraphContent(p, font);
     // Blank paragraphs are layout, not content; dropping them keeps spacing edits out of the redline.
     if (para.text.trim() !== '') paragraphs.push(para);
   }
   const styles = parseXml(files['word/styles.xml']);
-  const doc: DocxDocument = { paragraphs, font: readFont(files), spacing: readSpacing(styles), saved: readSaved(files) };
+  const doc: DocxDocument = { paragraphs, font, spacing: readSpacing(styles), saved: readSaved(files) };
   const page = readPage(body);
   if (page) doc.page = page;
   return doc;
@@ -242,7 +243,8 @@ function childNS(parent: Element, ns: string, localName: string): Element | unde
 type Format = Omit<TextRun, 'text'>;
 const OFF = new Set(['0', 'false', 'off', 'none']);
 
-/** A run's own bold, italic and underline (w:rPr), on top of what it sits in. Formatting from styles isn't read. */
+/** A run's own bold, italic, underline, font, size and colour (w:rPr), on top of what it sits in. Formatting from
+ * styles isn't read; a theme font is taken as the body font. */
 function runFormat(r: Element, outer: Format): Format {
   const rPr = childNS(r, W, 'rPr');
   if (!rPr) return outer;
@@ -259,14 +261,38 @@ function runFormat(r: Element, outer: Format): Format {
   if (b !== undefined) f.bold = b;
   if (i !== undefined) f.italic = i;
   if (u !== undefined) f.underline = u;
+  const family = childNS(rPr, W, 'rFonts')?.getAttributeNS(W, 'ascii');
+  if (family) f.font = family;
+  const halfPoints = Number(childNS(rPr, W, 'sz')?.getAttributeNS(W, 'val') ?? '');
+  if (halfPoints > 0) f.sizePt = halfPoints / 2;
+  const color = childNS(rPr, W, 'color')?.getAttributeNS(W, 'val') ?? '';
+  if (/^[0-9a-f]{6}$/i.test(color)) f.color = color.toUpperCase();
+  else if (color.toLowerCase() === 'auto') delete f.color;
   return f;
 }
 
-/** Text of one w:p, with its runs' bold, italic and underline, without the text of paragraphs nested inside it
- * (text boxes), which are read on their own. */
-function paragraphContent(p: Element): Paragraph {
+/** A paragraph's alignment (w:jc), when not left. */
+function paragraphAlign(p: Element): Align | undefined {
+  const pPr = childNS(p, W, 'pPr');
+  const v = (pPr && childNS(pPr, W, 'jc')?.getAttributeNS(W, 'val')) || '';
+  if (v === 'center') return 'center';
+  if (v === 'right' || v === 'end') return 'right';
+  if (v === 'both' || v === 'distribute') return 'justify';
+  return undefined;
+}
+
+/** Text of one w:p, with its runs' formatting and its alignment, without the text of paragraphs nested inside it
+ * (text boxes), which are read on their own. A run's font, size and colour are left out where they are the body's
+ * own (many files repeat them on every run), so they don't show as formatting, or as changes between two drafts. */
+function paragraphContent(p: Element, body: DocFont = {}): Paragraph {
   const runs: TextRun[] = [];
-  const add = (text: string, f: Format) => runs.push({ text, ...f });
+  const add = (text: string, f: Format) => {
+    const run: TextRun = { text, ...f };
+    if (run.font && run.font.toLowerCase() === (body.family ?? '').toLowerCase()) delete run.font;
+    if (run.sizePt && run.sizePt === body.sizePt) delete run.sizePt;
+    if (run.color === '000000') delete run.color;
+    runs.push(run);
+  };
   const walk = (node: Node, f: Format) => {
     for (let child = node.firstChild; child; child = child.nextSibling) {
       if (child.nodeType !== ELEMENT_NODE) continue;
@@ -306,5 +332,6 @@ function paragraphContent(p: Element): Paragraph {
   walk(p, {});
   const text = runs.map((r) => r.text).join('');
   const tidy = normalizeRuns(runs);
-  return tidy ? { text, runs: tidy } : { text };
+  const align = paragraphAlign(p);
+  return { text, ...(tidy && { runs: tidy }), ...(align && { align }) };
 }

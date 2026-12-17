@@ -40,7 +40,8 @@ function sideItems(blocks: Block[], side: Side): DocItem[] {
         ? 'originalIndex' in block ? block.originalIndex : null
         : 'revisedIndex' in block ? block.revisedIndex : null;
     if (index === null) return [];
-    return [{ block: i, number: index + 1, changed: block.kind !== 'equal', content: <SideText block={block} side={side} /> }];
+    // An edited paragraph's alignment is the revised draft's; the original's side shows it too.
+    return [{ block: i, number: index + 1, changed: block.kind !== 'equal', align: block.align, content: <SideText block={block} side={side} /> }];
   });
 }
 
@@ -205,6 +206,7 @@ export function StackView({
         block: i,
         number: 'revisedIndex' in block ? block.revisedIndex + 1 : null,
         changed: block.kind !== 'equal',
+        align: block.align,
         content: <BlockText block={block} />,
       })),
     [blocks],

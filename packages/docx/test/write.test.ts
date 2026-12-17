@@ -90,5 +90,24 @@ describe('writeRedlineDocx', () => {
     expect(body).toContain('<w:rPr><w:i/><w:u w:val="single"/></w:rPr>');
     expect(readDocx(out).paragraphs).toEqual(after.paragraphs);
   });
-});
 
+  it('writes font, size, colour and alignment, and reads them back', () => {
+    const before: DocumentText = { paragraphs: [{ text: 'EQUIPMENT LEASE' }, { text: 'Rent is due monthly.' }] };
+    const after: DocumentText = {
+      paragraphs: [
+        { text: 'EQUIPMENT LEASE', align: 'center' },
+        {
+          text: 'Rent is due monthly.',
+          align: 'justify',
+          runs: [{ text: 'Rent', font: 'Arial', sizePt: 14, color: 'C00000', bold: true }, { text: ' is due monthly.' }],
+        },
+      ],
+    };
+    const out = writeRedlineDocx(compareDocuments(before, after), { author: 'Redline', date: when });
+    const body = strFromU8(unzipSync(out)['word/document.xml']!);
+    expect(body).toContain('<w:jc w:val="center"/>');
+    expect(body).toContain('<w:jc w:val="both"/>');
+    expect(body).toContain('<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/><w:color w:val="C00000"/><w:sz w:val="28"/>');
+    expect(readDocx(out).paragraphs).toEqual(after.paragraphs);
+  });
+});

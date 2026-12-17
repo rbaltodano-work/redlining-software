@@ -6,10 +6,10 @@
 // which draft the page is and how recent; beside the button, what it changed since the one before (opening Review);
 // behind the page, the earlier drafts' edges, one per draft.
 import { compareDocuments } from '@redline/diff-core';
-import { ArrowDown, ArrowRight, Columns2, FilePlus, ListChecks } from 'lucide-react';
+import { ArrowDown, ArrowRight, Columns2, FilePlus, GitMerge, ListChecks } from 'lucide-react';
 import type { CSSProperties, RefObject } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { changeCount, dayNumber, formatDay, type Project, type ProjectDraft, type Run } from '../model.ts';
+import { changeCount, dayNumber, formatDay, type DraftSide, type Project, type ProjectDraft, type Run } from '../model.ts';
 import { PageSheet } from './DraftPage.tsx';
 import { EditableName, leave, mark, show } from './ProjectHeader.tsx';
 import { ProjectDetails } from './ProjectDetails.tsx';
@@ -28,11 +28,18 @@ export function ProjectHome({
   onReview,
   onAddDraft,
   onCompareExisting,
+  onCombine,
+  onSetDraft,
+  onRestore,
 }: {
   project: Project;
   runs: Run[];
-  /** The comparison of two drafts (a stretch of the timeline). */
-  onOpenPair: (original: ProjectDraft, revised: ProjectDraft) => void;
+  /** The comparison of two drafts (a stretch of the timeline), at one of its changes if `block` is given. */
+  onOpenPair: (original: ProjectDraft, revised: ProjectDraft, block?: number) => void;
+  /** Two markups of the same draft, combined into the next draft (MergePage). */
+  onCombine: () => void;
+  onSetDraft: (draftId: number, info: { side?: DraftSide | null; milestone?: string }) => void;
+  onRestore: (paragraph: number, text: string) => void;
   /** Back to writing a draft in progress, by the draft it was started from. */
   onContinue: (baseId: number) => void;
   onSetDate: (draftId: number, iso: string) => void;
@@ -52,6 +59,7 @@ export function ProjectHome({
     { label: 'Review Draft', Icon: ListChecks, onClick: onReview, disabled: !canReview },
     { label: 'Add New Draft', Icon: FilePlus, onClick: onAddDraft, disabled: false },
     { label: 'Compare Existing', Icon: Columns2, onClick: onCompareExisting, disabled: !canReview },
+    { label: 'Combine Markups', Icon: GitMerge, onClick: onCombine, disabled: project.drafts.length < 3 },
   ];
   const scroller = useRef<HTMLElement>(null);
   const hero = useRef<HTMLDivElement>(null);
@@ -165,7 +173,7 @@ export function ProjectHome({
           </button>
         </div>
         <section className={`project-home-details${revealed ? ' revealed' : ''}`} ref={details} aria-label="Project details">
-          {(built || revealed) && <ProjectDetails project={project} runs={runs} onReview={onReview} onOpenPair={onOpenPair} onSetDate={onSetDate} onAddDraft={onAddDraft} onContinue={onContinue} revealed={revealed} />}
+          {(built || revealed) && <ProjectDetails project={project} runs={runs} onReview={onReview} onOpenPair={onOpenPair} onSetDate={onSetDate} onAddDraft={onAddDraft} onContinue={onContinue} onSetDraft={onSetDraft} onRestore={onRestore} revealed={revealed} />}
         </section>
       </section>
       <PageDots ref={dots} onFirst={fold.back} onNext={fold.pass} />
@@ -193,7 +201,7 @@ function PageDots({ ref, onFirst, onNext }: { ref: RefObject<HTMLDivElement | nu
  * The description, typed into in place like the name: a click puts the caret in the text, with no box around it.
  * Enter or leaving it saves (Shift+Enter breaks the line); Escape puts it back. Empty, it shows a faint prompt.
  */
-function EditableDescription({ text, onChange }: { text: string; onChange: (text: string) => void }) {
+export function EditableDescription({ text, onChange }: { text: string; onChange: (text: string) => void }) {
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const el = ref.current;

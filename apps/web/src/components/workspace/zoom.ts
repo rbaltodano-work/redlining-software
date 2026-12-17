@@ -1,0 +1,23 @@
+// Zooming between the Shelf, the Table and the Desk: one view transition, in which each draft's page travels from
+// where it was drawn to where the next view draws it (workspace.css names them while `.ws-zoom` is on <html>).
+
+import { useState } from 'react';
+import { flushSync } from 'react-dom';
+
+/** Changes the view with the pages carried across. Without view transitions, or with motion reduced, it just changes. */
+export function zoom(update: () => void) {
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
+  const root = document.documentElement;
+  root.classList.add('ws-zoom');
+  const t = document.startViewTransition(() => flushSync(update));
+  void t.finished.finally(() => root.classList.remove('ws-zoom'));
+}
+
+/**
+ * Whether this view was arrived at by a zoom: fixed when it mounts, for as long as it is up. What landed by flight
+ * never plays its own entrance, during the flight or (as it would if the flag lifted with the flight) after it.
+ */
+export function useFlown(): boolean {
+  const [flown] = useState(() => document.documentElement.classList.contains('ws-zoom'));
+  return flown;
+}

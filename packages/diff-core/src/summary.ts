@@ -1,7 +1,8 @@
 // One-line summaries of a redline's changes, for activity feeds and notifications: which clause changed and the
 // first words taken out and put in ("2. Term: thirty-six (36) → forty-eight (48)").
 
-import type { Redline, Segment } from './index.ts';
+import type { Block, Redline, Segment } from './index.ts';
+import { evenQuotes } from './text.ts';
 
 export interface ChangeSummary {
   kind: 'modify' | 'insert' | 'delete';
@@ -15,7 +16,14 @@ export interface ChangeSummary {
   removed: string;
   /** Words put in: an edit's first changed words, or the start of an added paragraph. Empty if none. */
   added: string;
+  /** A paragraph moved, not added or removed: the other half's block, and its paragraph number (from 1) in the other draft. */
+  moved?: { block: number; paragraph: number };
+  /** An edit that changes nothing a reader would: only spacing, quotes, capitals, the clause number or formatting. */
+  noise?: Noise;
 }
+
+/** What an edit changed when it changed no words (see `noiseOf`). */
+export type Noise = 'formatting' | 'spacing' | 'quotes' | 'case' | 'numbering';
 
 export interface SummaryOptions {
   /** Longest excerpt, in characters, before it is cut at a word and ends in “…”. Default 60. */
@@ -40,6 +48,7 @@ export function summarizeChanges(redline: Redline, options: SummaryOptions = {})
           clause: clauseHeading(revisedText)?.label ?? null,
           removed: clip(removed, max),
           added: clip(added, max),
+          ...(noiseOf(block) && { noise: noiseOf(block)! }),
         });
         return;
       }
@@ -47,6 +56,8 @@ export function summarizeChanges(redline: Redline, options: SummaryOptions = {})
       case 'delete': {
         const heading = clauseHeading(block.text);
         const body = clip(heading ? block.text.slice(heading.length) : block.text, max);
+        const other = block.kind === 'insert' ? block.movedFrom : block.movedTo;
+        const partner = other === undefined ? undefined : redline.blocks[other];
         out.push({
           kind: block.kind,
           block: index,
@@ -54,6 +65,10 @@ export function summarizeChanges(redline: Redline, options: SummaryOptions = {})
           clause: heading?.label ?? null,
           removed: block.kind === 'delete' ? body : '',
           added: block.kind === 'insert' ? body : '',
+          ...(partner &&
+            (partner.kind === 'insert' || partner.kind === 'delete') && {
+              moved: { block: other!, paragraph: (partner.kind === 'insert' ? partner.revisedIndex : partner.originalIndex) + 1 },
+            }),
         });
         return;
       }
@@ -100,6 +115,31 @@ function firstChange(segments: Segment[]): { removed: string; added: string } {
 // "2. Term." · "15A. Early termination." · "3.1 Payment:" — a clause number, then a short heading starting with a
 // capital and ending at the first full stop or colon.
 const HEADING = /^\s*(\d+[A-Za-z]?(?:\.\d+)*)\.?\s+(\p{Lu}[^.:]{0,48}?)[.:](?=\s|$)/u;
+
+/** A paragraph's clause number and heading as written ("2. Term"), or null if it doesn't start with one. */
+export function clauseOf(text: string): string | null {
+  return clauseHeading(text)?.label ?? null;
+}
+
+/**
+ * What an edited paragraph changed, when no words changed: its formatting or alignment only, its spacing, its quotes
+ * or dashes (curly for straight), its capitals, or its clause number. Null for an edit of its words, or another block.
+ * Each test allows what the ones before it did, so the answer is the least that explains the edit.
+ */
+export function noiseOf(block: Block): Noise | null {
+  if (block.kind !== 'modify') return null;
+  const a = block.segments.filter((s) => s.kind !== 'insert').map((s) => s.text).join('');
+  const b = block.segments.filter((s) => s.kind !== 'delete').map((s) => s.text).join('');
+  if (a === b) return 'formatting';
+  const spaced = (t: string) => t.replace(/\s+/g, ' ').trim();
+  if (spaced(a) === spaced(b)) return 'spacing';
+  const quoted = (t: string) => evenQuotes(spaced(t));
+  if (quoted(a) === quoted(b)) return 'quotes';
+  if (quoted(a).toLowerCase() === quoted(b).toLowerCase()) return 'case';
+  const unnumbered = (t: string) => quoted(t).toLowerCase().replace(/^\s*\d+[A-Za-z]?(?:\.\d+)*\.?\s+/, '');
+  if (unnumbered(a) === unnumbered(b) && /^\s*\d/.test(a) && /^\s*\d/.test(b)) return 'numbering';
+  return null;
+}
 
 function clauseHeading(text: string): { label: string; length: number } | null {
   const m = HEADING.exec(text);

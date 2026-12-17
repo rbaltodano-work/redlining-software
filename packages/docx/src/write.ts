@@ -6,7 +6,7 @@
 // Bold, italic and underline are written as each run's own formatting. Not reproduced (the reader doesn't keep them
 // yet): paragraph formatting, list numbering, headers and footers.
 
-import type { Block, Redline, SegmentKind, TextRun } from '@redline/diff-core';
+import type { Align, Block, Redline, SegmentKind, TextRun } from '@redline/diff-core';
 import { strToU8, zipSync } from 'fflate';
 import type { DocFont, PageSetup, ParagraphSpacing } from './index.ts';
 
@@ -53,13 +53,13 @@ function documentXml(redline: Redline, o: RedlineDocxOptions): string {
 function paragraph(block: Block, mark: () => string): string {
   switch (block.kind) {
     case 'equal':
-      return `<w:p>${runs('equal', block, mark)}</w:p>`;
+      return `<w:p>${pPr(block.align)}${runs('equal', block, mark)}</w:p>`;
     case 'insert':
-      return `<w:p><w:pPr><w:rPr><w:ins ${mark()}/></w:rPr></w:pPr>${runs('insert', block, mark)}</w:p>`;
+      return `<w:p>${pPr(block.align, `<w:ins ${mark()}/>`)}${runs('insert', block, mark)}</w:p>`;
     case 'delete':
-      return `<w:p><w:pPr><w:rPr><w:del ${mark()}/></w:rPr></w:pPr>${runs('delete', block, mark)}</w:p>`;
+      return `<w:p>${pPr(block.align, `<w:del ${mark()}/>`)}${runs('delete', block, mark)}</w:p>`;
     case 'modify':
-      return `<w:p>${block.segments.map((s) => runs(s.kind, s, mark)).join('')}</w:p>`;
+      return `<w:p>${pPr(block.align)}${block.segments.map((s) => runs(s.kind, s, mark)).join('')}</w:p>`;
   }
 }
 
@@ -85,10 +85,22 @@ function runs(kind: SegmentKind, part: { text: string; runs?: TextRun[] }, mark:
   return out;
 }
 
-const runProps = (r: TextRun) =>
-  r.bold || r.italic || r.underline
-    ? `<w:rPr>${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}</w:rPr>`
-    : '';
+const JC: Record<Align, string> = { center: 'center', right: 'right', justify: 'both' };
+/** A paragraph's properties: its alignment (w:jc), and the paragraph mark's change (in w:rPr, which comes after). */
+const pPr = (align: Align | undefined, markChange = '') =>
+  align || markChange ? `<w:pPr>${align ? `<w:jc w:val="${JC[align]}"/>` : ''}${markChange ? `<w:rPr>${markChange}</w:rPr>` : ''}</w:pPr>` : '';
+
+/** A run's properties, in the order Word's schema wants them: font, bold, italic, colour, size, underline. */
+function runProps(r: TextRun): string {
+  let p = '';
+  if (r.font) p += `<w:rFonts w:ascii="${attr(r.font)}" w:hAnsi="${attr(r.font)}" w:cs="${attr(r.font)}"/>`;
+  if (r.bold) p += '<w:b/>';
+  if (r.italic) p += '<w:i/>';
+  if (r.color) p += `<w:color w:val="${attr(r.color)}"/>`;
+  if (r.sizePt) p += `<w:sz w:val="${Math.round(r.sizePt * 2)}"/><w:szCs w:val="${Math.round(r.sizePt * 2)}"/>`;
+  if (r.underline) p += '<w:u w:val="single"/>';
+  return p ? `<w:rPr>${p}</w:rPr>` : '';
+}
 
 const twips = (pt: number) => Math.round(pt * 20);
 
