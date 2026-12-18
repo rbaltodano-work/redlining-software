@@ -13,7 +13,7 @@ export type PanelMode = 'review' | 'edit';
 export type Lens = 'read' | 'triage' | 'compare' | 'write';
 
 /**
- * What the lens on screen offers the Desk around it, so the lens switch and the draft strip can move the reader
+ * What the lens on screen offers the Desk around it, so the lens switch and the `[` `]` keys can move the reader
  * without losing their place: where the reader is now, and leaving (the panel's sections go out first, then `then`
  * runs with where the reader was).
  */
@@ -38,6 +38,12 @@ export interface Anchor {
 const LEAVE_STAGGER = 25;
 const LEAVE_SECTIONS = 5;
 
+/** How long leaving takes: until the last of the panel's sections has gone. */
+export function leaveMs() {
+  const out = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-out')) || 160;
+  return out + LEAVE_STAGGER * (LEAVE_SECTIONS - 1);
+}
+
 /**
  * Leaving one mode for the other: `leaving` turns on (app.css .review.leaving: the panel's sections, and Review's
  * floating button, sink and fade out), then `then` runs once they're gone and the other mode comes in. At once under
@@ -51,8 +57,7 @@ export function useLeave(): [boolean, (then: () => void) => void] {
     if (timer.current) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return then();
     setLeaving(true);
-    const out = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-out')) || 160;
-    timer.current = window.setTimeout(then, out + LEAVE_STAGGER * (LEAVE_SECTIONS - 1));
+    timer.current = window.setTimeout(then, leaveMs());
   }
   return [leaving, leave];
 }

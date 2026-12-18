@@ -14,6 +14,7 @@ import { changeCount, dayNumber, formatDay, formatSaved, type DraftDate, type Dr
 import { PageSheet } from './DraftPage.tsx';
 import { DocPane, type DocItem } from './Pages.tsx';
 import { Styled } from './RedlineView.tsx';
+import { useTipPresence } from './tipPresence.ts';
 import { formatCount, plural } from './ui.tsx';
 
 /** A dot's size (CSS --dot). Dots sit by date; two closer than this plus 8px (drafts of the same day) are pushed
@@ -152,6 +153,7 @@ export function TimelinePage({
   const [peek, setPeek] = useState<{ draft: ProjectDraft; x: number; y: number } | null>(null);
   const [tip, setTip] = useState<{ draft: ProjectDraft; x: number; y: number } | null>(null);
   const tipHide = useRef(0);
+  const tipShow = useTipPresence(tip);
   useEffect(() => () => window.clearTimeout(tipHide.current), []);
   const [open, setOpen] = useState<ProjectDraft | null>(null);
 
@@ -322,7 +324,9 @@ export function TimelinePage({
       </div>
 
       {peek && <Peek draft={peek.draft} x={peek.x} y={peek.y} />}
-      {tip && <Tip draft={tip.draft} segment={into.get(tip.draft.id)} x={tip.x} y={tip.y} />}
+      {tipShow.shown && (
+        <Tip draft={tipShow.shown.draft} segment={into.get(tipShow.shown.draft.id)} x={tipShow.shown.x} y={tipShow.shown.y} leaving={tipShow.leaving} />
+      )}
       {open && (
         <DraftViewer
           draft={drafts.find((d) => d.id === open.id) ?? open}
@@ -475,11 +479,14 @@ function Tip({
   segment,
   x,
   y,
+  leaving,
 }: {
   draft: ProjectDraft;
   segment: { redline: Redline } | undefined;
   x: number;
   y: number;
+  /** Fading out (useTipPresence). */
+  leaving: boolean;
 }) {
   const stats = segment?.redline.stats;
   const ref = useRef<HTMLDivElement>(null);
@@ -505,7 +512,7 @@ function Tip({
     return () => cancelAnimationFrame(raf);
   }, []);
   return createPortal(
-    <div className="timeline-tip" ref={ref} aria-hidden="true">
+    <div className={leaving ? 'timeline-tip leaving' : 'timeline-tip'} ref={ref} aria-hidden="true">
       <span className="timeline-diff first">
         {!stats ? (
           'First draft'

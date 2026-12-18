@@ -85,7 +85,7 @@ export function SettingsPage({ onStartOver }: { onStartOver: () => void }) {
         </section>
       </div>
       <span
-        className={docTip.at ? 'cursor-tip shown' : 'cursor-tip'}
+        className={docTip.on ? 'cursor-tip shown' : 'cursor-tip'}
         style={{ left: docTip.at?.x ?? 0, top: docTip.at?.y ?? 0 }}
         aria-hidden="true"
       >
@@ -100,23 +100,30 @@ export function SettingsPage({ onStartOver }: { onStartOver: () => void }) {
  * picture of the tip: screen readers get the same text through aria-describedby.
  */
 function useCursorTip() {
+  // Where it is, kept when it's put away so it fades out in place rather than from the window's corner.
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [on, setOn] = useState(false);
+  const show = (x: number, y: number) => {
+    setAt({ x, y });
+    setOn(true);
+  };
   const follow = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
-    setAt({ x: e.clientX + 14, y: e.clientY + 18 });
+    show(e.clientX + 14, e.clientY + 18);
   };
   return {
     at,
+    on,
     props: {
       onPointerEnter: follow,
       onPointerMove: follow,
-      onPointerLeave: () => setAt(null),
+      onPointerLeave: () => setOn(false),
       onFocus: (e: FocusEvent<HTMLElement>) => {
         if (!e.target.matches(':focus-visible')) return;
         const box = e.currentTarget.getBoundingClientRect();
-        setAt({ x: box.left + 12, y: box.bottom + 6 });
+        show(box.left + 12, box.bottom + 6);
       },
-      onBlur: () => setAt(null),
+      onBlur: () => setOn(false),
     },
   };
 }

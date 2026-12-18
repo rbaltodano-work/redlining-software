@@ -15,6 +15,7 @@ import './styles/components.css';
 import './styles/scrollbars.js';
 import './styles/app.css';
 import './styles/workspace.css';
+import './styles/issues.css';
 
 // The remembered sidebar width, in place before the first paint.
 restoreSidebar();

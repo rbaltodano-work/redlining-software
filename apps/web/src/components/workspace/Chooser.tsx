@@ -3,13 +3,21 @@
 // changed since the draft before, and the four ways in (Read, Triage, Compare, Write), one of them suggested from how
 // far its reading has got. The same four are the lens switch in the bar, which picks one too; once on the Desk, the
 // lens switch is how to change.
-import { BookOpen, GalleryVerticalEnd, GitCompareArrows, PenLine } from 'lucide-react';
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+//
+// The project's drafts sit side by side, one to a screen, and slide sideways on a spring (spring.ts). Big arrows either
+// side step to the draft before or after (pointed at, each names it, and the drafts lean 24px away to make room), and
+// dots along the foot, one per draft, go straight to one (pointed at, a card trailing the pointer names it). ← and →
+// step between drafts; ↑ and ↓ between the ways in.
+import { ArrowLeft, ArrowRight, BookOpen, GalleryVerticalEnd, GitCompareArrows, PenLine } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type WheelEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { changeCount, formatDay, formatSaved, type DraftInProgress, type ProjectDraft, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
 import type { Lens } from '../SidePanel.tsx';
+import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
 import type { Round } from './rounds.ts';
+import { spring, type Spring } from './spring.ts';
 import { useFlown } from './zoom.ts';
 
 /** The way in suggested for a draft: from whether it has changes, and how far they have been sorted and read. */
@@ -24,21 +32,9 @@ export function suggestLens(round: Round | null, run: Run | null): Lens {
   return 'write';
 }
 
-export function Chooser({
-  draft,
-  number,
-  total,
-  round,
-  run,
-  previousName,
-  writing,
-  onChoose,
-  onBack,
-}: {
+/** One draft of the project, as the chooser shows it. */
+export interface ChooserDraft {
   draft: ProjectDraft;
-  /** Which draft this is in its project, and of how many. */
-  number: number;
-  total: number;
   /** This draft against the one before it; none for the first. */
   round: Round | null;
   /** The comparison of that round, once opened: how far it was sorted and read. */
@@ -46,10 +42,258 @@ export function Chooser({
   previousName: string | null;
   /** The next draft, already being written from this one. */
   writing: DraftInProgress | null;
+}
+
+/** How far the drafts lean away from an arrow pointed at, to make room for its name. */
+const LEAN = 24;
+
+export function Chooser({
+  drafts,
+  index,
+  onPick,
+  onChoose,
+}: {
+  /** Every draft of the project, oldest first. */
+  drafts: ChooserDraft[];
+  /** The one in front. */
+  index: number;
+  /** Bring another draft to the front. */
+  onPick: (index: number) => void;
   onChoose: (lens: Lens) => void;
-  onBack: () => void;
 }) {
   const flown = useFlown();
+  const total = drafts.length;
+  const [hover, setHover] = useState<'prev' | 'next' | null>(null);
+  // An arrow that goes (at the first or last draft) takes its hover with it.
+  const leaning = hover === 'prev' && index > 0 ? LEAN : hover === 'next' && index < total - 1 ? -LEAN : 0;
+
+  // The drafts ride on one spring, text and page together: a screen's width per draft, and the lean.
+  const main = useRef<HTMLElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const ride = useRef<Spring | null>(null);
+  const width = useRef(0);
+  const target = useRef({ index, leaning });
+  target.current = { index, leaning };
+  useLayoutEffect(() => {
+    const el = main.current!;
+    width.current = el.clientWidth;
+    const s = spring(-index * width.current, (x) => track.current && (track.current.style.translate = `${x}px 0`));
+    ride.current = s;
+    // A window resized moves the drafts with it, at once.
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width.current) return;
+      width.current = el.clientWidth;
+      s.to(-target.current.index * width.current + target.current.leaning, true);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      s.stop();
+    };
+    // Made once; where it heads is set below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => ride.current?.to(-index * width.current + leaning), [index, leaning]);
+
+  // One way in is highlighted at a time, and it is the one with the focus, so Enter opens it (owner, 2026-12-18): the
+  // top one that is open to start with, then wherever ↑, ↓ or the pointer takes it. It looks hovered, with no ring.
+  useEffect(() => {
+    track.current?.children[index]?.querySelector<HTMLButtonElement>('.choose-option:not(:disabled)')?.focus({ preventScroll: true });
+  }, [index]);
+  useEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    function onMove(e: PointerEvent) {
+      const option = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.choose-option:not(:disabled)') : null;
+      if (option && option !== document.activeElement) option.focus({ preventScroll: true });
+    }
+    el.addEventListener('pointermove', onMove);
+    return () => el.removeEventListener('pointermove', onMove);
+  }, []);
+
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.closest('input, textarea, select, [role="listbox"], [role="menu"]') || t.isContentEditable)) return;
+      // ↑ and ↓ move through the ways in that are open, stopping at the ends.
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        const options = [...(track.current?.children[index]?.querySelectorAll<HTMLButtonElement>('.choose-option:not(:disabled)') ?? [])];
+        if (!options.length) return;
+        e.preventDefault();
+        const at = options.indexOf(document.activeElement as HTMLButtonElement);
+        const next = at < 0 ? (e.key === 'ArrowDown' ? 0 : options.length - 1) : Math.max(0, Math.min(options.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
+        options[next]!.focus({ preventScroll: true });
+        return;
+      }
+      const to = e.key === 'ArrowLeft' ? index - 1 : e.key === 'ArrowRight' ? index + 1 : -1;
+      if (to < 0 || to >= total) return;
+      e.preventDefault();
+      pick.current(to);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [index, total]);
+
+  // The dots' card: which dot is under the pointer, and where the pointer is.
+  const [tipAt, setTipAt] = useState<number | null>(null);
+  const pointer = useRef({ x: 0, y: 0 });
+  const tipShow = useTipPresence(tipAt !== null && drafts[tipAt] ? tipAt : null);
+  const tipDraft = tipShow.shown === null ? undefined : drafts[tipShow.shown];
+
+  const before = drafts[index - 1];
+  const after = drafts[index + 1];
+  // The arrows run the full height of either side, over the draft's margins, so the wheel over them still scrolls it.
+  const onArrowWheel = (e: WheelEvent) => scroller.current?.scrollBy({ top: e.deltaY });
+
+  return (
+    <main className={flown ? 'ws-choose flown' : 'ws-choose'} ref={main}>
+      <div className="choose-scroll" ref={scroller}>
+        <div className="choose-track" ref={track}>
+          {drafts.map((d, i) => (
+            <div className="choose-slide" key={d.draft.id} inert={i !== index}>
+              <Slide {...d} number={i + 1} total={total} front={i === index} onChoose={onChoose} />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {before && (
+        <button
+          className="choose-arrow prev"
+          aria-label={`Draft before: ${before.draft.name}`}
+          onClick={() => onPick(index - 1)}
+          onPointerEnter={() => setHover('prev')}
+          onPointerLeave={() => setHover(null)}
+          onWheel={onArrowWheel}
+          onFocus={(e) => e.currentTarget.matches(':focus-visible') && setHover('prev')}
+          onBlur={() => setHover(null)}
+        >
+          <span className="choose-arrow-mark">
+            <ArrowLeft size={36} strokeWidth={1.25} aria-hidden="true" />
+            <ArrowName d={before} number={index} />
+          </span>
+        </button>
+      )}
+      {after && (
+        <button
+          className="choose-arrow next"
+          aria-label={`Draft after: ${after.draft.name}`}
+          onClick={() => onPick(index + 1)}
+          onPointerEnter={() => setHover('next')}
+          onPointerLeave={() => setHover(null)}
+          onWheel={onArrowWheel}
+          onFocus={(e) => e.currentTarget.matches(':focus-visible') && setHover('next')}
+          onBlur={() => setHover(null)}
+        >
+          <span className="choose-arrow-mark">
+            <ArrowRight size={36} strokeWidth={1.25} aria-hidden="true" />
+            <ArrowName d={after} number={index + 2} />
+          </span>
+        </button>
+      )}
+
+      {total > 1 && (
+        <nav
+          className="choose-dots"
+          aria-label="Drafts"
+          onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
+          onPointerLeave={() => setTipAt(null)}
+        >
+          {drafts.map((d, i) => (
+            <button
+              key={d.draft.id}
+              className="choose-dot"
+              aria-label={`Draft ${formatCount(i + 1)}: ${d.draft.name}`}
+              aria-current={i === index ? 'true' : undefined}
+              onPointerEnter={(e) => {
+                pointer.current = { x: e.clientX, y: e.clientY };
+                setTipAt(i);
+              }}
+              onClick={() => onPick(i)}
+            />
+          ))}
+        </nav>
+      )}
+      {tipDraft && <DotTip pointer={pointer} d={tipDraft} number={tipShow.shown! + 1} leaving={tipShow.leaving} />}
+    </main>
+  );
+}
+
+/** What an arrow says when pointed at: the draft it goes to, short enough to sit beside it clear of the draft (the dots'
+ * card and the arrow's own label give the whole name). */
+function ArrowName({ d, number }: { d: ChooserDraft; number: number }) {
+  return (
+    <span className="choose-arrow-name" aria-hidden="true">
+      <span className="choose-arrow-title">Draft {formatCount(number)}</span>
+      <span className="choose-arrow-when">{formatDay(d.draft.date.iso)}</span>
+    </span>
+  );
+}
+
+/** The dots' card, trailing the pointer on a spring a little above it, kept inside the window. */
+function DotTip({
+  pointer,
+  d,
+  number,
+  leaving,
+}: {
+  pointer: { current: { x: number; y: number } };
+  d: ChooserDraft;
+  number: number;
+  /** Fading out (useTipPresence). */
+  leaving: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    const at = { ...pointer.current };
+    const place = () => {
+      const w = el.offsetWidth;
+      el.style.left = `${Math.max(8, Math.min(at.x - w / 2, window.innerWidth - w - 8))}px`;
+      el.style.top = `${Math.max(8, at.y - el.offsetHeight - 16)}px`;
+    };
+    const x = spring(at.x, (v) => ((at.x = v), place()));
+    const y = spring(at.y, (v) => ((at.y = v), place()));
+    let raf = 0;
+    const follow = () => {
+      x.to(pointer.current.x);
+      y.to(pointer.current.y);
+      raf = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => {
+      cancelAnimationFrame(raf);
+      x.stop();
+      y.stop();
+    };
+  }, [pointer]);
+  return createPortal(
+    <div className={leaving ? 'timeline-tip choose-dot-tip leaving' : 'timeline-tip choose-dot-tip'} ref={ref} aria-hidden="true">
+      <span className="timeline-tip-date">
+        Draft {formatCount(number)} · {formatDay(d.draft.date.iso)}
+      </span>
+      <span className="choose-tip-name">{d.draft.name}</span>
+    </div>,
+    document.body,
+  );
+}
+
+/** One draft: what it is, what changed, the four ways in, and its first page. */
+function Slide({
+  draft,
+  number,
+  total,
+  round,
+  run,
+  previousName,
+  writing,
+  front,
+  onChoose,
+}: ChooserDraft & { number: number; total: number; front: boolean; onChoose: (lens: Lens) => void }) {
   const suggested = suggestLens(round, run);
   const changes = round ? changeCount(round.redline) : 0;
   const sorted = run?.triage?.length ?? 0;
@@ -57,13 +301,6 @@ export function Chooser({
   const stats = round?.redline.stats;
 
   const options: { id: Lens; label: string; icon: ReactNode; key: string; text: string; state?: string; off?: string }[] = [
-    {
-      id: 'read',
-      label: 'Read',
-      icon: <BookOpen size={20} strokeWidth={1.5} />,
-      key: 'R',
-      text: 'The clean draft, with its date, who sent it and its clauses as an outline.',
-    },
     {
       id: 'triage',
       label: 'Triage',
@@ -74,6 +311,13 @@ export function Chooser({
         : 'Sort the changes card by card: pass what’s fine, flag what needs a proper read.',
       state: sorted ? `${formatCount(Math.min(sorted, changes))} of ${formatCount(changes)} sorted` : undefined,
       off: round ? (changes ? undefined : 'Nothing changed since the draft before') : 'The first draft has nothing before it to sort',
+    },
+    {
+      id: 'read',
+      label: 'Read',
+      icon: <BookOpen size={20} strokeWidth={1.5} />,
+      key: 'R',
+      text: 'The clean draft, with its date, who sent it and its clauses as an outline.',
     },
     {
       id: 'compare',
@@ -93,24 +337,14 @@ export function Chooser({
     },
   ];
 
-  // The suggested way in takes the focus, so Enter opens it.
-  const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => first.current?.focus({ preventScroll: true }), []);
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !e.defaultPrevented) onBack();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onBack]);
-
+  const title = `choose-title-${draft.id}`;
   return (
-    <main className={flown ? 'ws-choose flown' : 'ws-choose'}>
-      <section className="choose-main" aria-labelledby="choose-title">
+    <>
+      <section className="choose-main" aria-labelledby={title}>
         <p className="choose-eyebrow">
           Draft {formatCount(number)} of {formatCount(total)} · {formatDay(draft.date.iso)}
         </p>
-        <h1 className="choose-title" id="choose-title">
+        <h1 className="choose-title" id={title}>
           {draft.name}
         </h1>
         <p className="choose-since">
@@ -133,7 +367,6 @@ export function Chooser({
           {options.map((o, i) => (
             <li key={o.id} style={{ '--i': i } as CSSProperties}>
               <button
-                ref={o.id === suggested ? first : undefined}
                 className={o.id === suggested ? 'choose-option suggested' : 'choose-option'}
                 disabled={!!o.off}
                 title={o.off}
@@ -156,15 +389,26 @@ export function Chooser({
           ))}
         </ul>
         <p className="choose-hint dim">
-          <kbd>Enter</kbd> opens the suggested one · <kbd>Esc</kbd> goes back · the bar’s switch changes it later
+          <kbd>Enter</kbd> opens the highlighted one · <kbd>↑</kbd> <kbd>↓</kbd> pick another · <kbd>Esc</kbd> goes back
+          {total > 1 && (
+            <>
+              {' '}
+              · <kbd>←</kbd> <kbd>→</kbd> other drafts
+            </>
+          )}{' '}
+          · the bar’s switch changes it later
         </p>
       </section>
 
       <aside className="choose-preview" aria-label={`First page of ${draft.name}`}>
-        <span className="choose-page vt" style={{ aspectRatio: String(draft.layout.page.widthPt / draft.layout.page.heightPt), '--vt': `d-${draft.id}` } as CSSProperties}>
+        {/* Only the draft in front flies to and from the Table. */}
+        <span
+          className={front ? 'choose-page vt' : 'choose-page'}
+          style={{ aspectRatio: String(draft.layout.page.widthPt / draft.layout.page.heightPt), '--vt': `d-${draft.id}` } as CSSProperties}
+        >
           <PageSheet draft={draft} />
         </span>
       </aside>
-    </main>
+    </>
   );
 }

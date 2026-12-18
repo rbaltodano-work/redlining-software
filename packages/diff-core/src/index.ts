@@ -546,3 +546,6 @@ export { findBlanks, type TextSpot } from './checks.ts';
 export { paragraphHistory, provenance, reopenedPoints, searchHistory, type Provenance, type Reopened, type SearchHit, type SearchResult, type Version } from './history.ts';
 export { mergeDrafts, mergeWords, type MergedParagraph, type MergeResult } from './merge.ts';
 export { triageChanges, definedTerms, definitionsIn, type Signal, type TriageItem, type TriagePlan } from './triage.ts';
+export { respondTo } from './respond.ts';
+export { termsOverTime, type TermTrack, type TermValue } from './terms.ts';
+export { followUp, type FollowUp } from './follow.ts';

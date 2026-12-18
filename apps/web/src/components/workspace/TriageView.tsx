@@ -1,18 +1,21 @@
 // The Triage lens: a round's changes as a deck of cards, one at a time, to sort before reading them properly. Each card
 // is one change, marked up as on the page, with what makes it matter (a defined term it touches, money, time, risk, an
 // obligation loosened). The draft's name is above the deck and the progress under it; either side a column gathers
-// what has been sorted: Flagged on the left, Fine on the right.
+// what has been sorted: Fine on the left, Flagged on the right. All sorted, the deck's space closes and the name says
+// so: a tick over it, and the way to read what was flagged under it.
 //
-// Drag the card toward a side (or press ← or →): it trails the pointer a little, as the timeline's card does, and once
+// Drag the card toward a side (or press → or ←): it trails the pointer a little, as the timeline's card does, and once
 // far enough that side lights up with its name and icon; let go and the card drops into its column. A card in a column
-// can be dragged back to the deck or across to the other column, or moved with its buttons. The weightiest changes
+// can be dragged back to the deck or across to the other column, or moved with its buttons; hovering its row brings the
+// whole card up beside the column. A row coming into a column opens its height, so the column grows. The weightiest changes
 // come first; edits that change no words come last, together, to pass in one go.
 //
-// Sorting is not reviewing: a change passed here stays unticked in Compare. What is flagged opens in Compare, where it
-// is read in full.
+// Each card is a decision on the other side's change: accepted, or pushed back with our position. Sorting is not
+// reading: a change accepted here stays unticked in Compare. Every card sorted, the deck's place holds the issues list
+// (IssuesList.tsx): the changes pushed back with our position on each, to copy, and the response draft to write from it.
 import { triageChanges, type Block, type ChangeSummary, type Signal, type TriageItem } from '@redline/diff-core';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Flag, Undo2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ProjectDraft, Run, TriageMark } from '../../model.ts';
 import { ChangeRow, KIND_COLOR, KIND_LABEL, NOISE_LABEL } from '../Changes.tsx';
@@ -20,6 +23,7 @@ import { docVars } from '../Pages.tsx';
 import { BlockText, SideText } from '../RedlineView.tsx';
 import { useLeave, type Anchor, type LensRef } from '../SidePanel.tsx';
 import { formatCount, plural } from '../ui.tsx';
+import { IssuesList, type Issue } from './IssuesList.tsx';
 
 type Mark = TriageMark['mark'];
 /** Where a card can be dropped: a column, or back on the deck. */
@@ -44,6 +48,9 @@ export function TriageView({
   lens,
   onMark,
   onOpen,
+  replacing,
+  onRespond,
+  picker,
 }: {
   run: Run;
   /** The later draft, for its name and page layout (the card is set in its font). */
@@ -54,6 +61,12 @@ export function TriageView({
   onMark: (blocks: number[], mark: Mark | null, note?: string) => void;
   /** Opens a change in Compare, to read it properly. */
   onOpen: (block: number) => void;
+  /** A next draft is already being written from this one (the response draft would replace it). */
+  replacing: boolean;
+  /** Opens the response draft in Write: this draft with the changes pushed back taken back out. */
+  onRespond: () => void;
+  /** The draft compared against, which can be changed: in the heading, in place of "Compared with". */
+  picker?: ReactNode;
 }) {
   const plan = useMemo(() => triageChanges(run.redline, run.revised.doc), [run.redline, run.revised.doc]);
   const deck = useMemo<Card[]>(() => {
@@ -79,6 +92,32 @@ export function TriageView({
   const fine = column('fine');
   const top = done ? null : deck[at]!;
 
+  // Rows on their way out of a column (back to the deck, or across): kept where they were, folding shut, so the rows
+  // under them close the gap and the column shrinks rather than jumping. Worked out as the columns change, during the
+  // render, so the row stays the same element and folds from where it is; each goes when its fold ends.
+  const [was, setWas] = useState({ flag: flagged, fine });
+  const [gone, setGone] = useState<{ card: Card; mark: Mark; at: number; note?: string }[]>([]);
+  // A flag's note, as it was: a row folding out of Flagged keeps it, so it closes from its whole height.
+  const notesWere = useRef(new Map<string, string>());
+  const ids = (cards: Card[]) => cards.map((c) => c.id).join();
+  if (ids(was.flag) !== ids(flagged) || ids(was.fine) !== ids(fine)) {
+    const now = { flag: flagged, fine };
+    const out = (['flag', 'fine'] as const).flatMap((m) =>
+      was[m].flatMap((card, at) => (now[m].some((c) => c.id === card.id) ? [] : [{ card, mark: m, at, note: m === 'flag' ? notesWere.current.get(card.id) : undefined }])),
+    );
+    setWas(now);
+    setGone((g) => [...g.filter((x) => !now[x.mark].some((c) => c.id === x.card.id)), ...(still() ? [] : out)]);
+  }
+  /** A column's rows: its cards, with those folding out of it back where they were. */
+  const rowsOf = (m: Mark, cards: Card[]) => {
+    const rows = cards.map((card) => ({ card, leaving: false, note: m === 'flag' ? markOf(card)?.note : undefined }));
+    for (const g of gone) {
+      if (g.mark === m && !cards.some((c) => c.id === g.card.id)) rows.splice(Math.min(g.at, rows.length), 0, { card: g.card, leaving: true, note: g.note });
+    }
+    return rows;
+  };
+  notesWere.current = new Map(flagged.flatMap((c) => (markOf(c)?.note ? [[c.id, markOf(c)!.note!] as const] : [])));
+
   const root = useRef<HTMLDivElement>(null);
   const deckRef = useRef<HTMLDivElement>(null);
   // The side a card is heading for, and whether it is far enough to drop there.
@@ -94,6 +133,36 @@ export function TriageView({
   // next can be sorted at once. Each goes when its flight ends.
   const [flying, setFlying] = useState<{ key: number; card: Card; note: string; from: { x: number; y: number }; to: { x: number; y: number } }[]>([]);
   const flights = useRef(0);
+  // Every card sorted and the last one landed: the deck's space closes and the name above it says so.
+  const settled = deck.length > 0 && done && flying.length === 0;
+  // The deck's space closes from its height then (and opens again from nothing, a card taken back), so the name over
+  // it and the progress under it slide to their places rather than jumping.
+  const areaRef = useRef<HTMLDivElement>(null);
+  const areaH = useRef(0);
+  const wasSettled = useRef(settled);
+  useLayoutEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    const running = el.getAnimations().filter((a) => a.id === 'tri-area');
+    if (settled !== wasSettled.current) {
+      wasSettled.current = settled;
+      // From where it is (part way, if it was still closing or opening) to where it now rests.
+      const from = running.length ? el.offsetHeight : areaH.current;
+      running.forEach((a) => a.cancel());
+      const to = el.offsetHeight;
+      areaH.current = to;
+      if (!still() && from !== to) {
+        const a = el.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+          duration: cssMs('--t-move', 380),
+          easing: getComputedStyle(document.documentElement).getPropertyValue('--ease').trim() || 'ease',
+        });
+        a.id = 'tri-area';
+      }
+      return;
+    }
+    // Its resting height, for the next change (not a height part way through one).
+    if (!running.length) areaH.current = el.offsetHeight;
+  });
   // Sent by a flight: its row in the column comes in as the flight lands.
   const landing = useRef(new Set<string>());
   const [back, setBack] = useState<{ id: string; from: { x: number; y: number } } | null>(null);
@@ -109,7 +178,7 @@ export function TriageView({
     const d = deckRef.current?.getBoundingClientRect();
     const col = root.current?.querySelector<HTMLElement>(`.tri-col.${m} .tri-zone`);
     const c = col?.getBoundingClientRect();
-    if (!d || !c || c.width === 0 || c.top > d.bottom) return { x: (m === 'fine' ? 1 : -1) * window.innerWidth * 0.7, y: 40 };
+    if (!d || !c || c.width === 0 || c.top > d.bottom) return { x: (m === 'flag' ? 1 : -1) * window.innerWidth * 0.7, y: 40 };
     return { x: c.left + c.width / 2 - (d.left + d.width / 2), y: c.top + c.height / 2 - (d.top + d.height / 2) };
   }
   /** How far a card is dragged before it will drop into a column. */
@@ -172,7 +241,7 @@ export function TriageView({
       el.style.translate = `${d.x}px ${d.y}px`;
       el.style.rotate = `${d.x / 22}deg`;
       const t = threshold();
-      aimAt(Math.abs(d.x) < 12 ? null : { zone: d.x > 0 ? 'fine' : 'flag', armed: Math.abs(d.x) >= t });
+      aimAt(Math.abs(d.x) < 12 ? null : { zone: d.x > 0 ? 'flag' : 'fine', armed: Math.abs(d.x) >= t });
       d.raf = requestAnimationFrame(step);
     };
     step();
@@ -196,7 +265,7 @@ export function TriageView({
       el.style.translate = '';
       el.style.rotate = '';
       el.style.transition = '';
-      send(x > 0 ? 'fine' : 'flag', { x: d.x, y: d.y });
+      send(x > 0 ? 'flag' : 'fine', { x: d.x, y: d.y });
       return;
     }
     // Not far enough: it settles back on the deck.
@@ -224,6 +293,7 @@ export function TriageView({
     // The pointer is held only once it moves (onItemMove): a plain click still reaches the row and opens it.
     carry.current = { card, id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false };
     moved.current = false;
+    setPeek(null);
   }
   function onItemMove(e: ReactPointerEvent<HTMLElement>) {
     const c = carry.current;
@@ -251,7 +321,23 @@ export function TriageView({
     if (z) move(c.card, z);
   }
 
-  // Keys: → passes, ← flags, Z (or Backspace) takes the last one back, Space shows the clauses around it.
+  // ------------------------------------------------------------------ a card in a column, brought up beside it on hover
+  // The whole card, beside the column, toward the deck. Moving from row to row, it slides to the next rather than going
+  // and coming back; it goes a moment after the pointer leaves the list, or as soon as a row is pressed or carried.
+  const [peek, setPeek] = useState<{ card: Card; side: Mark; row: HTMLElement } | null>(null);
+  const unpeekTimer = useRef(0);
+  function peekAt(e: ReactPointerEvent<HTMLElement>, card: Card, side: Mark) {
+    if (e.pointerType !== 'mouse' || e.buttons || carry.current || drag.current) return;
+    window.clearTimeout(unpeekTimer.current);
+    setPeek({ card, side, row: e.currentTarget });
+  }
+  function unpeek() {
+    window.clearTimeout(unpeekTimer.current);
+    unpeekTimer.current = window.setTimeout(() => setPeek(null), 90);
+  }
+  useEffect(() => () => window.clearTimeout(unpeekTimer.current), []);
+
+  // Keys: ← passes, → flags, Z (or Backspace) takes the last one back, Space shows the clauses around it.
   const keys = useRef({ fine: () => {}, flag: () => {}, undo: () => {}, context: () => {} });
   keys.current = { fine: () => send('fine'), flag: () => send('flag'), undo, context: () => setContext((c) => !c) };
   useEffect(() => {
@@ -260,8 +346,8 @@ export function TriageView({
       const t = e.target;
       const typing = t instanceof HTMLElement && (t.closest('input, textarea, select, [role="radiogroup"], [role="listbox"], [role="menu"]') || t.isContentEditable);
       if (typing) return;
-      if (e.key === 'ArrowRight') keys.current.fine();
-      else if (e.key === 'ArrowLeft') keys.current.flag();
+      if (e.key === 'ArrowLeft') keys.current.fine();
+      else if (e.key === 'ArrowRight') keys.current.flag();
       else if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') keys.current.undo();
       else if (e.key === ' ') keys.current.context();
       else return;
@@ -290,6 +376,18 @@ export function TriageView({
   const seen = useMemo(() => new Set(run.seen), [run.seen]);
   const zoneClass = (z: Zone) => (aim?.zone === z ? (aim.armed ? ' aim armed' : ' aim') : '');
   const dragFrom = ghost ? markOf(ghost.card)?.mark : undefined;
+  // The issues list: the changes pushed back, in the deck's order (the weightiest first), each with our position.
+  const issues: Issue[] = deck
+    .filter((c) => markOf(c)?.mark === 'flag')
+    .map((c) => ({
+      id: c.id,
+      blocks: c.blocks,
+      title: cardTitle(c),
+      position: markOf(c)?.note ?? '',
+      ...(c.type === 'change'
+        ? { summary: c.item.summary, block: run.redline.blocks[c.item.summary.block] }
+        : { line: 'Spacing, quotes, capitals, numbers or formatting only' }),
+    }));
 
   /** A card's face: the change, then the note and the two ways to sort it. Live only on the top card. */
   const face = (c: Card, live: boolean, noteText: string) => (
@@ -310,18 +408,18 @@ export function TriageView({
               send('flag');
             }
           }}
-          placeholder="Note for the proper read (optional)"
-          aria-label="Note to keep with a flag"
+          placeholder="Why it goes back, or what we’d take instead (optional)"
+          aria-label="Our position, kept with a push-back"
         />
         <div className="tri-actions">
-          <button className="btn tri-btn flag" onClick={() => send('flag')}>
-            <ArrowLeft size={15} strokeWidth={1.7} aria-hidden="true" />
-            <Flag size={14} strokeWidth={1.9} aria-hidden="true" />
-            Flag
-          </button>
           <button className="btn tri-btn fine" onClick={() => send('fine')}>
+            <ArrowLeft size={15} strokeWidth={1.7} aria-hidden="true" />
             <Check size={15} strokeWidth={1.9} aria-hidden="true" />
-            {c.type === 'quiet' ? 'All fine' : 'Fine'}
+            {c.type === 'quiet' ? 'Accept all' : 'Accept'}
+          </button>
+          <button className="btn tri-btn flag" onClick={() => send('flag')}>
+            <Flag size={14} strokeWidth={1.9} aria-hidden="true" />
+            Push back
             <ArrowRight size={15} strokeWidth={1.7} aria-hidden="true" />
           </button>
         </div>
@@ -330,68 +428,102 @@ export function TriageView({
   );
 
   const columnOf = (m: Mark, cards: Card[]) => (
-    <section className={`tri-col ${m}${zoneClass(m)}${dragFrom === m ? ' source' : ''}`} data-zone={m} aria-label={m === 'flag' ? 'Flagged' : 'Fine'}>
+    <section className={`tri-col ${m}${zoneClass(m)}${dragFrom === m ? ' source' : ''}`} data-zone={m} aria-label={m === 'flag' ? 'Pushed back' : 'Accepted'}>
       <div className="tri-zone">
         <span className="tri-zone-icon" aria-hidden="true">
           {m === 'flag' ? <Flag size={18} strokeWidth={1.9} /> : <Check size={20} strokeWidth={2} />}
         </span>
-        <span className="tri-zone-label">{m === 'flag' ? 'Flagged' : 'Fine'}</span>
+        <span className="tri-zone-label">{m === 'flag' ? 'Push Back' : 'Accepted'}</span>
         <span className="tri-zone-count">{formatCount(cards.length)}</span>
         <span className="tri-zone-drop" aria-hidden="true">
           {m === 'flag' ? <Flag size={22} strokeWidth={2} /> : <Check size={24} strokeWidth={2.2} />}
-          {m === 'flag' ? 'Flag it' : 'Pass as fine'}
+          {m === 'flag' ? 'Push it back' : 'Accept it'}
         </span>
       </div>
-      {cards.length === 0 ? (
-        <p className="tri-col-empty">{m === 'flag' ? 'Drag a card here, or press ←, to read it properly later.' : 'Drag a card here, or press →, when it reads fine.'}</p>
-      ) : (
-        <ol className="changes-list side-list tri-list">
-          {cards.map((c) => (
-            <li key={c.id} className={[ghost?.card.id === c.id && 'carried', landing.current.has(c.id) && 'landing'].filter(Boolean).join(' ') || undefined}>
-              <div
-                className="tri-row"
-                title="Open in Compare · drag to move"
-                onPointerDown={(e) => onItemDown(e, c)}
-                onPointerMove={onItemMove}
-                onPointerUp={onItemUp}
-                onPointerCancel={() => {
-                  carry.current = null;
-                  setGhost(null);
-                  aimAt(null);
-                }}
-              >
-                <CardRow card={c} seen={seen} onOpen={() => !moved.current && onOpen(c.blocks[0]!)} />
-                {m === 'flag' && markOf(c)?.note && <p className="tri-row-note">{markOf(c)!.note}</p>}
-                <span className="tri-item-acts">
-                  <button className="icon-btn" onClick={() => move(c, 'deck')} aria-label={`Put ${cardTitle(c)} back on the deck`} title="Back on the deck">
-                    <Undo2 size={14} strokeWidth={1.8} aria-hidden="true" />
-                  </button>
-                  <button className="icon-btn" onClick={() => move(c, m === 'flag' ? 'fine' : 'flag')} aria-label={m === 'flag' ? `Pass ${cardTitle(c)} as fine` : `Flag ${cardTitle(c)}`} title={m === 'flag' ? 'Move to Fine' : 'Move to Flagged'}>
-                    {m === 'flag' ? <Check size={14} strokeWidth={2} aria-hidden="true" /> : <Flag size={13} strokeWidth={1.9} aria-hidden="true" />}
-                  </button>
-                </span>
-              </div>
-            </li>
-          ))}
-        </ol>
-      )}
+      {/* Always there, folded shut once a card is in, so the column closes the gap rather than jumping. */}
+      <div className={cards.length ? 'fold out tri-col-empty-fold' : 'fold tri-col-empty-fold'} aria-hidden={cards.length > 0 || undefined}>
+        <div className="fold-inner">
+          <p className="tri-col-empty">{m === 'flag' ? 'Drag a card here, or press →, to push it back. It goes on the issues list.' : 'Drag a card here, or press ←, to accept the change.'}</p>
+        </div>
+      </div>
+      {/* Kept mounted when empty, so the first card opens it as the rest do (each row opens its height as it comes in). */}
+      <ol className={cards.length ? 'changes-list side-list tri-list' : 'changes-list side-list tri-list empty'} onScroll={() => setPeek(null)}>
+        {rowsOf(m, cards).map(({ card: c, leaving: out, note: rowNote }) => (
+          <li
+            key={c.id}
+            className={[out ? 'leaving' : ghost?.card.id === c.id && 'carried', !out && landing.current.has(c.id) && 'landing'].filter(Boolean).join(' ') || undefined}
+            aria-hidden={out || undefined}
+            inert={out}
+            onAnimationEnd={(e) => out && e.animationName === 'tri-row-close' && setGone((g) => g.filter((x) => !(x.card.id === c.id && x.mark === m)))}
+          >
+            <div
+              className="tri-row"
+              title="Open in Compare · drag to move"
+              onPointerEnter={(e) => peekAt(e, c, m)}
+              onPointerLeave={unpeek}
+              onPointerDown={(e) => onItemDown(e, c)}
+              onPointerMove={onItemMove}
+              onPointerUp={onItemUp}
+              onPointerCancel={() => {
+                carry.current = null;
+                setGhost(null);
+                aimAt(null);
+              }}
+            >
+              <CardRow card={c} seen={seen} onOpen={() => !moved.current && onOpen(c.blocks[0]!)} />
+              {rowNote && <p className="tri-row-note">{rowNote}</p>}
+              <span className="tri-item-acts">
+                <button className="icon-btn" onClick={() => move(c, 'deck')} aria-label={`Put ${cardTitle(c)} back on the deck`} title="Back on the deck">
+                  <Undo2 size={14} strokeWidth={1.8} aria-hidden="true" />
+                </button>
+                <button className="icon-btn" onClick={() => move(c, m === 'flag' ? 'fine' : 'flag')} aria-label={m === 'flag' ? `Accept ${cardTitle(c)}` : `Push back ${cardTitle(c)}`} title={m === 'flag' ? 'Accept instead' : 'Push back instead'}>
+                  {m === 'flag' ? <Check size={14} strokeWidth={2} aria-hidden="true" /> : <Flag size={13} strokeWidth={1.9} aria-hidden="true" />}
+                </button>
+              </span>
+            </div>
+          </li>
+        ))}
+      </ol>
     </section>
   );
+
+  // The card brought up beside a column: only while that card is still in that column (moved by its buttons, its row
+  // goes without a pointerleave). Put away, it closes as a pop-up does, where it was, before it goes.
+  const peekOn = peek && !ghost && !leaving && markOf(peek.card)?.mark === peek.side && peek.row.isConnected ? peek : null;
+  const [peekWas, setPeekWas] = useState(peekOn);
+  // Its note as last shown: one closing keeps it, so it closes as it was.
+  const peekNote = useRef<string | undefined>(undefined);
+  const [peekGone, setPeekGone] = useState<(NonNullable<typeof peek> & { note?: string }) | null>(null);
+  if (peekOn !== peekWas) {
+    setPeekWas(peekOn);
+    setPeekGone(peekOn || !peekWas || still() ? null : { ...peekWas, note: peekNote.current });
+  }
+  const peekShown = peekOn ? { ...peekOn, note: peekOn.side === 'flag' ? markOf(peekOn.card)?.note : undefined } : null;
+  const shownPeek = peekShown ?? peekGone;
+  peekNote.current = peekShown?.note;
 
   return (
     <div className={['review triage', leaving && 'leaving', ghost && 'carrying'].filter(Boolean).join(' ')}>
       <div className="tri-layout" ref={root}>
-        <header className="tri-head">
-          <h1 className="tri-title">{revised.name}</h1>
-          <p className="tri-sub">
-            Compared with Draft {formatCount(numbers.original)} · {plural(deck.length, 'card')} to sort
-          </p>
-        </header>
-
-        {columnOf('flag', flagged)}
+        {columnOf('fine', fine)}
 
         <section className={`tri-center${zoneClass('deck')}`} data-zone="deck" aria-label="Changes to sort" aria-live="polite">
-          <div className="tri-deck-area">
+          {/* Every card sorted, the deck's space closes and the issues list comes up in its place. */}
+          <header className="tri-head">
+            <h1 className="tri-title">{revised.name}</h1>
+            {picker ? (
+              <div className="tri-sub tri-sub-against">
+                {picker}
+                <span>{plural(deck.length, 'card')} to sort</span>
+              </div>
+            ) : (
+              <p className="tri-sub">
+                Compared with Draft {formatCount(numbers.original)} · {plural(deck.length, 'card')} to sort
+              </p>
+            )}
+          </header>
+
+          <div className={settled ? 'tri-deck-area gone' : 'tri-deck-area'} ref={areaRef}>
             {deck.length === 0 ? (
               <div className="tri-done">
                 <h2>Nothing to Sort</h2>
@@ -399,27 +531,6 @@ export function TriageView({
               </div>
             ) : (
               <>
-                {done && (
-                <div className="tri-done" key="done">
-                  <span className="tri-done-mark" aria-hidden="true">
-                    <Check size={26} strokeWidth={1.8} />
-                  </span>
-                  <h2>All {formatCount(deck.length)} Sorted</h2>
-                  <p className="dim">
-                    {flagged.length === 0
-                      ? 'Nothing flagged. Every change was passed as fine.'
-                      : `${plural(flagged.length, 'change')} flagged to read properly, ${formatCount(fine.length)} passed as fine.`}
-                  </p>
-                  {flagged.length > 0 && (
-                    <div className="tri-done-actions">
-                      <button className="btn primary" onClick={() => onOpen(flagged.at(-1)!.blocks[0]!)}>
-                        Read the flagged changes
-                        <ArrowRight size={15} strokeWidth={1.7} aria-hidden="true" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-                )}
                 {(!done || flying.length > 0) && (
                   <div className="tri-deck" ref={deckRef} style={vars}>
                     {deck
@@ -475,19 +586,34 @@ export function TriageView({
               </>
             )}
             {/* Where the columns are under the deck (a phone), each side says what it is as a card nears it. */}
-            <span className={`tri-edge flag${zoneClass('flag')}`} aria-hidden="true">
-              <Flag size={20} strokeWidth={1.9} />
-              Flag
-            </span>
             <span className={`tri-edge fine${zoneClass('fine')}`} aria-hidden="true">
               <Check size={22} strokeWidth={2} />
-              Fine
+              Accept
+            </span>
+            <span className={`tri-edge flag${zoneClass('flag')}`} aria-hidden="true">
+              <Flag size={20} strokeWidth={1.9} />
+              Push back
             </span>
             <span className="tri-deck-drop" aria-hidden="true">
               <Undo2 size={18} strokeWidth={1.8} />
               Back on the deck
             </span>
           </div>
+
+          {settled && (
+            <IssuesList
+              issues={issues}
+              accepted={fine.length}
+              draftName={revised.name}
+              numbers={numbers}
+              vars={vars}
+              seen={seen}
+              replacing={replacing}
+              onPosition={(blocks, position) => onMark(blocks, 'flag', position)}
+              onOpen={onOpen}
+              onRespond={onRespond}
+            />
+          )}
 
           <div className="tri-progress">
             <div className="tri-progress-line">
@@ -509,15 +635,25 @@ export function TriageView({
               <div style={{ width: `${deck.length ? (sorted / deck.length) * 100 : 100}%` }} />
             </div>
             <p className="tri-help">
-              <kbd>←</kbd> flag · <kbd>→</kbd> fine · <kbd>Space</kbd> context · <kbd>Z</kbd> undo
+              <kbd>←</kbd> accept · <kbd>→</kbd> push back · <kbd>Space</kbd> context · <kbd>Z</kbd> undo
             </p>
-            <p className="tri-help dim">Sorting isn’t reviewing: changes passed here stay unticked in Compare.</p>
+            <p className="tri-help dim">Accepting isn’t reading: changes accepted here stay unticked in Compare.</p>
           </div>
         </section>
 
-        {columnOf('fine', fine)}
+        {columnOf('flag', flagged)}
       </div>
       {ghost && <Ghost row={<CardRow card={ghost.card} seen={seen} onOpen={() => {}} />} start={ghost} pointer={pointer} />}
+      {shownPeek && (
+        <Peek key="peek" row={shownPeek.row} side={shownPeek.side} style={vars} closing={!peekShown} onClosed={() => setPeekGone(null)}>
+          {shownPeek.card.type === 'change' ? (
+            <ChangeCard item={shownPeek.card.item} blocks={run.redline.blocks} context={false} onContext={() => {}} />
+          ) : (
+            <QuietCard summaries={shownPeek.card.summaries} />
+          )}
+          {shownPeek.note && <p className="tri-peek-note">{shownPeek.note}</p>}
+        </Peek>
+      )}
     </div>
   );
 }
@@ -551,6 +687,82 @@ function Ghost({ row, start, pointer }: { row: ReactNode; start: { x: number; y:
   );
 }
 
+/** How wide a card brought up beside a column is, at most; and the least room beside it worth putting it there. */
+const PEEK_W = 440;
+const PEEK_MIN = 300;
+
+/** A card in a column, brought up beside it as its row is hovered: toward the deck, level with the row (kept on the
+ *  screen). With no room to the side (the columns under the deck), it comes up over the row instead. */
+function Peek({ row, side, style, closing, onClosed, children }: {
+  row: HTMLElement;
+  side: Mark;
+  style: CSSProperties;
+  /** Closing: it stays where it is, shrinking a little as it fades, as a pop-up does, then goes (onClosed). */
+  closing: boolean;
+  onClosed: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const placed = useRef(false);
+  // Gone when its closing ends; by the clock too, in case that end never comes (a page in the background).
+  const closed = useRef(onClosed);
+  closed.current = onClosed;
+  useEffect(() => {
+    if (!closing) return;
+    const t = window.setTimeout(() => closed.current(), cssMs('--t-popup', 200) + 80);
+    return () => window.clearTimeout(t);
+  }, [closing]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || closing) return;
+    // Level with the row, but a set distance from the column's edge: a long row can run past its column, and the card
+    // keeps to the column, not to where the row's text ends.
+    const r = row.getBoundingClientRect();
+    const col = (row.closest('.tri-col') ?? row).getBoundingClientRect();
+    const gap = 18;
+    const edge = 16;
+    const room = side === 'fine' ? window.innerWidth - col.right - gap - edge : col.left - gap - edge;
+    const beside = room >= PEEK_MIN;
+    const w = Math.min(PEEK_W, beside ? room : window.innerWidth - edge * 2);
+    el.style.width = `${w}px`;
+    const h = el.offsetHeight;
+    let left: number;
+    let top: number;
+    if (beside) {
+      left = side === 'fine' ? col.right + gap : col.left - gap - w;
+      top = r.top + r.height / 2 - h / 2;
+    } else {
+      left = (window.innerWidth - w) / 2;
+      top = r.top - gap - h >= edge ? r.top - gap - h : r.bottom + gap;
+    }
+    top = Math.max(edge, Math.min(top, window.innerHeight - h - edge));
+    // It grows from (and shrinks back toward) the column's side, level with the row.
+    el.style.transformOrigin = beside ? `${side === 'fine' ? '0%' : '100%'} ${Math.round(r.top + r.height / 2 - top)}px` : '';
+    // Placed where it first comes up, then glides from row to row.
+    if (!placed.current) el.style.transition = 'none';
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    if (!placed.current) {
+      void el.offsetHeight;
+      el.style.transition = '';
+      placed.current = true;
+    }
+  });
+  return createPortal(
+    <article
+      ref={ref}
+      className={`tri-card tri-peek ${side}${closing ? ' leaving' : ''}`}
+      style={{ ...style, '--depth': 0 } as CSSProperties}
+      aria-hidden="true"
+      inert
+      onAnimationEnd={(e) => closing && e.target === e.currentTarget && onClosed()}
+    >
+      {children}
+    </article>,
+    document.body,
+  );
+}
+
 /** One change: where, its kind, what it touches, and the paragraph marked up; the clauses either side on request. */
 function ChangeCard({ item, blocks, context, onContext }: { item: TriageItem; blocks: Block[]; context: boolean; onContext: () => void }) {
   const s = item.summary;
@@ -562,8 +774,18 @@ function ChangeCard({ item, blocks, context, onContext }: { item: TriageItem; bl
     }
     return null;
   };
-  const before = context ? near(-1) : null;
-  const after = context ? near(1) : null;
+  // Always there, folded shut until asked for, so they open and close rather than appear (workspace.css .tri-near-fold).
+  const before = near(-1);
+  const after = near(1);
+  const nearFold = (b: Block) => (
+    <div className={context ? 'fold tri-near-fold' : 'fold out tri-near-fold'} aria-hidden={!context || undefined} inert={!context}>
+      <div className="fold-inner">
+        <p className="tri-near">
+          <SideText block={b} side="revised" />
+        </p>
+      </div>
+    </div>
+  );
   return (
     <>
       <header className="tri-card-head">
@@ -581,11 +803,7 @@ function ChangeCard({ item, blocks, context, onContext }: { item: TriageItem; bl
         </ul>
       )}
       <div className="tri-text">
-        {before && (
-          <p className="tri-near">
-            <SideText block={before} side="revised" />
-          </p>
-        )}
+        {before && nearFold(before)}
         <p className="tri-para">
           {s.moved ? (
             <>
@@ -598,11 +816,7 @@ function ChangeCard({ item, blocks, context, onContext }: { item: TriageItem; bl
             <BlockText block={block} />
           )}
         </p>
-        {after && (
-          <p className="tri-near">
-            <SideText block={after} side="revised" />
-          </p>
-        )}
+        {after && nearFold(after)}
       </div>
       <button className="text-btn tri-context" onClick={onContext} aria-expanded={context}>
         <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />

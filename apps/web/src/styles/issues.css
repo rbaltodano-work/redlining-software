@@ -1,0 +1,48 @@
+/* ------------------------------------------------------------------ Triage's issues list (IssuesList.tsx)
+   Every card sorted, the deck's place holds the list of changes pushed back: a sheet of paper in light mode (in the cards' colour in dark), each
+   change numbered, marked up in the draft's font, with our position under it. It scrolls on its own; its buttons stay
+   under it. */
+.issues { display: flex; flex-direction: column; align-items: stretch; gap: 14px; width: min(620px, 100%); min-height: 0; flex: 0 1 auto;
+  animation: rise var(--t-page) var(--ease) backwards; }
+.issues-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 4px; }
+.issues-head h2 { margin: 0; color: var(--ink); font: 400 22px/1.2 var(--serif); letter-spacing: -0.01em; }
+.issues-head p { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.issues-items { list-style: none; margin: 0; padding: 6px 28px; min-height: 0; overflow-y: auto; border-radius: 14px; background: var(--card); color: var(--ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 26%, var(--card)), 0 14px 44px rgb(var(--shade) / calc(0.12 * var(--shade-k))); }
+/* In dark mode the list is in the cards' colour (the lens switch's chosen lens, --seg-on) and takes the app's theme:
+   each colour the paper sets on it (app.css "paper") is handed back from the page. Light mode keeps the white paper. */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .issues .issues-items {
+  color-scheme: dark; --card: var(--seg-on);
+  --surface: inherit; --surface-2: inherit; --line: inherit; --line-2: inherit;
+  --ink: inherit; --ink-2: inherit; --text: inherit; --dim: inherit; --faint: inherit; --accent: inherit;
+  --t-green-bg: inherit; --t-green-fg: inherit; --t-green-dot: inherit; --ins-fg: inherit; --ins-hl: inherit; --ins-rest: inherit;
+  --sage-ink: inherit; --sage-on: inherit; --t-blue-bg: inherit; --t-blue-fg: inherit;
+  --t-purple-bg: inherit; --t-purple-fg: inherit; --t-purple-dot: inherit; --t-red-bg: inherit; --t-red-fg: inherit; --t-red-dot: inherit; } }
+:root[data-theme="dark"] .issues .issues-items {
+  color-scheme: dark; --card: var(--seg-on);
+  --surface: inherit; --surface-2: inherit; --line: inherit; --line-2: inherit;
+  --ink: inherit; --ink-2: inherit; --text: inherit; --dim: inherit; --faint: inherit; --accent: inherit;
+  --t-green-bg: inherit; --t-green-fg: inherit; --t-green-dot: inherit; --ins-fg: inherit; --ins-hl: inherit; --ins-rest: inherit;
+  --sage-ink: inherit; --sage-on: inherit; --t-blue-bg: inherit; --t-blue-fg: inherit;
+  --t-purple-bg: inherit; --t-purple-fg: inherit; --t-purple-dot: inherit; --t-red-bg: inherit; --t-red-fg: inherit; --t-red-dot: inherit; }
+.issue { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px; padding: 20px 0; }
+.issue + .issue { border-top: 1px solid var(--line); }
+.issue-num { color: var(--dim); font: 400 15px/1.5 var(--serif); font-variant-numeric: tabular-nums; }
+.issue-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.issue-title { display: flex; align-items: center; gap: 8px; margin: 0; font: 500 14px/1.4 var(--sans); color: var(--ink); }
+.issue-title .change-kind { margin-top: 0; }
+.issue-text { margin: 0; font: var(--doc-size) / var(--doc-line) var(--doc-font); color: var(--ink); }
+.issue-line { margin: 0; font-size: 13px; }
+.issue-position { display: flex; flex-direction: column; gap: 5px; }
+.issue-position > span { color: var(--dim); font-size: 11.5px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
+.issue-position textarea:not(#\9) { min-height: 36px; field-sizing: content; resize: none; background: var(--surface); font-size: 13.5px; }
+.issue-foot { display: flex; align-items: center; gap: 14px; }
+.issue-read { display: inline-flex; align-items: center; gap: 4px; color: var(--dim); font-size: 12.5px; }
+
+.issues-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 4px; }
+.issues-explain { flex-basis: 100%; margin: 0; text-align: right; font-size: 12.5px; }
+
+/* With the list up, the progress under it sits close, without the keys (there's nothing left to sort). */
+.tri-center:has(> .issues) .tri-progress { padding-top: 18px; }
+.tri-center:has(> .issues) .tri-help { display: none; }

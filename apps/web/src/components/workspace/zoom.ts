@@ -4,15 +4,24 @@
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
 
+/** The latest zoom: one started before the last has finished cuts it short, and that one must not lift its marks. */
+let latest = 0;
+
 /** Changes the view with the pages carried across. Without view transitions, or with motion reduced, it just changes. */
 export function zoom(update: () => void) {
   if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
   const root = document.documentElement;
+  const id = ++latest;
   root.classList.add('ws-zoom');
-  const t = document.startViewTransition(() => flushSync(update));
+  // Into or out of the chooser is quicker than the other zooms, and the same both ways (workspace.css `.ws-zoom-quick`).
+  const fromChooser = !!document.querySelector('.ws-choose');
+  const t = document.startViewTransition(() => {
+    flushSync(update);
+    root.classList.toggle('ws-zoom-quick', fromChooser || !!document.querySelector('.ws-choose'));
+  });
   // A transition the browser skips (the window resized under it, say) has still changed the view: not an error.
   t.ready.catch(() => {});
-  void t.finished.finally(() => root.classList.remove('ws-zoom'));
+  void t.finished.finally(() => id === latest && root.classList.remove('ws-zoom', 'ws-zoom-quick'));
 }
 
 /**

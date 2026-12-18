@@ -348,6 +348,10 @@ export function useScrollGate(
     };
 
     const onWheel = (e: WheelEvent) => {
+      // Shift turns the wheel sideways, but Windows browsers still report it in deltaY: it isn't the fold's to take.
+      // (Taking it pushed at the fold and cancelled the drafts row's scroll to the right; to the left went through
+      // only because there is nothing above the first screen to push at.)
+      if (e.shiftKey) return;
       const now = performance.now();
       // Gaps are timed by when the input was made (the event's timeStamp), not when it's handled: a busy frame (the
       // details coming in at the crossing) holds events back and would otherwise look like a pause between swipes.

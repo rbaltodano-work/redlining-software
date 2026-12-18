@@ -1,9 +1,9 @@
-// What the Shelf, the Table and the Desk's strip share about a project's drafts: each round (a draft against the one
+// What the Shelf, the Table and the Desk share about a project's drafts: each round (a draft against the one
 // before it) and where its changes lie down the two drafts, for the ribbons drawn between their pages.
 import { compareDocuments, type Block, type DocumentText, type Redline } from '@redline/diff-core';
 import { changeCount, type Project, type ProjectDraft, type Run } from '../../model.ts';
 
-// A comparison of two drafts' texts, worked out once: the strip and the Table ask for the same rounds on every render.
+// A comparison of two drafts' texts, worked out once: the Table and the Desk ask for the same rounds on every render.
 const cache = new WeakMap<DocumentText, WeakMap<DocumentText, Redline>>();
 
 export function redlineOf(a: DocumentText, b: DocumentText): Redline {

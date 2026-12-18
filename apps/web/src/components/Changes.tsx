@@ -167,8 +167,8 @@ export function ChangeRow({
         )}
       </span>
       {flag && (
-        <span className="change-flag" title={flag.note ? `Flagged in Triage: ${flag.note}` : 'Flagged in Triage'}>
-          <Flag size={13} strokeWidth={2} aria-label={flag.note ? `Flagged: ${flag.note}` : 'Flagged'} />
+        <span className="change-flag" title={flag.note ? `Pushed back in Triage: ${flag.note}` : 'Pushed back in Triage'}>
+          <Flag size={13} strokeWidth={2} aria-label={flag.note ? `Pushed back: ${flag.note}` : 'Pushed back'} />
         </span>
       )}
       {seen !== undefined && (
