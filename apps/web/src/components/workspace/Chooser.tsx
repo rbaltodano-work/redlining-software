@@ -9,11 +9,12 @@
 // dots along the foot, one per draft, go straight to one (pointed at, a card trailing the pointer names it). ← and →
 // step between drafts; ↑ and ↓ between the ways in.
 import { ArrowLeft, ArrowRight, BookOpen, GalleryVerticalEnd, GitCompareArrows, PenLine } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type WheelEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { changeCount, formatDay, formatSaved, type DraftInProgress, type ProjectDraft, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
 import type { Lens } from '../SidePanel.tsx';
+import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
 import type { Round } from './rounds.ts';
 import { spring, type Spring } from './spring.ts';
@@ -71,6 +72,7 @@ export function Chooser({
   // The drafts ride on one spring, text and page together: a screen's width per draft, and the lean.
   const main = useRef<HTMLElement>(null);
   const track = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const ride = useRef<Spring | null>(null);
   const width = useRef(0);
   const target = useRef({ index, leaning });
@@ -131,13 +133,17 @@ export function Chooser({
   // The dots' card: which dot is under the pointer, and where the pointer is.
   const [tipAt, setTipAt] = useState<number | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
+  const tipShow = useTipPresence(tipAt !== null && drafts[tipAt] ? tipAt : null);
+  const tipDraft = tipShow.shown === null ? undefined : drafts[tipShow.shown];
 
   const before = drafts[index - 1];
   const after = drafts[index + 1];
+  // The arrows run the full height of either side, over the draft's margins, so the wheel over them still scrolls it.
+  const onArrowWheel = (e: WheelEvent) => scroller.current?.scrollBy({ top: e.deltaY });
 
   return (
     <main className={flown ? 'ws-choose flown' : 'ws-choose'} ref={main}>
-      <div className="choose-scroll">
+      <div className="choose-scroll" ref={scroller}>
         <div className="choose-track" ref={track}>
           {drafts.map((d, i) => (
             <div className="choose-slide" key={d.draft.id} inert={i !== index}>
@@ -154,11 +160,14 @@ export function Chooser({
           onClick={() => onPick(index - 1)}
           onPointerEnter={() => setHover('prev')}
           onPointerLeave={() => setHover(null)}
+          onWheel={onArrowWheel}
           onFocus={(e) => e.currentTarget.matches(':focus-visible') && setHover('prev')}
           onBlur={() => setHover(null)}
         >
-          <ArrowLeft size={36} strokeWidth={1.25} aria-hidden="true" />
-          <ArrowName d={before} number={index} />
+          <span className="choose-arrow-mark">
+            <ArrowLeft size={36} strokeWidth={1.25} aria-hidden="true" />
+            <ArrowName d={before} number={index} />
+          </span>
         </button>
       )}
       {after && (
@@ -168,11 +177,14 @@ export function Chooser({
           onClick={() => onPick(index + 1)}
           onPointerEnter={() => setHover('next')}
           onPointerLeave={() => setHover(null)}
+          onWheel={onArrowWheel}
           onFocus={(e) => e.currentTarget.matches(':focus-visible') && setHover('next')}
           onBlur={() => setHover(null)}
         >
-          <ArrowRight size={36} strokeWidth={1.25} aria-hidden="true" />
-          <ArrowName d={after} number={index + 2} />
+          <span className="choose-arrow-mark">
+            <ArrowRight size={36} strokeWidth={1.25} aria-hidden="true" />
+            <ArrowName d={after} number={index + 2} />
+          </span>
         </button>
       )}
 
@@ -198,7 +210,7 @@ export function Chooser({
           ))}
         </nav>
       )}
-      {tipAt !== null && drafts[tipAt] && <DotTip pointer={pointer} d={drafts[tipAt]} number={tipAt + 1} />}
+      {tipDraft && <DotTip pointer={pointer} d={tipDraft} number={tipShow.shown! + 1} leaving={tipShow.leaving} />}
     </main>
   );
 }
@@ -215,7 +227,18 @@ function ArrowName({ d, number }: { d: ChooserDraft; number: number }) {
 }
 
 /** The dots' card, trailing the pointer on a spring a little above it, kept inside the window. */
-function DotTip({ pointer, d, number }: { pointer: { current: { x: number; y: number } }; d: ChooserDraft; number: number }) {
+function DotTip({
+  pointer,
+  d,
+  number,
+  leaving,
+}: {
+  pointer: { current: { x: number; y: number } };
+  d: ChooserDraft;
+  number: number;
+  /** Fading out (useTipPresence). */
+  leaving: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current!;
@@ -241,7 +264,7 @@ function DotTip({ pointer, d, number }: { pointer: { current: { x: number; y: nu
     };
   }, [pointer]);
   return createPortal(
-    <div className="timeline-tip choose-dot-tip" ref={ref} aria-hidden="true">
+    <div className={leaving ? 'timeline-tip choose-dot-tip leaving' : 'timeline-tip choose-dot-tip'} ref={ref} aria-hidden="true">
       <span className="timeline-tip-date">
         Draft {formatCount(number)} · {formatDay(d.draft.date.iso)}
       </span>

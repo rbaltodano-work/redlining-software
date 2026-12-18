@@ -1138,8 +1138,16 @@ Shaped in discussion before building: the cards are the round's **changes**, not
   straight into Compare: the draft's first page on the right (the page flies there from the Table), on the left its
   number, date and what changed since the draft before, and the four ways in, each with a line and its state ("3 of 8
   sorted", "5 of 8 read"). One is **suggested** and has the focus, so Enter opens it: Read for a first draft or one
-  with no changes; Triage for 6 or more changes not yet sorted or read; Compare while any are unread; else Write. R, T,
-  C, W pick one; Esc goes back to the Table. The bar's lens switch is there too, with none chosen. Opening a change
+  with no changes; Triage for 6 or more changes not yet sorted or read; Compare while any are unread; else Write. It
+  is marked only by its "Suggested" tag: no row is raised by default (owner, 2026-12-18: its card was the page's own
+  colour and read as a hole), and the card colour is now every row's hover. The icons' tiles are the page's parchment
+  until their row is hovered, then the draft tag's sage. R, T,
+  C, W pick one; Esc goes back to the Table. The bar's lens switch is not shown on it (owner, 2026-12-18: it repeated the four ways in; it was there with none chosen). When the
+  Desk opens, the switch **unfolds from the chosen lens** (owner, same day): the track hugs that lens with no padding and
+  fades and grows in with it (60% to full, `--t-panel`); after a 140ms beat the track opens to its full width and
+  padding (`--t-move`), the lenses sliding back into place and the others, then the "vs" draft, fading in. Played with
+  the Web Animations API from measured widths (TopBar.tsx); it replaces the switch's old rise, and is skipped under
+  reduced motion. Opening a change
   from the Table's Record, writing, or finishing a draft still goes straight to the Desk. Set `SHOW_CHOOSER` to false
   to go back to opening on Compare.
 
@@ -1200,8 +1208,115 @@ Owner's design: the chooser shows one draft, but every draft of the project is a
   its date under it), on the side away from where it points, and the drafts lean 24px the other way (on the same
   spring). The name is kept short, and the sides kept wide enough (`.choose-slide` padding), so it clears
   the draft at any width; the dots' card has the whole name.
+- **Each arrow's hit area is the whole side** (owner, same day): a strip the chooser's full height and as wide as the
+  draft's margin (`--choose-gutter`, the same value as the slide's side padding), so anywhere beside the draft steps to
+  the next and names it. The arrow mark stays where it was; the focus ring and the press go on the mark, not the strip.
+  The wheel over a strip still scrolls the draft.
 - **Dots along the foot**, one per draft, the one in front a longer bar; a click goes straight to one. Pointed at, the
   dark card trails the pointer naming the draft, on two springs.
 - **Keys: ← and → step between drafts; ↑ and ↓ move through the ways in that are open** (stopping at the ends), and
   Enter opens the one with the focus. A draft brought to the front is against the one before it, as one opened from
   the Table is.
+
+## 2026-12-18 — Triage: Fine on the left, the name over the deck, rows that open and close, a card on hover
+Owner's notes on the three columns.
+- **Fine on the left, Flagged on the right** (were the other way round), and the keys and drags follow: ← (or a drag
+  left) passes a card as fine, → (or a drag right) flags it. The card's buttons swap to match (Fine on the left).
+- **The draft's name sits over the deck, as the progress sits under it**: both in the middle column, the same width.
+  The columns run the full height. The progress is narrower: 380px (was 460px).
+- **A column grows and shrinks rather than jumping.** A card coming in opens its row's height first (so the rows under
+  it slide down), sliding in as it opens; a card going out (back to the deck, or across) fades and slides away, then
+  its height closes and the rows under it rise. The column's "Drag a card here" line folds away as the first card
+  comes in and opens again when the last goes.
+- **Hovering a row brings its whole card up beside the column**, toward the deck and level with the row (kept on the
+  screen), with a flag's note under it. Moving from row to row it glides to the next; it goes when the pointer leaves,
+  or as a row is pressed or carried. With no room to the side (the columns under the deck), it comes up over the row.
+  Only to look at; a click on the row still opens it in Compare.
+- **All sorted, the draft's name is the finished state**: a tick opens over it and, with anything flagged, "Read the
+  flagged changes" opens under the "Compared with Draft N" line. The "All N Sorted" block where the card was is gone;
+  the deck's space closes as the last card lands, so the name slides down to the middle while the tick and button open
+  (and it all reverses if a card is taken back). "Nothing to sort" (two drafts with the same text) is unchanged.
+
+## 2026-12-18 — Triage decides: Accept or Push back, and ends in an issues list and a response draft
+Owner's notes: Triage was interesting, but useless once everything was sorted. Fine or Flag decided nothing: a flag
+was an icon in Compare, and passing a change saved no work. Now each swipe is the decision a lawyer makes on the other
+side's change, and the sorting adds up to something.
+- **Fine becomes Accept, Flag becomes Push back** (the same keys and sides: ← accept, → push back). The note on the
+  card is **our position** ("Why it goes back, or what we'd take instead"), kept with a push-back. Stored as before
+  (`TriageMark` 'fine' and 'flag'), so marks already made carry over. Compare's flag now reads "Pushed back in Triage".
+- **Every card sorted, the deck's place holds the issues list** (`IssuesList.tsx`, `issues.css`), replacing the
+  tick and "Read the flagged changes" over the name: the changes pushed back in the deck's order (the weightiest first),
+  numbered, each with its clause, the change marked up in the draft's font on white paper, our position (edited in
+  place, so it can be finished after the swipe) and "Read in Compare" (with "Read" once it has been).
+- **Copy as text**: the list as plain text, one issue to a paragraph with the words taken out and put in, to paste
+  into an email. Where the browser refuses the clipboard, it copies the older way, and says so if that fails too.
+- **Write the response draft**: the later draft with the changes pushed back taken back out and the rest kept
+  (`respondTo` in diff-core, with tests: a paragraph put in comes out, one taken out comes back where it was, an edit
+  gets its earlier words, and a move pushed back at either end goes back where it was), opened in Write as the next
+  draft. If a next draft from it is already being written, the button asks first ("Replace the draft being written?").
+- Not yet (a trial first): a third pile (ask the client); positions carried into the response draft as comments; the
+  issues list exported to Word.
+- **The card brought up on hover keeps a set distance (18px) from its column**, not from where the row's text ends, and
+  comes and goes as a pop-up does (`settle` in, `settle-back` out: a little large to its size as it fades in, shrinking
+  back as it fades out), growing from the column's side level with the row. A column's rows stay its width (a long
+  clause ends in an ellipsis); they had run past it.
+- **Triage's cards take the app's theme, light or dark**, not the documents' white paper (they are off the document
+  surfaces in app.css, so Document Dark Mode no longer applies to them), in the colour of the lens switch's chosen
+  lens (`--seg-on`): on the parchment ground #3b342d on #120f0c in dark mode, and the background itself, #f7f3e9, in
+  light mode, the card set apart by its ring and shadow. (Tried the same day and changed, owner's calls: the background
+  with 10% white over it, #2a2724 in dark; then with 8% parchment, #24211e.) The card on hover is the same.
+
+## 2026-12-18 — Shadows follow the theme; the issues list in the cards' colour in dark mode
+Owner's notes: in dark mode the shadows looked like a glow.
+- **One shadow colour per theme** (app.css `--shade`, with `--shade-k` for strength): the warm brown (40 28 12) on the
+  light grounds, as before, and black in dark mode at 2.5 times the alpha, as the design system's dark shadows are
+  stronger. The brown was lighter than the dark canvas, so over it a shadow lightened the page. Every shadow written in
+  that brown (the cards, the hover card, the Shelf's and the Table's pages, the strip, the chooser's page, the issues
+  list) now uses `rgb(var(--shade) / calc(alpha * var(--shade-k)))`; the design system's `--shadow-*` tokens were
+  already black in dark mode. A column's target lighting up in its own colour as a card nears it is a highlight, not a
+  shadow, and is unchanged.
+- **The issues list is in the cards' colour in dark mode** (`--seg-on`, #3b342d on the parchment ground) and takes the
+  app's theme there: the colours the paper sets on it are handed back (issues.css). In light mode it is still white
+  paper.
+
+## 2026-12-18 — Pointer-following tips fade and scale in and out
+Owner's request: across the app, the cards that trail the pointer come and go rather than just appearing.
+- **Every pointer-following tip** (the compact timeline's card, the strip's and Table's gap card, the chooser's dot
+  card, Settings' cursor tip) **comes in as Triage's hover card does**: fading in while it scales down from 104% to
+  100%, and on leaving, fading out while it grows back to 104% (`--t-popup`, `--ease` in, `--ease-back` out). It
+  scales from the corner nearest the pointer: top-left for the cards below and right of it, the foot for those above.
+- It keeps trailing the pointer while it fades out (`tipPresence.ts` keeps it on screen until the fade ends). Pointed
+  at again mid-fade, it turns round from where it had got to; moving between neighbouring gaps or dots keeps the one
+  card, so it doesn't fade out and back in. Replaces "the card arrives at full strength, no fade" for the strip's tip
+  (its counts still pop to 115%), and Settings' tip no longer vanishes at once.
+
+## 2026-12-18 — The Record is one page, not five tabs
+Owner's ask: the Record wasn't doing enough. It was five history tools behind tabs, one at a time, and it opened on
+Clauses in Play, which is empty for any project with two drafts (as was Reopened Points). It also showed nothing of
+the reviewer's own work. Where this differs from the Workspace entry's "The Record: … as tabs", this one stands.
+- **One page, top to bottom; each part only once it has something to say** (`workspace/Record.tsx`):
+  - **Where things stand**, a sentence under the heading: the drafts and days, the latest draft (from us or them, its
+    date and milestone), whose move it is once the latest's side is set, then open points and changes not yet read.
+  - **Open Points**: every change flagged in Triage, with the position typed on its card, and what the draft after it
+    did with it: **Open** (no later draft yet), **Still in** / **Still out** (left as it was), **Changed again**, or
+    **Resolved** (put back as it was). Open first, resolved last and quieter. A row opens where the later draft
+    changed it, or the flagged change itself. Shown even before anything is flagged, saying what collects there.
+    The labels don't assume who sent the later draft.
+  - **Terms Over Time**: each amount, rate, period or date in the latest draft that some round changed, draft by draft
+    ("$4,500 → $4,200", Draft 1 · Drafts 2–3), the current one in bold; a step opens the change that made it.
+  - **Clauses by Round** (replaces Clauses in Play): a row for each numbered clause a round changed, in the latest
+    draft's order, a column for each round headed by the later draft's number and side, a square in the change colours
+    where the round changed it (hollow when no words changed; purple for a move), and what it touches (money, time,
+    risk, an obligation, a definition, from Triage's signals). A clause is followed through the drafts, so one
+    renumbered along the way is one row under its number now; clauses taken out come last. "All · In play" (changed in
+    more than one round). A square opens that change. Works from two drafts.
+  - **Reopened Points** (only when there are some) and **Who Wrote What**, as they were.
+- **Search Every Draft is the box in the Record's head**; what it finds shows above the rest while there are words in
+  it. Escape or × clears it.
+- **Drafts and Milestones left the Record**: who sent a draft and its milestone are set in the Read lens.
+- Engine (`@redline/diff-core`, with tests): `termsOverTime` (terms.ts; a paragraph's figures paired by position, kept
+  together on one line when a draft has more or fewer of them) and `followUp` (follow.ts; what the next round did with
+  a change). Triage's money and time patterns are shared from triage.ts.
+- **The filter chip is not a switch**: the design system's `.chip` is a legend you click, struck through when off, so
+  Who Wrote What's "Changed clauses only" chip is now a segmented control (All · Changed), as Clauses by Round's is.
+- Not shown: comparison notes (the Activity page's), since nothing in the workspace writes them now.

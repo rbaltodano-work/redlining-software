@@ -187,9 +187,9 @@ const squash = (s: string) => evenQuotes(s).replace(/\s+/g, ' ').trim();
 // ------------------------------------------------------------------ money, time, risk, obligations
 
 const NUMBER_WORD = '(?:\\d[\\d,.]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|forty-five|fifty|sixty|ninety|hundred|[a-z]+-[a-z]+)';
-const MONEY = new RegExp(`[$£€]\\s?\\d[\\d,]*(?:\\.\\d+)?|\\b\\d[\\d,]*(?:\\.\\d+)?\\s?(?:%|per\\s?cent|percent|dollars|USD|EUR|GBP)`, 'gi');
+export const MONEY = new RegExp(`[$£€]\\s?\\d[\\d,]*(?:\\.\\d+)?|\\b\\d[\\d,]*(?:\\.\\d+)?\\s?(?:%|per\\s?cent|percent|dollars|USD|EUR|GBP)`, 'gi');
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
-const TIME = new RegExp(
+export const TIME = new RegExp(
   `\\b${NUMBER_WORD}(?:\\s*\\(\\d+\\))?\\s+(?:business\\s+|calendar\\s+|working\\s+)?(?:days?|weeks?|months?|years?|hours?)\\b` +
     `|\\b(?:first|second|third|fourth|fifth|last|tenth|fifteenth)\\s+(?:business\\s+|calendar\\s+|working\\s+)?(?:day|week|month)\\b` +
     `|\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})(?:\\s+\\d{4})?\\b|\\b(?:${MONTHS})\\s+\\d{1,2}(?:,\\s*\\d{4})?\\b`,

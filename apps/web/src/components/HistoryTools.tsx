@@ -110,9 +110,11 @@ export function ReopenedPoints({ project, docs, redlines, onOpen }: HistoryProps
 
 // ---------------------------------------------------------------- Search Every Draft
 
-export function SearchDrafts({ project, docs, redlines, onOpen }: HistoryProps) {
+/** With `query` given, the words come from a box elsewhere (the Record's head) and the card shows only what it found. */
+export function SearchDrafts({ project, docs, redlines, onOpen, query: given }: HistoryProps & { query?: string }) {
   const name = useNames(project);
-  const [query, setQuery] = useState('');
+  const [own, setQuery] = useState('');
+  const query = given ?? own;
   const q = useDeferredValue(query);
   const result = useMemo(() => searchHistory(docs, redlines, q), [docs, redlines, q]);
   const searching = /[\p{L}\p{N}]/u.test(q);
@@ -121,10 +123,11 @@ export function SearchDrafts({ project, docs, redlines, onOpen }: HistoryProps) 
     <section className="card details-card">
       <div className="card-head">
         <div>
-          <h2>Search Every Draft</h2>
+          <h2>{given === undefined ? 'Search Every Draft' : `“${query.trim()}” in Every Draft`}</h2>
           <div className="card-sub">Which draft brought some words in, and which took them out</div>
         </div>
       </div>
+      {given === undefined && (
       <div className="history-search">
         <label className="search">
           <Search size={16} strokeWidth={1.7} aria-hidden="true" />
@@ -137,6 +140,7 @@ export function SearchDrafts({ project, docs, redlines, onOpen }: HistoryProps) 
           />
         </label>
       </div>
+      )}
       {searching && (
         <>
           <ol className="history-counts" aria-label="How many times in each draft">
@@ -357,9 +361,15 @@ export function WhoWroteWhat({
           <h2>Who Wrote What</h2>
           <div className="card-sub">Each clause of {name(project.drafts.at(-1))}, with the draft its wording is from. Open one to see it in every draft.</div>
         </div>
-        <button className="chip" aria-pressed={changedOnly} onClick={() => setChangedOnly((c) => !c)}>
-          Changed clauses only
-        </button>
+        <Segmented
+          label="Which clauses"
+          options={[
+            { id: 'all', label: 'All' },
+            { id: 'changed', label: 'Changed' },
+          ]}
+          value={changedOnly ? 'changed' : 'all'}
+          onChange={(id) => setChangedOnly(id === 'changed')}
+        />
       </div>
       <div className="details-split">
         <div className="details-split-bar" aria-hidden="true">

@@ -3,7 +3,7 @@
 // Compare or Write, four ways of looking at the same draft, and beside Triage and Compare the draft compared against,
 // which can be any earlier one. Its right end holds Settings.
 import { BookOpen, ChevronDown, ChevronRight, GalleryVerticalEnd, GitCompareArrows, PenLine, Settings } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Project, ProjectDraft } from '../../model.ts';
 import { DraftMenu, popupMs } from '../DraftPage.tsx';
 import type { Lens } from '../SidePanel.tsx';
@@ -16,7 +16,31 @@ export interface Crumb {
   onClick?: () => void;
 }
 
+/** Whether the bar's middle is on its way out, and how it says it has gone. */
+const BarLeaving = createContext<{ leaving: boolean; gone: () => void }>({ leaving: false, gone: () => {} });
+
+const STAYING = { leaving: false, gone: () => {} };
+
 export function TopBar({ crumbs, middle, onHome, onSettings, settingsOpen }: { crumbs: Crumb[]; middle?: ReactNode; onHome: () => void; onSettings: () => void; settingsOpen: boolean }) {
+  // A middle taken away (the Desk left) stays, inert, until it has played its way out; one that comes back is a new
+  // one, and plays its way in again.
+  const [had, setHad] = useState(!!middle);
+  const [leavingNode, setLeavingNode] = useState<ReactNode>(null);
+  const [round, setRound] = useState(0);
+  const last = useRef<ReactNode>(middle);
+  if (!!middle !== had) {
+    setHad(!!middle);
+    if (middle) {
+      setLeavingNode(null);
+      setRound((r) => r + 1);
+    } else setLeavingNode(last.current);
+  }
+  useEffect(() => {
+    if (middle) last.current = middle;
+  });
+  const [gone] = useState(() => () => setLeavingNode(null));
+  const shown = middle || leavingNode;
+
   return (
     <header className="ws-bar">
       <nav className="ws-crumbs" aria-label="Where you are">
@@ -40,7 +64,15 @@ export function TopBar({ crumbs, middle, onHome, onSettings, settingsOpen }: { c
           </span>
         ))}
       </nav>
-      <div className="ws-bar-mid">{middle}</div>
+      <div className="ws-bar-mid">
+        {shown && (
+          <BarLeaving.Provider key={round} value={middle ? STAYING : { leaving: true, gone }}>
+            <div className="ws-bar-mid-in" inert={!middle}>
+              {shown}
+            </div>
+          </BarLeaving.Provider>
+        )}
+      </div>
       <div className="ws-bar-end">
         <button className={settingsOpen ? 'icon-btn on' : 'icon-btn'} onClick={onSettings} aria-label="Settings" title="Settings" aria-pressed={settingsOpen}>
           <Settings size={17} strokeWidth={1.6} aria-hidden="true" />
@@ -90,6 +122,29 @@ export function LensSwitch({
     e.preventDefault();
     onLens(open[to]!.id);
   }
+
+  // Opening, the switch unfolds from the chosen lens; leaving the Desk, it folds back into it and away (fold, below).
+  const fold = useRef<Fold | null>(null);
+  useLayoutEffect(() => {
+    fold.current = ref.current && playFold(ref.current, 'in');
+    return () => {
+      fold.current?.stop();
+      fold.current = null;
+    };
+  }, []);
+  const { leaving, gone } = useContext(BarLeaving);
+  useLayoutEffect(() => {
+    if (!leaving) return;
+    fold.current?.stop();
+    const f = ref.current && playFold(ref.current, 'out');
+    fold.current = f;
+    if (!f) return gone();
+    let live = true;
+    void f.done.then((finished) => finished && live && gone());
+    return () => {
+      live = false;
+    };
+  }, [leaving, gone]);
 
   // The chosen lens keeps the focus when the choice moves (by the arrows, or a click on another).
   useEffect(() => {
@@ -171,4 +226,81 @@ export function LensSwitch({
       )}
     </div>
   );
+}
+
+interface Fold {
+  /** Whether it played to its end (false if stopped first). */
+  done: Promise<boolean>;
+  stop: () => void;
+}
+
+/**
+ * The lens switch unfolding from the chosen lens (owner, 2026-12-18), or folding back into it: one timeline, played
+ * forwards to open and backwards to leave. Forwards: the track hugs the chosen lens with no padding and drops in from
+ * above with it, fading in; a beat later it opens to its full width and padding, the lenses sliding back to their
+ * places, and the others (and the draft compared against) fade in. Measured, so it is played from here. Null when
+ * motion is reduced or no lens is chosen.
+ */
+function playFold(track: HTMLElement, way: 'in' | 'out'): Fold | null {
+  const sel = track.querySelector<HTMLElement>('[aria-checked="true"]');
+  if (!sel || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+  const root = getComputedStyle(document.documentElement);
+  const ms = (name: string) => parseFloat(root.getPropertyValue(name)) || 0;
+  const easing = root.getPropertyValue('--ease').trim() || 'ease';
+  const drop = ms('--t-panel');
+  const open = ms('--t-move');
+  const at = drop + 140;
+
+  const box = track.getBoundingClientRect();
+  const pad = parseFloat(getComputedStyle(track).paddingLeft) || 0;
+  const shift = sel.getBoundingClientRect().left - box.left - pad;
+  const hug = sel.getBoundingClientRect().width;
+  const buttons = [...track.querySelectorAll<HTMLElement>(':scope > button')];
+  // Each lens keeps the width it has laid out, not its own (they share the track's evenly).
+  buttons.forEach((b) => (b.style.width = `${b.getBoundingClientRect().width}px`));
+  const against = track.parentElement?.querySelector<HTMLElement>('.ws-against') ?? null;
+  const againstRoom = against ? against.getBoundingClientRect().width + (parseFloat(getComputedStyle(track.parentElement!).columnGap) || 0) : 0;
+
+  // [element, keyframes, start, duration] on the forward timeline.
+  const parts: [HTMLElement, PropertyIndexedKeyframes, number, number][] = [
+    [track, { opacity: [0, 1], translate: ['0 -16px', '0 0'] }, 0, drop],
+    [track, { width: [`${hug}px`, `${box.width}px`], padding: ['0px', `${pad}px`] }, at, open],
+    ...buttons.map((b): [HTMLElement, PropertyIndexedKeyframes, number, number] => [b, { translate: [`${-shift}px 0`, '0px 0'] }, at, open]),
+    ...buttons
+      .filter((b) => b !== sel)
+      .map((b): [HTMLElement, PropertyIndexedKeyframes, number, number] => [b, { opacity: ['0', getComputedStyle(b).opacity] }, at + open * 0.25, open]),
+  ];
+  if (against) {
+    against.style.pointerEvents = 'none';
+    parts.push([against, { marginLeft: [`${-againstRoom}px`, '0px'] }, at, open], [against, { opacity: [0, 1], scale: [0.9, 1] }, at + open * 0.5, ms('--t-popup')]);
+  }
+  // Every part ends together, so played backwards they all start together.
+  const end = Math.max(...parts.map(([, , start, d]) => start + d));
+  track.classList.add('unfolding');
+  const played = parts.map(([el, keyframes, start, duration]) =>
+    el.animate(keyframes, { duration, delay: start, endDelay: end - start - duration, easing, fill: way === 'in' ? 'backwards' : 'both' }),
+  );
+  if (way === 'out') played.forEach((a) => a.reverse());
+
+  const tidy = () => {
+    track.classList.remove('unfolding');
+    buttons.forEach((b) => (b.style.width = ''));
+    if (against) against.style.pointerEvents = '';
+  };
+  let stopped = false;
+  return {
+    done: Promise.all(played.map((a) => a.finished)).then(
+      () => {
+        // Folded away, it stays folded until it is taken out.
+        if (!stopped && way === 'in') tidy();
+        return !stopped;
+      },
+      () => false,
+    ),
+    stop: () => {
+      stopped = true;
+      played.forEach((a) => a.cancel());
+      tidy();
+    },
+  };
 }

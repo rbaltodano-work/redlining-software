@@ -13,6 +13,7 @@ import type { Project, ProjectDraft, Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
 import type { Lens } from '../SidePanel.tsx';
 import { Odometer, shortName } from '../TimelinePage.tsx';
+import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
 import { roundsOf } from './rounds.ts';
 import { useFlown } from './zoom.ts';
@@ -70,7 +71,8 @@ export function Strip({
   // The round under the pointer, for the tip; the pointer itself is kept in a ref, so following it renders nothing.
   const [tipAt, setTipAt] = useState<number | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
-  const tipRound = tipAt === null ? undefined : rounds[tipAt - 1];
+  const tipShow = useTipPresence(tipAt);
+  const tipRound = tipShow.shown === null ? undefined : rounds[tipShow.shown - 1];
 
   // The draft on the page stays in sight on a long strip.
   const row = useRef<HTMLDivElement>(null);
@@ -178,7 +180,7 @@ export function Strip({
           </button>
         </div>
       </div>
-      {tipRound && <GapTip key={tipAt} pointer={pointer} added={tipRound.redline.stats.wordsInserted} removed={tipRound.redline.stats.wordsDeleted} unseen={tipRound.unseen} to={name(tipRound.b)} />}
+      {tipRound && <GapTip turn={tipShow.shown!} leaving={tipShow.leaving} pointer={pointer} added={tipRound.redline.stats.wordsInserted} removed={tipRound.redline.stats.wordsDeleted} unseen={tipRound.unseen} to={name(tipRound.b)} />}
     </footer>
   );
 }
@@ -187,7 +189,7 @@ export function Strip({
  * The round under the pointer, in the timeline's dark card (app.css .timeline-tip): its words added and removed, rolling
  * like an odometer, the draft it led to, and how many of its changes are still to read. It rides above the pointer, trailing
  * it as if on a short string (each frame it closes a share of the gap), kept inside the window. The Table's gaps use it
- * too, with the draft the round came from and a line of detail (how many changes, how many days).
+ * too, with a line of detail (how many changes, how many days).
  */
 export function GapTip({
   pointer,
@@ -195,18 +197,22 @@ export function GapTip({
   removed,
   unseen,
   to,
-  from,
   detail,
+  turn,
+  leaving = false,
 }: {
   pointer: MutableRefObject<{ x: number; y: number }>;
   added: number;
   removed: number;
   unseen: number;
   to: string;
-  /** The draft the round came from, shown before the arrow. */
-  from?: string;
   /** A quieter line under the drafts. */
   detail?: string;
+  /** Which round it's for, when one card moves from round to round: a new one pops its counts and rolls them up
+   * from 0 again, while the card itself stays (so it doesn't fade out and in between neighbours). */
+  turn?: number;
+  /** Fading out (useTipPresence). */
+  leaving?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -229,8 +235,8 @@ export function GapTip({
     return () => cancelAnimationFrame(raf);
   }, [pointer]);
   return createPortal(
-    <div className="timeline-tip strip-tip" ref={ref} aria-hidden="true">
-      <span className="timeline-diff">
+    <div className={leaving ? 'timeline-tip strip-tip leaving' : 'timeline-tip strip-tip'} ref={ref} aria-hidden="true">
+      <span className="timeline-diff" key={turn}>
         {added === 0 && removed === 0 ? (
           'No changes'
         ) : (
@@ -244,7 +250,7 @@ export function GapTip({
           </>
         )}
       </span>
-      <span className="timeline-tip-date">{from ? `${from} → ${to}` : `→ ${to}`}</span>
+      <span className="timeline-tip-date">→ {to}</span>
       {detail && <span className="timeline-source">{detail}</span>}
       {unseen > 0 && <span className="strip-tip-due">{plural(unseen, 'change')} to read</span>}
     </div>,

@@ -4,19 +4,20 @@
 // was fought, and how much. A page opens its draft on the Desk; a ribbon opens that change; the figures under a gap
 // open the round. (The ribbons are shelved for now, behind SHOW_RIBBONS: a dotted line stands between the pages, its
 // card saying what the round changed.) After the latest draft: the draft being written here (if any), then the place the next one goes,
-// dropped in as a file or written from the latest. Under the row, the Record: the history read as Git reads a
-// repository's (HistoryTools), one view at a time.
+// dropped in as a file or written from the latest. Past the fold under the row, the Record (Record.tsx): the history
+// read as one page.
 import { summarizeChanges, type ChangeSummary, type Paragraph } from '@redline/diff-core';
-import { ArrowDown, ArrowRight, FlaskConical, GitMerge, ListChecks, PenLine, Upload } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
-import { changeCount, formatDay, formatSaved, sideLabel, type DraftSide, type Project, type ProjectDraft, type Run } from '../../model.ts';
+import { ArrowDown, FlaskConical, GitMerge, ListChecks, PenLine, Upload } from 'lucide-react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { changeCount, formatDay, formatSaved, sideLabel, type Project, type ProjectDraft, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
-import { DraftSides, ReopenedPoints, SearchDrafts, WhoWroteWhat } from '../HistoryTools.tsx';
 import { EditableName } from '../ProjectHeader.tsx';
 import { EditableDescription, PageDots } from '../ProjectHome.tsx';
 import { shortName } from '../TimelinePage.tsx';
+import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
 import { useScrollGate } from '../useScrollGate.ts';
+import { TheRecord } from './Record.tsx';
 import { bandsOf, daysBetween, redlineOf, roundsOf, type Band, type Round } from './rounds.ts';
 import { GapTip } from './Strip.tsx';
 import { useFlown } from './zoom.ts';
@@ -25,8 +26,6 @@ const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessing
 /** The ribbons between the pages, their figures under them and the legend: shelved for now (owner's call, 2026-12-17),
  *  their code kept. In their place a dotted line, whose card says what the round changed. Set to true to bring them back. */
 const SHOW_RIBBONS = false;
-
-type Record_ = 'clauses' | 'reopened' | 'search' | 'wording' | 'drafts';
 
 export function Table({
   project,
@@ -39,7 +38,6 @@ export function Table({
   onCombine,
   onRename,
   onDescribe,
-  onSetDraft,
   onRestore,
 }: {
   project: Project;
@@ -57,7 +55,6 @@ export function Table({
   onCombine: () => void;
   onRename: (name: string) => void;
   onDescribe: (description: string) => void;
-  onSetDraft: (draftId: number, info: { side?: DraftSide | null; milestone?: string }) => void;
   onRestore: (paragraph: number, text: string) => void;
 }) {
   const { drafts } = project;
@@ -272,7 +269,6 @@ export function Table({
                         className="wip"
                         added={redline.stats.wordsInserted}
                         removed={redline.stats.wordsDeleted}
-                        from={name(base)}
                         to={shortName(w.name, project.name)}
                         detail="Being written: so far"
                         label={`Continue writing ${w.name}`}
@@ -372,7 +368,7 @@ export function Table({
           </button>
         </div>
 
-        <TheRecord ref={record} revealed={revealed} project={project} rounds={rounds} onOpenPair={onOpenPair} onSetDraft={onSetDraft} onRestore={onRestore} />
+        <TheRecord ref={record} revealed={revealed} project={project} runs={runs} rounds={rounds} onOpenPair={onOpenPair} onRestore={onRestore} />
       </div>
       <PageDots ref={dots} onFirst={fold.back} onNext={fold.pass} labels={['The drafts', 'The Record']} />
     </main>
@@ -415,7 +411,6 @@ function Gap({
         added={wordsInserted}
         removed={wordsDeleted}
         unseen={round.unseen}
-        from={name(round.a)}
         to={name(round.b)}
         detail={total === 0 ? when : `${plural(total, 'change')} · ${when.toLowerCase()}`}
         label={`Compare ${name(round.b)} with ${name(round.a)}: ${total === 0 ? 'no changes' : `${plural(total, 'change')}, ${formatCount(wordsInserted)} words added, ${formatCount(wordsDeleted)} removed`}`}
@@ -450,14 +445,13 @@ function Gap({
 
 /**
  * Between two pages, a dotted line across the gap at the middle of the pages. Pointed at, it darkens and the strip's
- * card (Strip.tsx GapTip) trails the pointer: the words added and removed, the two drafts, and a line of detail. The
+ * card (Strip.tsx GapTip) trails the pointer: the words added and removed, the draft it led to, and a line of detail. The
  * whole gap, the pages' height, is the target; a click opens the round. A red dot over the line: changes still to read.
  */
 function GapLine({
   added,
   removed,
   unseen = 0,
-  from,
   to,
   detail,
   label,
@@ -467,7 +461,6 @@ function GapLine({
   added: number;
   removed: number;
   unseen?: number;
-  from: string;
   to: string;
   detail: string;
   label: string;
@@ -475,6 +468,7 @@ function GapLine({
   className?: string;
 }) {
   const [tip, setTip] = useState(false);
+  const tipShow = useTipPresence(tip || null);
   const pointer = useRef({ x: 0, y: 0 });
   return (
     <div className={['tb-gap', className].filter(Boolean).join(' ')}>
@@ -491,7 +485,7 @@ function GapLine({
       >
         {unseen > 0 && <i className="tb-gap-due" aria-label={`${plural(unseen, 'change')} not read yet`} />}
       </button>
-      {tip && <GapTip pointer={pointer} added={added} removed={removed} unseen={unseen} from={from} to={to} detail={detail} />}
+      {tipShow.shown && <GapTip leaving={tipShow.leaving} pointer={pointer} added={added} removed={removed} unseen={unseen} to={to} detail={detail} />}
     </div>
   );
 }
@@ -546,109 +540,4 @@ function Ribbons({ bands, summaries, onOpen }: { bands: Band[]; summaries: Chang
   );
 }
 
-const RECORD: { id: Record_; label: string; hint: string }[] = [
-  { id: 'clauses', label: 'Clauses in Play', hint: 'Changed in more than one round: where the negotiation is' },
-  { id: 'reopened', label: 'Reopened Points', hint: 'Changes that undo an earlier round’s' },
-  { id: 'search', label: 'Search Every Draft', hint: 'When some words came in or went out' },
-  { id: 'wording', label: 'Who Wrote What', hint: 'Each clause, with the draft its wording is from' },
-  { id: 'drafts', label: 'Drafts and Milestones', hint: 'Who sent each draft, and where the deal stood' },
-];
-
-/** The history tools under the row, one at a time. */
-function TheRecord({
-  ref,
-  revealed,
-  project,
-  rounds,
-  onOpenPair,
-  onSetDraft,
-  onRestore,
-}: {
-  ref: RefObject<HTMLElement | null>;
-  /** The fold has been crossed to it: its parts rise in (and can again, once the page is back on the drafts). */
-  revealed: boolean;
-  project: Project;
-  rounds: Round[];
-  onOpenPair: (a: ProjectDraft, b: ProjectDraft, block?: number) => void;
-  onSetDraft: (draftId: number, info: { side?: DraftSide | null; milestone?: string }) => void;
-  onRestore: (paragraph: number, text: string) => void;
-}) {
-  const [view, setView] = useState<Record_>('clauses');
-  const { drafts } = project;
-  const docs = useMemo(() => drafts.map((d) => d.doc), [drafts]);
-  const redlines = useMemo(() => rounds.map((r) => r.redline), [rounds]);
-  const openRound = (round: number, block: number) => {
-    const a = drafts[round];
-    const b = drafts[round + 1];
-    if (a && b) onOpenPair(a, b, block);
-  };
-  const clauses = useMemo(() => clausesInPlay(rounds), [rounds]);
-  const history = { project, docs, redlines, onOpen: openRound };
-  const empty: Partial<Record<Record_, string>> = {
-    clauses: 'No clause has changed in more than one round yet.',
-    reopened: 'Needs three drafts: a point is reopened when a later round undoes an earlier one.',
-  };
-
-  return (
-    <section className={revealed ? 'tb-record revealed' : 'tb-record'} ref={ref} aria-label="The record">
-      <header className="tb-record-head">
-        <h2>The Record</h2>
-        <div className="tb-record-tabs" role="tablist" aria-label="What to read from the history">
-          {RECORD.map((r) => (
-            <button key={r.id} role="tab" aria-selected={view === r.id} className="tb-tab" title={r.hint} onClick={() => setView(r.id)}>
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </header>
-      <div className="tb-record-body" key={view} data-empty={empty[view]}>
-        {view === 'clauses' && clauses.length > 0 && (
-          <section className="card details-card">
-            <div className="card-head">
-              <div>
-                <h2>Clauses in Play</h2>
-                <div className="card-sub">Changed in more than one round: where the negotiation is</div>
-              </div>
-            </div>
-            <ul className="details-clauses">
-              {clauses.map(({ clause, count, last }) => (
-                <li key={clause}>
-                  <span className="details-clause">{clause}</span>
-                  <span className="details-meter" aria-hidden="true">
-                    <span style={{ width: `${(count / rounds.length) * 100}%` }} />
-                  </span>
-                  <span className="details-count">
-                    {count} of {rounds.length} rounds
-                  </span>
-                  <button className="icon-btn" onClick={() => onOpenPair(last.round.a, last.round.b, last.block)} aria-label={`Open ${clause} where it last changed`} title="Where it last changed">
-                    <ArrowRight size={14} strokeWidth={1.7} aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {view === 'reopened' && <ReopenedPoints {...history} />}
-        {view === 'search' && <SearchDrafts {...history} />}
-        {view === 'wording' && <WhoWroteWhat {...history} onRestore={onRestore} />}
-        {view === 'drafts' && <DraftSides project={project} onSetDraft={onSetDraft} />}
-      </div>
-    </section>
-  );
-}
-
-/** Numbered clauses changed in two or more rounds, most often first, each with where it last changed. */
-function clausesInPlay(rounds: Round[]) {
-  const seen = new Map<string, { count: number; last: { round: Round; block: number } }>();
-  for (const round of rounds) {
-    const firsts = new Map<string, number>();
-    for (const c of summarizeChanges(round.redline)) if (c.clause && !firsts.has(c.clause)) firsts.set(c.clause, c.block);
-    for (const [clause, block] of firsts) seen.set(clause, { count: (seen.get(clause)?.count ?? 0) + 1, last: { round, block } });
-  }
-  return [...seen]
-    .filter(([, v]) => v.count > 1)
-    .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0], undefined, { numeric: true }))
-    .slice(0, 8)
-    .map(([clause, v]) => ({ clause, ...v }));
-}
 

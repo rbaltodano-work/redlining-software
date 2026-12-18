@@ -10,7 +10,7 @@
 // Write (changed into the next draft). There is no Compare page and no
 // upload step: a draft joins a project by being dropped on it, and is compared with the one before it from then on.
 // Projects are kept in this browser (store.ts).
-import { type Paragraph } from '@redline/diff-core';
+import { respondTo, type Paragraph } from '@redline/diff-core';
 import { A4, DocxReadError, findDocumentDate, readDocx } from '@redline/docx';
 import { Upload } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
@@ -278,6 +278,24 @@ export function App() {
         return { ...r, triage: mark ? [...kept, ...blocks.map((block) => ({ block, mark, ...(note && { note }) }))] : kept };
       }),
     );
+  }
+
+  /**
+   * From Triage's issues list to Write: the next draft from the later one, with the changes pushed back taken back
+   * out and the rest kept (respondTo). Replaces a next draft already being written from it (the list asks first).
+   */
+  function respond(p: Project, r: Run, baseId: number) {
+    const back = (r.triage ?? []).filter((m) => m.mark === 'flag').map((m) => m.block);
+    const paragraphs = respondTo(r.redline.blocks, r.original.doc, r.revised.doc, back);
+    const saved = p.inProgress?.find((w) => w.baseId === baseId);
+    const name = (working?.projectId === p.id && working.baseId === baseId ? working.name : saved?.name) ?? `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`;
+    const go = () => {
+      setWorking({ projectId: p.id, baseId, name, paragraphs });
+      setHandoff(null);
+      setLens('write');
+    };
+    if (lensRef.current) lensRef.current.leave(go);
+    else go();
   }
 
   /** From Triage to Compare, at a flagged change, to read it properly: opening it there counts as reading it. */
@@ -614,10 +632,9 @@ export function App() {
           setScreen('settings');
         }}
         middle={
+          // Not on the chooser: its four ways in are the same lenses (owner, 2026-12-18).
           screen === 'desk' && project && subject ? (
             <LensSwitch lens={lensNow} onLens={switchLens} project={project} subject={subject} against={against} onAgainst={pickBaseline} />
-          ) : screen === 'choose' && project && subject ? (
-            <LensSwitch lens={null} onLens={choose} project={project} subject={subject} against={against} onAgainst={pickBaseline} />
           ) : null
         }
       />
@@ -647,7 +664,6 @@ export function App() {
           onCombine={() => setScreen('merge')}
           onRename={(n) => renameProject(project, n)}
           onDescribe={(d) => describeProject(project, d)}
-          onSetDraft={(id, info) => setDraftInfo(project, id, info)}
           onRestore={(paragraph, text) => restoreWording(project, paragraph, text)}
         />
       ) : screen === 'choose' && project && subject ? (
@@ -699,6 +715,8 @@ export function App() {
                   lens={lensRef}
                   onMark={(blocks, mark, note) => markTriage(run.id, blocks, mark, note)}
                   onOpen={(block) => readFlagged(run.id, block)}
+                  replacing={writingHere || !!project.inProgress?.some((w) => w.baseId === subject.id)}
+                  onRespond={() => respond(project, run, subject.id)}
                 />
               )
             ) : lensNow === 'compare' && against ? (

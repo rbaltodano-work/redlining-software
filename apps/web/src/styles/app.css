@@ -829,10 +829,16 @@ button.feed-change:hover { background: var(--surface); }
 .timeline-diff .removed { color: var(--t-red-fg); }
 .timeline-diff .same, .timeline-diff.first { color: var(--faint); font-family: var(--sans); font-weight: 400; }
 .timeline-diff.first { cursor: default; }
-/* A compact timeline's card for the draft under the pointer (TimelinePage's Tip), following it. */
+/* A compact timeline's card for the draft under the pointer (TimelinePage's Tip), following it. Every card that trails
+   the pointer (this one, the strip's and Table's GapTip, the chooser's DotTip) comes and goes as Triage's hover card
+   does (owner's call): in from 104% as it fades in, out growing back to 104% as it fades out, from the corner nearest
+   the pointer. tipPresence.ts keeps it on screen, still trailing, while `.leaving`; a transition, so coming back
+   mid-fade turns it round from where it had got to. */
 .timeline-tip { position: fixed; z-index: 45; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 12px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--card); box-shadow: var(--shadow-float); pointer-events: none;
-  font-size: 13px; white-space: nowrap; animation: fade var(--t-out) var(--ease) backwards; }
+  font-size: 13px; white-space: nowrap; transform-origin: 0 0; transition: opacity var(--t-popup) var(--ease), scale var(--t-popup) var(--ease); }
+@starting-style { .timeline-tip { opacity: 0; scale: 1.04; } }
+.timeline-tip.leaving { opacity: 0; scale: 1.04; transition-timing-function: var(--ease-back); }
 .timeline-tip .timeline-diff { margin: 0; padding: 0; color: var(--ink); animation: blur-in var(--t) var(--ease) 60ms backwards; }
 @keyframes blur-in { from { opacity: 0; filter: blur(6px); } }
 .timeline-tip-date { color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -1079,6 +1085,12 @@ h1, .page-title, .panel-title { font-weight: 400; }
    hover, tracks, hairlines, bars) are the parchment darkened with the app's tan (--tan, the brown of the current
    paragraph and the pills). Light mode only: the system's light, or light chosen. */
 :root { --parchment: #f7f3e9; --tan: #8c6a3c; }
+/* The colour of a shadow, as R G B (with its strength, a factor on each shadow's alpha): a warm brown on the light
+   grounds, black in dark mode, stronger, as the design system's dark shadows are. A brown over the dark canvas is
+   lighter than it and showed as a glow. Use rgb(var(--shade) / calc(alpha * var(--shade-k))). */
+:root { --shade: 40 28 12; --shade-k: 1; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --shade: 0 0 0; --shade-k: 2.5; } }
+:root[data-theme="dark"] { --shade: 0 0 0; --shade-k: 2.5; }
 /* The app's dark colour is a near-black brown, #1a1613 (owner's choice), in place of the neutral ground's black:
    headings, text, primary buttons, the current place. --dark names it; the hover a step lighter. */
 :root { --dark: #1a1613; }
@@ -1181,7 +1193,7 @@ h1, .page-title, .panel-title { font-weight: 400; }
    <html data-doc-theme="app"> and documents take the app's theme. The light neutral ground's values, restated on each
    document surface so everything inside (text, numbers, links, the change tints) reads as on light paper. */
 :root:not([data-doc-theme="app"]) :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet,
-  .stack-under, .timeline-peek, .tri-card) {
+  .stack-under, .timeline-peek, .issues-items) {
   color-scheme: light;
   --card: #ffffff; --surface: #eeece7; --surface-2: #e3e0da; --line: #e9e7e2; --line-2: #d8d5ce;
   --ink: var(--dark); --ink-2: #54504a; --text: var(--dark); --dim: #6b6760; --faint: #a19d95;
@@ -1195,9 +1207,9 @@ h1, .page-title, .panel-title { font-weight: 400; }
 }
 /* Taking the app's theme, documents are still the one white thing in light mode: white, not the parchment. */
 @media (prefers-color-scheme: light) { :root[data-doc-theme="app"]:not([data-theme="dark"]) :is(.doc-page, .page-sheet,
-  .draft-page.filled, .project-home-sheet, .editor-sheet, .stack-under, .timeline-peek, .tri-card) { --card: #ffffff; } }
+  .draft-page.filled, .project-home-sheet, .editor-sheet, .stack-under, .timeline-peek, .issues-items) { --card: #ffffff; } }
 :root[data-doc-theme="app"][data-theme="light"] :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet,
-  .stack-under, .timeline-peek, .tri-card) { --card: #ffffff; }
+  .stack-under, .timeline-peek, .issues-items) { --card: #ffffff; }
 
 /* ------------------------------------------------------------------ settings */
 .settings { max-width: 720px; }
@@ -1208,11 +1220,14 @@ h1, .page-title, .panel-title { font-weight: 400; }
 .btn.danger { background: var(--err); border-color: var(--err); color: #fff; }
 .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 88%, #000); border-color: transparent; }
 /* A tip that follows the pointer (SettingsPage useCursorTip): the rail's pill tooltip, fading in after a short pause
-   and leaving at once. */
+   and fading out where it was, scaling down from 104% as it comes and back up as it goes, as every pointer-following
+   tip does. */
 .cursor-tip { position: fixed; z-index: 40; padding: 5px 11px; border-radius: 999px; background: var(--tip-bg); color: var(--pal-cream);
   box-shadow: 0 0 0 1px var(--tip-line), var(--shadow-float); font-size: 12.5px; white-space: nowrap; pointer-events: none;
-  opacity: 0; visibility: hidden; }
-.cursor-tip.shown { opacity: 1; visibility: visible; transition: opacity var(--t-fast) var(--ease) 250ms, visibility 0s 250ms; }
+  opacity: 0; scale: 1.04; visibility: hidden; transform-origin: 0 0;
+  transition: opacity var(--t-popup) var(--ease-back), scale var(--t-popup) var(--ease-back), visibility 0s var(--t-popup); }
+.cursor-tip.shown { opacity: 1; scale: 1; visibility: visible;
+  transition: opacity var(--t-popup) var(--ease) 250ms, scale var(--t-popup) var(--ease) 250ms, visibility 0s 250ms; }
 
 /* ------------------------------------------------------------------ the history read as Git reads it (HistoryTools,
    below the timeline on Home), and Combine Markups (MergePage). */
