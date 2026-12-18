@@ -1175,3 +1175,33 @@ Owner's notes on the three columns.
   row comes into its column as its flight lands.
 - **The progress sits further under the deck** (64px) and is a fixed width, 460px (about three-quarters of the card at
   full width), not the card's width.
+
+## 2026-12-18 — The chooser opens and closes faster, in the same time
+Owner's call: clicking a draft and seeing Read · Triage · Compare · Write took too long; then, that opening and
+closing it should take the same time. A zoom into or out of the chooser (back to the Table, or on to the Desk through a
+lens) is marked `.ws-zoom-quick` (zoom.ts) and plays in about a third of a second instead of over half: the page's
+flight is `--t-page` (320ms, was `--t-flight`, 560ms) and the view under it crossfades in `--t-popup` (200ms, was
+320ms). The chooser's left column rises in `--t-popup`, and its four rows slide in over 200ms each starting at 40ms,
+30ms apart (were 240ms from 120ms, 50ms apart), all in by ~330ms. Every other zoom keeps the usual flight.
+- **One curve both ways**, `--ease` (0.55, 0, 0.17, 1), including when the chooser is left before it has finished
+  opening. That case used to fall back to the browser's default (250ms `ease`), and the Table replayed its own
+  entrance: the zoom cut short lifted `.ws-zoom` as it ended, taking it from the zoom that cut it short. Now only the
+  latest zoom lifts the marks (zoom.ts `latest`); this holds for every zoom, not only the chooser's.
+
+## 2026-12-18 — The chooser steps through the project's drafts
+Owner's design: the chooser shows one draft, but every draft of the project is a step away from it.
+- **The drafts sit side by side, one to a screen**, and slide sideways to the one asked for, text and page together,
+  on a spring (`spring.ts`: stiffness 170, damping 20), not a timed curve: whatever moves them, they get going, carry
+  their speed if sent somewhere new mid-way, run about 2% past and settle back. (Tried and dropped the same day, owner's
+  call: the text gliding at an even speed with only the page on the spring, trailing it like a cursor's card.) Only
+  the draft in front flies to and from the Table; the others are inert.
+- **Big bare arrows with stems either side** (lucide ArrowLeft/ArrowRight, 36px, no ring or fill), none past the first
+  or last. Pointed at (or focused from the keyboard), an arrow names its draft beside it in plain text ("Draft 3", and
+  its date under it), on the side away from where it points, and the drafts lean 24px the other way (on the same
+  spring). The name is kept short, and the sides kept wide enough (`.choose-slide` padding), so it clears
+  the draft at any width; the dots' card has the whole name.
+- **Dots along the foot**, one per draft, the one in front a longer bar; a click goes straight to one. Pointed at, the
+  dark card trails the pointer naming the draft, on two springs.
+- **Keys: ← and → step between drafts; ↑ and ↓ move through the ways in that are open** (stopping at the ends), and
+  Enter opens the one with the focus. A draft brought to the front is against the one before it, as one opened from
+  the Table is.

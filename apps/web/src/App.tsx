@@ -24,7 +24,7 @@ import { SettingsPage } from './components/SettingsPage.tsx';
 import { shortName } from './components/TimelinePage.tsx';
 import { Notice, formatCount, titleCase } from './components/ui.tsx';
 import { AddMenu, addIcons } from './components/workspace/AddMenu.tsx';
-import { Chooser } from './components/workspace/Chooser.tsx';
+import { Chooser, type ChooserDraft } from './components/workspace/Chooser.tsx';
 import { zoom } from './components/workspace/zoom.ts';
 import { ReadView } from './components/workspace/ReadView.tsx';
 import { TriageView } from './components/workspace/TriageView.tsx';
@@ -190,6 +190,14 @@ export function App() {
       setDocView(openingView());
       setScreen(SHOW_CHOOSER && !how ? 'choose' : 'desk');
     });
+  }
+
+  /** Another draft in front on the chooser, against the one before it, as a draft opened from the Table is. */
+  function pickOnChooser(draft: ProjectDraft) {
+    setSubjectId(draft.id);
+    setBaseline('prev');
+    setLens('compare');
+    setDocView(openingView());
   }
 
   /** From the chooser onto the Desk, through the lens chosen. */
@@ -571,7 +579,28 @@ export function App() {
     if ((screen === 'desk' || screen === 'choose') && subject) crumbs.push({ label: screen === 'desk' && lensNow === 'write' && working ? titleCase(shortName(working.name, project.name)) : name(subject) });
   }
   const editing = lensNow === 'write' && working ? working : null;
-  const rounds = screen === 'desk' && project ? roundsOf(project, runs) : [];
+  const rounds = (screen === 'desk' || screen === 'choose') && project ? roundsOf(project, runs) : [];
+  // The chooser's drafts: each against the one before it; the one in front as the Desk has it.
+  const chooserDrafts: ChooserDraft[] =
+    screen === 'choose' && project
+      ? drafts.map((d, i) =>
+          i === at
+            ? {
+                draft: d,
+                round: against && drafts.indexOf(against) === at - 1 ? (rounds[at - 1] ?? null) : null,
+                run,
+                previousName: against ? name(against) : null,
+                writing: project.inProgress?.find((w) => w.baseId === d.id) ?? null,
+              }
+            : {
+                draft: d,
+                round: rounds[i - 1] ?? null,
+                run: runs.find((r) => r.originalId === drafts[i - 1]?.id && r.revisedId === d.id) ?? null,
+                previousName: drafts[i - 1] ? name(drafts[i - 1]!) : null,
+                writing: project.inProgress?.find((w) => w.baseId === d.id) ?? null,
+              },
+        )
+      : [];
 
   return (
     <div className={dropping ? 'ws dropping' : 'ws'} data-screen={screen} {...dropProps}>
@@ -623,14 +652,10 @@ export function App() {
         />
       ) : screen === 'choose' && project && subject ? (
         <Chooser
-          key={subject.id}
-          draft={subject}
-          number={at + 1}
-          total={drafts.length}
-          round={against && drafts.indexOf(against) === at - 1 ? (roundsOf(project, runs)[at - 1] ?? null) : null}
-          run={run}
-          previousName={against ? name(against) : null}
-          writing={project.inProgress?.find((w) => w.baseId === subject.id) ?? null}
+          key={project.id}
+          drafts={chooserDrafts}
+          index={at}
+          onPick={(i) => drafts[i] && pickOnChooser(drafts[i])}
           onChoose={choose}
           onBack={() => openTable(project.id)}
         />
