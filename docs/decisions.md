@@ -1414,3 +1414,20 @@ Owner's ask: a fuller README for GitHub, with screenshots.
 - **They show only the built-in sample lease** (Try the Sample Lease, Triage on Draft 2 with three changes pushed back,
   then Sample for Draft 3), with invented positions and an invented project description. Taken in a fresh headless
   Edge profile over the DevTools protocol, so no saved projects appear. Retake them when a screen they show changes.
+
+## 2026-12-18 — Motion blur on the chooser's slide (prototype)
+A trial, on the chooser only, to see whether motion blur reads well and what it costs before using it anywhere else.
+Not in the design system (DESIGN.md §6 has no motion blur); if it stays, it goes there first.
+- **Along the way it moves, by its speed** (`workspace/motionBlur.ts`): CSS `blur()` blurs every way at once, so each
+  blurred thing gets an SVG filter of its own, an `feGaussianBlur` along x only, set each frame from the spring's
+  speed (`spring.ts` now passes its speed to its callback). About what a camera with its shutter open 1/120s would see:
+  a spread of 0.29 × speed / 120 px, at most 16px, none under 1px (about 400px a second), so the lean beside an arrow
+  and the spring's settle back past its mark stay sharp.
+- **Only the drafts on screen.** The track is every draft side by side; filtering it whole would repaint them all.
+  Each draft is filtered only while some of it is in view.
+- **Dropped if the machine can't keep up**, as the scrolling reveal's blur is (`useScrollGate.ts`): of 24 frames timed
+  while it's on, 6 or more running 1.7 times the display's pace drop it for the rest of the visit.
+- Off under reduced motion (the spring jumps there anyway, at no speed).
+- Where motion blur could go next, and why most of the app's motion can't use it: most of it is too slow to show it
+  (the lens slide is 20px over 360ms, under a pixel a frame), and its CSS and Web Animations keyframes have no speed
+  to read, so they would have to be driven by script first. The fold's flick and the timeline are the candidates.
