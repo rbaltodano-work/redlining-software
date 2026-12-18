@@ -4,6 +4,18 @@
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
 
+/**
+ * The curve of a zoom between the Table and the chooser: an iPhone app opening and closing (owner, 2026-12-18), a
+ * critically damped spring with a 0.5s response over the flight's 560ms, scaled to land exactly. It gets going at once
+ * and settles long, where `--ease` starts slow. workspace.css carries the same curve sampled as CSS `linear()`
+ * (`.ws-zoom-app`); change one, change both.
+ */
+export function appCurve(t: number): number {
+  const w = (2 * Math.PI) / 0.5;
+  const x = (s: number) => 1 - (1 + w * s * 0.56) * Math.exp(-w * s * 0.56);
+  return t >= 1 ? 1 : x(Math.max(0, t)) / x(1);
+}
+
 /** The latest zoom: one started before the last has finished cuts it short, and that one must not lift its marks. */
 let latest = 0;
 
@@ -13,15 +25,21 @@ export function zoom(update: () => void) {
   const root = document.documentElement;
   const id = ++latest;
   root.classList.add('ws-zoom');
-  // Into or out of the chooser is quicker than the other zooms, and the same both ways (workspace.css `.ws-zoom-quick`).
+  // Into or out of the chooser is quicker than the other zooms, and the same both ways (workspace.css `.ws-zoom-quick`),
+  // except to and from the Table: there the page takes the usual flight, on the app curve (`.ws-zoom-app`, appCurve),
+  // so the row can be seen scrolling to meet it.
   const fromChooser = !!document.querySelector('.ws-choose');
+  const fromTable = !!document.querySelector('.ws-table');
   const t = document.startViewTransition(() => {
     flushSync(update);
-    root.classList.toggle('ws-zoom-quick', fromChooser || !!document.querySelector('.ws-choose'));
+    const toChooser = !!document.querySelector('.ws-choose');
+    const toTable = !!document.querySelector('.ws-table');
+    root.classList.toggle('ws-zoom-quick', (fromChooser || toChooser) && !(fromTable || toTable));
+    root.classList.toggle('ws-zoom-app', (fromChooser && toTable) || (fromTable && toChooser));
   });
   // A transition the browser skips (the window resized under it, say) has still changed the view: not an error.
   t.ready.catch(() => {});
-  void t.finished.finally(() => id === latest && root.classList.remove('ws-zoom', 'ws-zoom-quick'));
+  void t.finished.finally(() => id === latest && root.classList.remove('ws-zoom', 'ws-zoom-quick', 'ws-zoom-app'));
 }
 
 /**

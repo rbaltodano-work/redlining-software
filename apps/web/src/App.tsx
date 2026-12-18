@@ -719,6 +719,8 @@ export function App() {
         <Table
           key={project.id}
           project={project}
+          // Zoomed out of a draft (the chooser or the Desk): its page flies home to the row, brought into view.
+          from={shown.current && (shown.current.screen === 'choose' || shown.current.screen === 'desk') ? shown.current.subject : null}
           runs={runs}
           onOpenDraft={(d) => openDraft(project, d)}
           onOpenPair={(a, b, block) => openPair(project, a, b, block)}

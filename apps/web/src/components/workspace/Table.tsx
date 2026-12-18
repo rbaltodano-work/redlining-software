@@ -16,19 +16,37 @@ import { EditableDescription, PageDots } from '../ProjectHome.tsx';
 import { shortName } from '../TimelinePage.tsx';
 import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
-import { useScrollGate } from '../useScrollGate.ts';
+import { ease, useScrollGate } from '../useScrollGate.ts';
 import { TheRecord } from './Record.tsx';
 import { bandsOf, daysBetween, redlineOf, roundsOf, type Band, type Round } from './rounds.ts';
 import { GapTip } from './GapTip.tsx';
-import { useFlown } from './zoom.ts';
+import { appCurve, useFlown } from './zoom.ts';
 
 const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 /** The ribbons between the pages, their figures under them and the legend: shelved for now (owner's call, 2026-12-17),
  *  their code kept. In their place a dotted line, whose card says what the round changed. Set to true to bring them back. */
 const SHOW_RIBBONS = false;
 
+/** Where each project's row was scrolled to when it was left, so zooming back out of a draft finds it as it was. */
+const rowAt = new Map<number, number>();
+
+/** How far the row must scroll for `el` to show whole, with a little room at the edge it comes in at (0 if it shows). */
+function intoView(row: HTMLElement, el: Element): number {
+  const box = el.getBoundingClientRect();
+  const view = row.getBoundingClientRect();
+  const room = 48;
+  return box.left < view.left + room ? box.left - view.left - room : box.right > view.right - room ? box.right - view.right + room : 0;
+}
+
+/** A duration token, in ms. */
+function ms(token: string, fallback: number): number {
+  const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token));
+  return Number.isFinite(v) ? v : fallback;
+}
+
 export function Table({
   project,
+  from,
   runs,
   onOpenDraft,
   onOpenPair,
@@ -41,6 +59,8 @@ export function Table({
   onRestore,
 }: {
   project: Project;
+  /** The draft whose page is flying home to the row (zoomed out of it on the chooser or the Desk), if any. */
+  from?: number | null;
   runs: Run[];
   /** A draft on the Desk: compared with the one before it, or read if it is the first. */
   onOpenDraft: (draft: ProjectDraft) => void;
@@ -107,9 +127,60 @@ export function Table({
     };
   }, [ratios]);
   const row = useRef<HTMLDivElement>(null);
+  // The row opens at its latest end; zoomed back out of a draft, where it was left. If the draft's page isn't on show
+  // there (another draft was stepped to in the chooser, say), the row scrolls as the page flies home, on the flight's
+  // own time and curve (the app curve, from the chooser), so the page comes to rest at the end of the row it was coming in from rather than flying off
+  // past it. (The flying page follows its place on the row as it moves: a view transition's pages end where their
+  // element is, frame by frame.)
+  const [home] = useState(from ?? null);
   useLayoutEffect(() => {
-    if (size && row.current) row.current.scrollLeft = row.current.scrollWidth;
+    const r = row.current;
+    if (!size || !r) return;
+    const kept = home === null ? undefined : rowAt.get(project.id);
+    // Instant: the design system scrolls smoothly everywhere, which would turn each of these into a glide of its own.
+    const to = (left: number) => r.scrollTo({ left, behavior: 'instant' });
+    to(kept ?? r.scrollWidth);
+    const page = home === null ? null : r.querySelector(`.tb-draft[data-draft="${home}"]`);
+    const by = page ? intoView(r, page) : 0;
+    if (!by) return;
+    const start = r.scrollLeft;
+    if (!flown) return to(start + by);
+    // Let go of it the moment the reader takes the row themselves.
+    let raf = 0;
+    const stop = () => {
+      cancelAnimationFrame(raf);
+      r.removeEventListener('wheel', stop);
+      r.removeEventListener('pointerdown', stop);
+    };
+    r.addEventListener('wheel', stop, { passive: true });
+    r.addEventListener('pointerdown', stop);
+    let t0 = 0;
+    let duration = 0;
+    let curve = ease;
+    const step = (now: number) => {
+      // Timed from the flight's first frame: by then zoom.ts has said which kind of zoom it is.
+      if (!t0) {
+        t0 = now;
+        const marks = document.documentElement.classList;
+        duration = marks.contains('ws-zoom-quick') ? ms('--t-page', 320) : ms('--t-flight', 560);
+        if (marks.contains('ws-zoom-app')) curve = appCurve;
+      }
+      const t = duration > 0 ? Math.min(1, (now - t0) / duration) : 1;
+      to(start + by * curve(t));
+      if (t < 1) raf = requestAnimationFrame(step);
+      else stop();
+    };
+    raf = requestAnimationFrame(step);
+    return stop;
   }, [size === null]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Where the row is, kept for coming back to it (as it scrolls: by the time the Table goes, it may have been reset).
+  useEffect(() => {
+    const r = row.current;
+    if (!r || !size) return;
+    const keep = () => rowAt.set(project.id, r.scrollLeft);
+    r.addEventListener('scroll', keep, { passive: true });
+    return () => r.removeEventListener('scroll', keep);
+  }, [project.id, size === null]); // eslint-disable-line react-hooks/exhaustive-deps
   // A row longer than the window fades out at whichever end has more drafts past it.
   const [more, setMore] = useState({ start: false, end: false });
   useLayoutEffect(() => {
@@ -208,10 +279,7 @@ export function Table({
       wrap.current?.setAttribute('data-keyed', '');
       page.focus({ preventScroll: true });
       // Into view along the row, with a little room either side; the screen itself stays put (the fold is the gate's).
-      const box = (page.closest('.tb-draft') ?? page).getBoundingClientRect();
-      const view = r.getBoundingClientRect();
-      const room = 48;
-      const by = box.left < view.left + room ? box.left - view.left - room : box.right > view.right - room ? box.right - view.right + room : 0;
+      const by = intoView(r, page.closest('.tb-draft') ?? page);
       if (by) r.scrollBy({ left: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     };
     window.addEventListener('keydown', onKey);
@@ -281,7 +349,7 @@ export function Table({
                 return (
                   <Fragment key={d.id}>
                     {round && <Gap round={round} name={name} onOpenPair={onOpenPair} />}
-                    <article className={d === latest ? 'tb-draft latest' : 'tb-draft'} style={{ '--i': i } as CSSProperties}>
+                    <article className={d === latest ? 'tb-draft latest' : 'tb-draft'} data-draft={d.id} style={{ '--i': i } as CSSProperties}>
                       <button
                         className="tb-page vt"
                         style={{ aspectRatio: String(d.layout.page.widthPt / d.layout.page.heightPt), '--vt': `d-${d.id}` } as CSSProperties}

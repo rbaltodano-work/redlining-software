@@ -650,11 +650,15 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .choose-page { position: relative; display: block; width: min(100%, 440px, calc((100vh - var(--ws-bar-h) - 96px) * 0.707)); border-radius: 4px; background: #fff; overflow: hidden; text-align: left;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 18px 50px rgb(var(--shade) / calc(0.14 * var(--shade-k))); animation: tb-page-in var(--t) var(--ease) 80ms backwards; }
 .ws-choose.flown .choose-page, .ws-choose.flown .page-sheet .doc-p { animation: none; }
-/* Into and out of the chooser is quicker than the other zooms, and takes the same time both ways (owner, 2026-12-18):
-   the page flies in --t-page, not --t-flight, and the view under it crossfades in --t-popup, so the four ways in are
-   up in about a third of a second, and gone as fast. zoom.ts marks such a zoom `.ws-zoom-quick`. */
+/* Between the chooser and the Desk is quicker than the other zooms, and takes the same time both ways (owner, 2026-12-18):
+   the page flies in --t-page, not --t-flight, and the view under it crossfades in --t-popup. zoom.ts marks such a zoom
+   `.ws-zoom-quick`. To and from the Table it takes the usual flight, so the row is seen scrolling to meet the page. */
 :root.ws-zoom.ws-zoom-quick::view-transition-group(*) { animation-duration: var(--t-page); }
 :root.ws-zoom.ws-zoom-quick::view-transition-old(root), :root.ws-zoom.ws-zoom-quick::view-transition-new(root) { animation-duration: var(--t-popup); }
+/* Between the Table and the chooser the page moves like an iPhone app opening and closing (owner, 2026-12-18): a
+   critically damped spring, quick off the mark and a long settle, in place of --ease. zoom.ts `appCurve` is the same
+   curve for what scripts move with it (the Table's row); change one, change both. */
+:root.ws-zoom.ws-zoom-app::view-transition-group(*) { animation-timing-function: linear(0, 0.0139, 0.0495, 0.0994, 0.1582, 0.2216, 0.2867, 0.3512, 0.4137, 0.473, 0.5287, 0.5803, 0.6277, 0.6709, 0.71, 0.7453, 0.7769, 0.8052, 0.8303, 0.8525, 0.8722, 0.8896, 0.9048, 0.9182, 0.93, 0.9402, 0.9492, 0.957, 0.9638, 0.9697, 0.9748, 0.9793, 0.9831, 0.9865, 0.9894, 0.9918, 0.994, 0.9958, 0.9974, 0.9988, 1); }
 /* The arrows either side: big, bare, with stems. Each is a strip the full height of the chooser and as wide as the
    draft's margin (--choose-gutter, the slide's side padding), so anywhere beside the draft steps to the next; the mark
    sits where it always has. Pointed at (or focused from the keyboard), each names the draft it goes to beside it, on

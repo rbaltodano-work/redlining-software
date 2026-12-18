@@ -616,7 +616,7 @@ export function spring(x: number, v: number, k: number, z: number, dt: number): 
 }
 
 /** The system's curve, cubic-bezier(0.55, 0, 0.17, 1) (`--ease`), as a function of time from 0 to 1. */
-function ease(t: number): number {
+export function ease(t: number): number {
   const [x1, y1, x2, y2] = [0.55, 0, 0.17, 1];
   const at = (a: number, b: number, s: number) => 3 * a * s * (1 - s) ** 2 + 3 * b * s ** 2 * (1 - s) + s ** 3;
   let lo = 0;

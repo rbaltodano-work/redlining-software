@@ -1431,3 +1431,27 @@ Not in the design system (DESIGN.md §6 has no motion blur); if it stays, it goe
 - Where motion blur could go next, and why most of the app's motion can't use it: most of it is too slow to show it
   (the lens slide is 20px over 360ms, under a pixel a frame), and its CSS and Web Animations keyframes have no speed
   to read, so they would have to be driven by script first. The fold's flick and the timeline are the candidates.
+
+## 2026-12-18 — Zooming out of a draft, the Table's row scrolls to meet its page
+Owner's report: after stepping to another draft in the chooser (or opening one from a scrolled row), Esc flew the page
+back to a thumbnail off the edge of the window, so it vanished instead of landing.
+- **The row comes back where it was left** (Table.tsx `rowAt`, kept as it scrolls), not reset to its latest end; opened
+  from the projects it still opens at the latest end.
+- **If the page's thumbnail isn't on show there, the row scrolls as the page flies home**, on the flight's own time
+  (`--t-page` when the zoom is a quick one, else `--t-flight`) and curve (`--ease`), so the page comes to rest at the
+  end of the row it was coming in from, 48px in, as the arrow keys leave a page. The flying page follows its thumbnail
+  frame by frame (a view transition's pages end where their element is). Taking the row (wheel or pointer) stops it.
+- These scrolls are instant (`behavior: 'instant'`): the design system's `scroll-behavior: smooth` on everything would
+  turn each frame's step into a glide of its own, and had been doing so to the row's opening scroll too.
+- Under 900px the chooser hides its page, so there is no flight to follow; the row still scrolls to the draft.
+- **Between the Table and the chooser the zoom takes the usual flight again** (owner, same day: slow enough to see the
+  row scroll, about as long as an iPhone app opening or closing): the page flies in `--t-flight` (560ms) and the view
+  under it crossfades in `--t-page`, rather than the quick zoom's 320ms and 200ms. zoom.ts no longer marks it
+  `.ws-zoom-quick` when the Table is either end. Between the chooser and the Desk it stays quick, as the entry above
+  ("The chooser opens and closes faster") has it; that entry stands for that zoom only.
+- **And on an iPhone app's curve** (owner, same day), the one exception to the design system's "one curve
+  everywhere": a critically damped spring with a 0.5s response, quick off the mark and a long settle with no bounce
+  (half way in a quarter of the time, where `--ease` is barely moving), scaled to land exactly at 560ms. It is the
+  app's own, not a token: workspace.css has it as CSS `linear()` for the page's flight (`.ws-zoom-app`, which zoom.ts
+  sets when the Table is one end and the chooser the other) and zoom.ts `appCurve` for the row's scroll, which uses it
+  in the same zoom. Every other zoom, and the chooser's own entrance, keep `--ease`.
