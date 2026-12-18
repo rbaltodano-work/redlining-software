@@ -21,6 +21,7 @@ import { TheRecord } from './Record.tsx';
 import { bandsOf, daysBetween, redlineOf, roundsOf, type Band, type Round } from './rounds.ts';
 import { GapTip } from './GapTip.tsx';
 import { appCurve, useFlown } from './zoom.ts';
+import { isPhone } from '../../breakpoints.ts';
 
 const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 /** The ribbons between the pages, their figures under them and the legend: shelved for now (owner's call, 2026-12-17),
@@ -34,6 +35,8 @@ const rowAt = new Map<number, number>();
 function intoView(row: HTMLElement, el: Element): number {
   const box = el.getBoundingClientRect();
   const view = row.getBoundingClientRect();
+  // On a phone the row is a carousel, one draft at a time in the middle: a draft is in view only when centred.
+  if (isPhone()) return Math.round(box.left + box.width / 2 - (view.left + view.width / 2));
   const room = 48;
   return box.left < view.left + room ? box.left - view.left - room : box.right > view.right - room ? box.right - view.right + room : 0;
 }
@@ -95,7 +98,8 @@ export function Table({
   const scroller = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLElement>(null);
   const legend = useRef<HTMLParagraphElement>(null);
-  const [size, setSize] = useState<{ h: number; gap: number } | null>(null);
+  // side: on a phone, the room either side of the draft in the middle (phone.css centres the first and last with it).
+  const [size, setSize] = useState<{ h: number; gap: number; side?: number } | null>(null);
   const ratios = useMemo(() => {
     const ratio = (d: ProjectDraft) => d.layout.page.widthPt / d.layout.page.heightPt;
     const last = drafts.at(-1);
@@ -113,9 +117,19 @@ export function Table({
       const screen = scroller.current?.clientHeight ?? window.innerHeight;
       const taken = (head.current?.offsetHeight ?? 0) + (parseFloat(getComputedStyle(el).marginTop) || 0) + ROW_CHROME + (legend.current ? legend.current.offsetHeight + 20 : 0) + FOOT;
       const tallest = clamp(200, screen - taken, 520);
+      // A phone: one draft at a time, in the middle, about three quarters of the screen wide (less if the screen is
+      // short), and the drafts either side showing a tenth of the screen at its edges (phone.css).
+      if (isPhone()) {
+        const widest = Math.max(...ratios);
+        const h = Math.round(Math.min(tallest, (w * 0.74) / widest));
+        const side = Math.max(0, Math.round((w - h * widest) / 2));
+        const peek = Math.max(12, side - Math.round(w * 0.1));
+        setSize((s) => (s && s.h === h && s.gap === peek && s.side === side ? s : { h, gap: peek, side }));
+        return;
+      }
       const room = w - 2 * clamp(24, w * 0.05, 72) - (ratios.length - 2) * gap - clamp(36, w * 0.04, 64);
       const h = Math.round(clamp(Math.min(tallest, 250), room / ratios.reduce((n, r) => n + r, 0), tallest));
-      setSize((s) => (s && s.h === h && s.gap === gap ? s : { h, gap }));
+      setSize((s) => (s && s.h === h && s.gap === gap && s.side === undefined ? s : { h, gap }));
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -139,15 +153,21 @@ export function Table({
     const kept = home === null ? undefined : rowAt.get(project.id);
     // Instant: the design system scrolls smoothly everywhere, which would turn each of these into a glide of its own.
     const to = (left: number) => r.scrollTo({ left, behavior: 'instant' });
-    to(kept ?? r.scrollWidth);
+    // On a phone the latest draft is the one in the middle, not the slot for the next one at the row's end.
+    const latestPage = isPhone() ? r.querySelector('.tb-draft.latest') : null;
+    to(kept ?? (latestPage ? r.scrollLeft + intoView(r, latestPage) : r.scrollWidth));
     const page = home === null ? null : r.querySelector(`.tb-draft[data-draft="${home}"]`);
     const by = page ? intoView(r, page) : 0;
     if (!by) return;
     const start = r.scrollLeft;
     if (!flown) return to(start + by);
+    // The phone's carousel snaps every scroll to a draft (phone.css), which would turn each frame of this into a jump:
+    // it lets go for the glide, which ends on a draft anyway.
+    r.style.scrollSnapType = 'none';
     // Let go of it the moment the reader takes the row themselves.
     let raf = 0;
     const stop = () => {
+      r.style.scrollSnapType = '';
       cancelAnimationFrame(raf);
       r.removeEventListener('wheel', stop);
       r.removeEventListener('pointerdown', stop);
@@ -290,6 +310,22 @@ export function Table({
     };
   }, [drafts.length]);
 
+  // A finger leaves no pointer resting on a page, so a page tapped shouldn't stay lifted as if pointed at
+  // (`data-touch`, phone.css). Kept by the input last used rather than by `(hover: none)`: Windows laptops with a
+  // touch screen (and the desktop app's browser pane) report that with a mouse in hand, which took hover's lift away.
+  useEffect(() => {
+    const note = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') wrap.current?.setAttribute('data-touch', '');
+      else wrap.current?.removeAttribute('data-touch');
+    };
+    window.addEventListener('pointerdown', note);
+    window.addEventListener('pointermove', note);
+    return () => {
+      window.removeEventListener('pointerdown', note);
+      window.removeEventListener('pointermove', note);
+    };
+  }, []);
+
   // The next step, as the one primary button: carry on writing, else read what the latest draft changed, else write.
   const writing = working.at(-1);
   const step = writing
@@ -341,7 +377,7 @@ export function Table({
             className={['tb-row-wrap', more.start && 'more-start', more.end && 'more-end'].filter(Boolean).join(' ')}
             ref={wrap}
             aria-label="Every draft, oldest first"
-            style={size ? ({ '--tb-h': `${size.h}px`, '--tb-gap': `${size.gap}px` } as CSSProperties) : { visibility: 'hidden' }}
+            style={size ? ({ '--tb-h': `${size.h}px`, '--tb-gap': `${size.gap}px`, ...(size.side !== undefined && { '--tb-side': `${size.side}px` }) } as CSSProperties) : { visibility: 'hidden' }}
           >
             <div className="tb-row" ref={row}>
               {drafts.map((d, i) => {

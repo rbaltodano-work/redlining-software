@@ -197,14 +197,15 @@ export function App() {
   /** A draft onto the Desk: compared with the one before it, or read if it is the first. With the chooser on, it
    * opens there first, to pick the lens. */
   function openDraft(p: Project, draft: ProjectDraft, how?: Lens) {
+    const toChooser = SHOW_CHOOSER && !how;
     zoom(() => {
       setProjectId(p.id);
       setSubjectId(draft.id);
       setBaseline('prev');
       setLens(how ?? 'compare');
       setDocView(openingView());
-      setScreen(SHOW_CHOOSER && !how ? 'choose' : 'desk');
-    });
+      setScreen(toChooser ? 'choose' : 'desk');
+    }, toChooser ? `d-${draft.id}` : undefined);
   }
 
   /** Another draft in front on the chooser, against the one before it, as a draft opened from the Table is. */
@@ -379,7 +380,7 @@ export function App() {
       setLens('compare');
       setDocView(openingView());
       setScreen(SHOW_CHOOSER ? 'choose' : 'desk');
-    });
+    }, SHOW_CHOOSER ? `d-${newest.id}` : undefined);
   }
 
   function loadSamples() {

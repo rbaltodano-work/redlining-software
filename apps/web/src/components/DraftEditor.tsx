@@ -56,6 +56,7 @@ import { PX_PER_PT, docVars } from './Pages.tsx';
 import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor, type LensRef } from './SidePanel.tsx';
 import { formatCount, plural } from './ui.tsx';
 import { useFlown } from './workspace/zoom.ts';
+import { usePhone } from '../breakpoints.ts';
 
 /** Pause in typing before the changes are worked out again. */
 const DIFF_WAIT = 150;
@@ -342,7 +343,10 @@ export function DraftEditor({
   const againstDoc = drafts[against - 1]?.doc ?? base.doc;
   const [confirming, setConfirming] = useState(false);
   const [fitZoom, setFitZoom] = useState(1);
-  const zoom = fitZoom;
+  // On a phone the page isn't shrunk to fit: its text runs the screen's width, as Read and Compare's do (Pages.tsx
+  // FlowDocument), so what is typed is at a size that can be read.
+  const phone = usePhone();
+  const zoom = phone ? 1 : fitZoom;
   const [find, setFind] = useState<{ replace: boolean; nonce: number } | null>(null);
   // The menu open (a menu bar name, or a toolbar menu), and whether it was opened from the keyboard.
   const [menu, setMenu] = useState<{ id: string; keys: boolean } | null>(null);
@@ -1060,8 +1064,12 @@ export function DraftEditor({
           <div className="editor-desk" ref={deskRef}>
             <div
               ref={sheetRef}
-              className="editor-sheet"
-              style={{ ...vars, width: pageW, minHeight: pageH, padding: `${m.top * PX_PER_PT}px ${m.right * PX_PER_PT}px ${m.bottom * PX_PER_PT}px ${m.left * PX_PER_PT}px`, zoom } as CSSProperties}
+              className={phone ? 'editor-sheet flow' : 'editor-sheet'}
+              style={
+                (phone
+                  ? vars
+                  : { ...vars, width: pageW, minHeight: pageH, padding: `${m.top * PX_PER_PT}px ${m.right * PX_PER_PT}px ${m.bottom * PX_PER_PT}px ${m.left * PX_PER_PT}px`, zoom }) as CSSProperties
+              }
               onMouseDown={(e) => {
                 // A press in the margins puts the caret in the text, as in a word processor.
                 if (e.target === e.currentTarget) {

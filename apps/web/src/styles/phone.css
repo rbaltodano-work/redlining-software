@@ -1,0 +1,187 @@
+/* The phone (docs/decisions.md, "Phone"). Loaded last, so these rules win over the ones they adjust.
+
+   The widths the layout changes at (breakpoints.ts holds the same numbers for the scripts):
+     phone    up to 599px   one column; the draft's text runs the screen's width
+     tablet   600–1000px    the panel above the page; the page drawn as a page
+     desktop  over 1000px   the panel beside the page
+   Older rules in app.css and workspace.css still step at their own widths in between (520, 700, 760, 800, 900);
+   those are for the pieces that need them, not the layout as a whole.
+
+   Everything at phone width is kept in this file, so the phone's layout can be read in one place: it is the
+   blueprint for the iPhone app. */
+
+/* ------------------------------------------------------------------ at any width, for touch screens */
+/* iOS Safari enlarges text on its own when a phone is turned sideways; the layout already sizes it. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* No grey flash over a tapped control: each has its own pressed state. */
+button, a, label, [role="button"] { -webkit-tap-highlight-color: transparent; }
+
+/* The bar clears the iPhone's status bar and notch when the app runs full screen (added to the Home Screen, or in
+   the app later); in a browser tab these insets are 0. index.html's viewport asks for them (viewport-fit=cover). */
+.ws { grid-template-rows: calc(var(--ws-bar-h) + env(safe-area-inset-top, 0px)) minmax(0, 1fr); }
+.ws-bar { padding-top: env(safe-area-inset-top, 0px);
+  padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px)); }
+
+/* A touch screen has no pointer resting on things: a page lifted "pointed at" would stay lifted after a tap. Marked
+   by the input last used (Table.tsx `data-touch`), not `(hover: none)`, which touch-screen laptops report with a
+   mouse in hand: there it took the lift away from hovering, leaving it to the arrow keys alone. */
+.tb-row-wrap[data-touch] button.tb-page:hover:not(:focus-visible) { translate: none; scale: none; }
+
+/* Tapping a draft in the phone's carousel, the drafts either side part from it (zoom.ts `part`): they slide away
+   outwards as its page grows into the chooser, rather than shrinking in towards it with the rest of the Table; back on
+   the Table they slide in from the sides to meet it. Half a screen, fading as they go, on the page's own flight (its
+   time and its curve: workspace.css gives every group of the zoom both). Set only at phone width, so not in @media. */
+:root.ws-zoom.ws-zoom-open::view-transition-group(*.part-left) { animation-name: ws-part-out-left; }
+:root.ws-zoom.ws-zoom-open::view-transition-group(*.part-right) { animation-name: ws-part-out-right; }
+:root.ws-zoom.ws-zoom-close::view-transition-group(*.part-left) { animation-name: ws-part-in-left; }
+:root.ws-zoom.ws-zoom-close::view-transition-group(*.part-right) { animation-name: ws-part-in-right; }
+/* Their own fade would cut them out before they have gone anywhere: the group's carries them. */
+:root.ws-zoom::view-transition-old(*.part-left), :root.ws-zoom::view-transition-old(*.part-right),
+:root.ws-zoom::view-transition-new(*.part-left), :root.ws-zoom::view-transition-new(*.part-right) { animation: none; }
+@keyframes ws-part-out-left { to { translate: -50vw 0; opacity: 0; } }
+@keyframes ws-part-out-right { to { translate: 50vw 0; opacity: 0; } }
+@keyframes ws-part-in-left { from { translate: -50vw 0; opacity: 0; } }
+@keyframes ws-part-in-right { from { translate: 50vw 0; opacity: 0; } }
+
+/* The back button (TopBar.tsx) is the phone's alone: wider, the crumbs are the way back. */
+.ws-up { display: none; }
+
+@media (max-width: 599px) {
+  /* A text field under 16px makes iOS zoom the page when it's tapped, and leaves it zoomed. */
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), textarea, select { font-size: 16px; }
+
+  /* ---------------------------------------------------------------- the bar */
+  /* One step back up, in place of the brand (which goes all the way to Projects). Thumb-sized. */
+  .ws-crumbs.with-up .ws-up { display: inline-grid; place-items: center; width: 40px; height: 40px; margin-left: -6px; }
+  .ws-crumbs.with-up .ws-brand { display: none; }
+  /* The lens switch: each lens by its icon, and only the chosen one says its name beside it (owner, 2026-12-18). Moving
+     to another, the two names cross: the old one fades and folds away over just the time the new one fades and opens,
+     on the one curve, so neither waits on the other (owner, same day). */
+  .ws-lens-switch button { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 0;
+    min-width: 40px; min-height: 34px; padding: 0 11px; font-size: 13.5px;
+    transition: gap var(--t-move) var(--ease), padding var(--t-move) var(--ease); }
+  .ws-lens-switch button svg { display: block; flex: none; width: 17px; height: 17px; }
+  .ws-lens-switch .ws-lens-name { max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0;
+    transition: max-width var(--t-move) var(--ease), opacity var(--t-move) var(--ease); }
+  .ws-lens-switch button.on { gap: 6px; padding: 0 12px 0 10px; }
+  .ws-lens-switch button.on .ws-lens-name { max-width: 7em; opacity: 1; }
+
+  /* ---------------------------------------------------------------- the Desk: the page and its panel */
+  /* The design system's narrow page padding. */
+  .ws > .screen.project-screen.ws-stage { padding-inline: 16px; }
+  .ws-stage .changes-panel { padding-block: 16px 12px; }
+
+  /* The draft, flowing (Pages.tsx FlowDocument): one sheet the screen's width, in the draft's own font at 16px at
+     least, with room between lines for reading. Paragraph numbers would cost the text a margin it can't spare; the
+     change bars keep a narrow one. */
+  .paged.flow { align-items: stretch; gap: 0; }
+  .paged.flow .page-slot { width: auto; }
+  .paged.flow .doc-page { position: relative; transform: none; padding: 22px 18px 26px 24px; border-radius: 12px; }
+  .paged.flow .page-body { position: relative; clip-path: none; }
+  .paged.flow .doc-p { position: relative; margin: 0 0 max(var(--doc-after), 0.7em); font-size: max(var(--doc-size), 16px); line-height: 1.55; }
+  .paged.flow .doc-p:last-child { margin-bottom: 0; }
+  .paged.flow .doc-num { display: none; }
+  .paged.flow .doc-p.changed::before { left: -13px; }
+  .paged.flow .doc-p.current::before { left: -14px; }
+
+  /* One scroll, not one inside another: the screen scrolls past the panel, and the page beneath it fills the screen
+     under the bar, scrolling on its own from there (it is what Next change and the outline move). A change opened
+     from the panel brings it up first (breakpoints.ts showPageOnPhone). */
+  .ws-stage .doc-desk { height: calc(100dvh - var(--ws-bar-h) - env(safe-area-inset-top, 0px)); }
+  .ws-stage .review { --desk-top: 16px; --desk-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+  .ws-stage .review.with-against { --desk-top: 56px; }
+  .ws-stage .docs-against { top: 10px; left: 50%; }
+
+  /* The panel's foot (Compare's place in the changes and Next change; Read's Write the Next Draft) is a bar along
+     the bottom of the screen, over the page, as an iPhone app keeps its toolbar: always in reach of a thumb. Not in
+     Write: its formatting dock is the bar along the bottom there, and Finish stays in the panel. */
+  .review-body > .changes-panel:not(.editor-panel) > .changes-foot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; margin: 0;
+    padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+    border-top: 1px solid var(--line); background: color-mix(in srgb, var(--canvas) 82%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4); }
+  /* Thumb-sized: Apple's 44pt touch target. */
+  .review-body > .changes-panel:not(.editor-panel) > .changes-foot .btn { min-height: 44px; }
+  .review-body > .changes-panel:not(.editor-panel) > .changes-foot .icon-btn { width: 44px; height: 44px; }
+  /* The list already scrolls inside the panel; on a phone it is the screen that scrolls, so let it run its length. */
+  .ws-stage .review:has(> .review-body), .ws-stage .review-body { flex: none; }
+  .review-body > .side-panel { overflow: visible; }
+  .changes-panel .changes-list { flex: none; max-height: none; overflow: visible; }
+  /* Keys are for keyboards. */
+  .changes-foot kbd { display: none; }
+
+  /* ---------------------------------------------------------------- the Table: a project's drafts, as a carousel */
+  /* One draft at a time, in the middle, and a tenth of the screen of the drafts either side showing at its edges
+     (Table.tsx sizes the page, the gap and the room either side, --tb-side, so the first and last can come to the
+     middle too). A swipe moves one draft, no further; it opens on the latest. The gaps are only space: the dotted
+     line between two drafts (and its card) would sit at the screen's edge; the chooser says what changed. */
+  .tb-row { padding-inline: var(--tb-side, 16px); scroll-snap-type: x mandatory; overscroll-behavior-x: contain; }
+  .tb-row-wrap:is(.more-start, .more-end) .tb-row { mask-image: none; }
+  .tb-row > :first-child { margin-left: 0; }
+  .tb-row > :last-child { margin-right: 0; }
+  .tb-draft { scroll-snap-align: center; scroll-snap-stop: always; }
+  .tb-gap, .tb-gap.next { width: var(--tb-gap); }
+  .tb-gap > * { visibility: hidden; }
+  .tb-caption { align-items: center; text-align: center; }
+  .tb-name { justify-content: center; }
+  .tb-next-actions { flex-flow: row wrap; justify-content: center; }
+  .tb-legend { display: none; }
+
+  /* ---------------------------------------------------------------- the Record, under a project's drafts */
+  /* Open Points: the tag over the clause, not in a column beside it (app.css does this under 800px for history rows;
+     the Record's own wider first column kept it). */
+  .rc-points .history-row { grid-template-columns: minmax(0, 1fr) auto; }
+  /* Terms Over Time: what the figure is, then its run of values under it, wrapping, rather than beside it. */
+  .rc-terms { padding-inline: 16px; }
+  .rc-terms > li { grid-template-columns: 16px minmax(0, 1fr); gap: 6px 12px; }
+  .rc-terms > li > .rc-chain { grid-column: 2; }
+
+  /* ---------------------------------------------------------------- the chooser in front of the Desk (Chooser.tsx) */
+  /* Tapping a draft on the Table opens it here bigger: its page on top (the Table's page flies up into it), what it is
+     under that, and the four ways in under that as tiles, two by two. No arrows: a swipe sideways goes to the draft
+     before or after (Chooser.tsx), and the dots along the foot say where you are. */
+  .ws-choose { --choose-gutter: 20px; }
+  .choose-arrow { display: none; }
+  .choose-scroll { touch-action: pan-y; }
+  .choose-slide { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 18px;
+    padding-top: 20px; padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .choose-preview { display: grid; grid-row: 1; }
+  .choose-main { grid-row: 2; }
+  .choose-page { width: min(100% - 40px, 340px, calc((100dvh - var(--ws-bar-h)) * 0.56 * 0.707)); }
+  .choose-eyebrow { margin-bottom: 4px; font-size: 12.5px; }
+  .choose-title { font-size: 26px; }
+  .choose-since { margin-top: 6px; font-size: 13.5px; }
+  .choose-label { margin-top: 18px; }
+  .choose-list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; }
+  .choose-option { grid-template-columns: auto minmax(0, 1fr); align-self: stretch; height: 100%; gap: 10px; padding: 12px 10px; }
+  .choose-icon { width: 36px; height: 36px; }
+  .choose-name { font-size: 17px; column-gap: 6px; row-gap: 2px; }
+  .choose-name .mini-tag { margin-left: 0; }
+  .choose-state { flex-basis: 100%; }
+  .choose-state::before { content: none; }
+  .choose-option kbd, .choose-desc, .choose-hint { display: none; }
+  .choose-dots { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+
+  /* ---------------------------------------------------------------- Write: the editor's page, flowing as Read's does */
+  .editor-desk { padding: 16px 0 120px; align-items: stretch; }
+  .editor-sheet.flow { width: auto; padding: 22px 18px 26px 24px; border-radius: 12px; }
+  .editor-sheet.flow .editor-doc > * { font-size: max(var(--doc-size), 16px); line-height: 1.55; margin-bottom: max(var(--doc-after), 0.7em); }
+
+  /* ---------------------------------------------------------------- Triage's issues list, every card sorted
+     Centred under the centred title, as one column: the heading with its count under it (side by side they wrapped
+     into a lopsided pair), the list, then the way on as a full-width button with its line under it. With nothing
+     pushed back there is no list, so the count sits on a sage pill with a tick to say the sort came out clean. */
+  .issues { gap: 18px; padding-top: 22px; }
+  .issues-head { flex-direction: column; align-items: center; gap: 8px; padding: 0; text-align: center; }
+  .issues-head h2 { font-size: 26px; }
+  .issues-head p { font-size: 14px; }
+  .issues:not(:has(> .issues-items)) .issues-head p { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 10px;
+    border-radius: 999px; background: var(--tag-sage); color: #122a00; font-weight: 500; }
+  .issues:not(:has(> .issues-items)) .issues-head p::before { content: "✓"; font-size: 13px; line-height: 1; }
+  .issues-items { padding: 4px 18px; border-radius: 16px; }
+  .issue { grid-template-columns: 22px minmax(0, 1fr); padding: 18px 0; }
+  .issue-position textarea:not(#\9) { font-size: 16px; }
+  .issues-foot { flex-direction: column; align-items: stretch; gap: 10px; padding: 0; }
+  .issues-foot > .btn { justify-content: center; min-height: 48px; font-size: 15px; }
+  .issues-foot > .btn.primary { order: -1; }
+  .issues-explain { flex-basis: auto; text-align: center; font-size: 13px; text-wrap: balance; }
+}

@@ -13,6 +13,7 @@ import { DateField } from '../TimelinePage.tsx';
 import { Segmented, formatCount, plural } from '../ui.tsx';
 import type { Round } from './rounds.ts';
 import { useFlown } from './zoom.ts';
+import { showPageOnPhone } from '../../breakpoints.ts';
 
 const SIDES: { id: DraftSide | 'none'; label: string }[] = [
   { id: 'none', label: 'Not set' },
@@ -102,6 +103,7 @@ export function ReadView({
     const y = d && blockTops(d).get(index);
     if (!d || y == null) return;
     setCurrent(index);
+    showPageOnPhone(d.closest('.review-docs'));
     d.scrollTo({ top: y - d.clientHeight * READING_LINE, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 

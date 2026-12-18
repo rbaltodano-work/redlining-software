@@ -2,7 +2,7 @@
 // the rest below). Scrolling down from the first screen, or up past the top of the next section, pushes the page off
 // its rest instead of scrolling it (moving both sections), and the other section peeks in; each scroll gives less the
 // further it has got. The page holds wherever the push has got for as long as the scrolling goes on, however slowly.
-// Scroll far enough in one go (half a screen of wheel or trackpad, or a swipe nearly the screen's height) and it goes
+// Scroll far enough in one go (half a screen of wheel or trackpad, a tenth of one for a finger) and it goes
 // over: the push becomes real scrolling and the page glides on until the other section is at the top. Stop short and
 // a spring puts it back. A scroll from deep in the next section that runs into its top bounces there (a rubber band
 // with the same reveal) and stops; crossing back takes a new scroll from that top. Going back lands where the first
@@ -12,7 +12,8 @@ import { useEffect, useRef, type RefObject } from 'react';
 /**
  * The feel:
  * - wheelPass: how much wheel or trackpad scrolling takes it over the fold, as a share of the screen's height.
- * - touchPass: the same for a finger: a swipe nearly the screen's height.
+ * - touchPass: the same for a finger: a swipe a tenth of the screen's height, a flick (owner, 2026-12-18; it was
+ *   nearly all of it, 0.9, a long deliberate drag on a phone, then half, 0.5, still more than the owner wanted).
  * - reach: the farthest it could ever be pushed (px); each scroll gives less on the way there.
  * - give: what a pixel of scrolling moves the page at rest; less as the push grows.
  * - hold: ms without scrolling (finger up) before the page lets go and springs back; until then it holds, so a slow
@@ -28,7 +29,7 @@ import { useEffect, useRef, type RefObject } from 'react';
  *   back in about half a second).
  */
 const GATE = {
-  wheelPass: 0.5, touchPass: 0.9, reach: 400, give: 1, hold: 150, glide: 500, snapStiffness: 1200, snapDamping: 0.9,
+  wheelPass: 0.5, touchPass: 0.1, reach: 400, give: 1, hold: 150, glide: 500, snapStiffness: 1200, snapDamping: 0.9,
   bounceStiffness: 250, bounceDamping: 1, bounceMax: 6000, coast: 0.35, flingMin: 160,
 } as const;
 

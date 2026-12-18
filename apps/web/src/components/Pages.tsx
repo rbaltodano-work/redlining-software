@@ -10,6 +10,7 @@
 import type { DocFont, PageSetup, ParagraphSpacing } from '@redline/docx';
 import type { Align } from '@redline/diff-core';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { usePhone } from '../breakpoints.ts';
 
 export interface DocLayout {
   font: DocFont;
@@ -136,6 +137,34 @@ function Para({ item, style }: { item: DocItem; style?: CSSProperties }) {
   );
 }
 
+/**
+ * On a phone the draft isn't drawn as pages: an A4 page shrunk to a phone's width leaves its text about a third of its
+ * size. Its paragraphs run on one sheet the screen's width instead, in the draft's font at a size that can be read, as
+ * Word's mobile view does. The structure is the pages' (one slot, page and body), so blockTops and markCurrent work
+ * on it unchanged.
+ */
+function FlowDocument({ items, layout, onPaged }: { items: DocItem[]; layout: DocLayout; onPaged?: (pageCount: number) => void }) {
+  const vars = useMemo(() => docVars(layout), [layout]);
+  const onPagedRef = useRef(onPaged);
+  onPagedRef.current = onPaged;
+  useEffect(() => {
+    onPagedRef.current?.(1);
+  }, [items, vars]);
+  return (
+    <div className="paged flow" style={{ ...vars, '--page-scale': 1 } as CSSProperties} data-scale={1}>
+      <div className="page-slot">
+        <div className="doc-page">
+          <div className="page-body">
+            {items.map((item) => (
+              <Para key={item.block} item={item} />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function PagedDocument({
   items,
   layout,
@@ -231,6 +260,7 @@ export function DocPane({
 }) {
   const [desk, setDesk] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
+  const phone = usePhone();
   const scrollRefRef = useRef(scrollRef);
   scrollRefRef.current = scrollRef;
   const onPagedRef = useRef(onPaged);
@@ -262,12 +292,19 @@ export function DocPane({
         ref={deskRef}
         onScroll={onScroll}
       >
-        {scale > 0 && under && (
-          <div className="stack-under" style={{ width: pageW * scale, height: pageH * scale, left: `calc(50% - ${(pageW * scale) / 2}px)` }}>
-            {under}
-          </div>
+        {phone ? (
+          // No page beneath on a phone: it is drawn page-sized, and the sheet here isn't a page.
+          <FlowDocument items={items} layout={layout} onPaged={paged} />
+        ) : (
+          <>
+            {scale > 0 && under && (
+              <div className="stack-under" style={{ width: pageW * scale, height: pageH * scale, left: `calc(50% - ${(pageW * scale) / 2}px)` }}>
+                {under}
+              </div>
+            )}
+            {scale > 0 && <PagedDocument items={items} layout={layout} scale={scale} onPaged={paged} />}
+          </>
         )}
-        {scale > 0 && <PagedDocument items={items} layout={layout} scale={scale} onPaged={paged} />}
       </div>
     </section>
   );

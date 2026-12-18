@@ -1,6 +1,6 @@
 // The Shelf: every project, each as the pile of its drafts, the latest on top and the earlier ones' edges showing
-// behind it (one per draft, at most four). A pile opens its project's Table, its top page growing into the Table's
-// last page. A new project starts by dropping its drafts here, however many there are: they are put in date order,
+// behind it (two at most; the rest lie squarely under them). A pile opens its project's Table, its top page growing
+// into the Table's last page and every sheet behind flying to its draft's page. A new project starts by dropping its drafts here, however many there are: they are put in date order,
 // and each is compared with the one before it. The arrow keys step through the projects (← and → in order, ↑ and ↓ a
 // row at a time) and Enter opens the one stepped to.
 import { FlaskConical, PenLine, Upload } from 'lucide-react';
@@ -131,13 +131,23 @@ export function Shelf({
           if (!latest) return null;
           const due = projectUnreviewed(p, runs);
           const writing = p.inProgress?.length ?? 0;
-          const behind = Math.min(4, p.drafts.length - 1);
           return (
             <button key={p.id} className="shelf-project" style={{ '--i': i } as CSSProperties} onClick={() => onOpen(p.id)}>
               <span className="shelf-pile" style={{ aspectRatio: String(latest.layout.page.widthPt / latest.layout.page.heightPt) }}>
-                {Array.from({ length: behind }, (_, k) => (
-                  <span key={k} className="shelf-sheet" style={{ '--n': behind - k } as CSSProperties} aria-hidden="true" />
-                ))}
+                {p.drafts.slice(0, -1).map((draft, k, earlier) => {
+                  // Every draft before the latest is a sheet behind it, oldest at the bottom, and flies to its page on
+                  // the Table and back. Two show their edges; the rest lie squarely under the second (`buried`).
+                  const back = earlier.length - k;
+                  const n = Math.min(2, back);
+                  return (
+                    <span
+                      key={draft.id}
+                      className={back > 2 ? 'shelf-sheet vt buried' : 'shelf-sheet vt'}
+                      style={{ '--n': n, '--vt': `d-${draft.id}` } as CSSProperties}
+                      aria-hidden="true"
+                    />
+                  );
+                })}
                 <span className="shelf-top vt" style={{ '--vt': `d-${latest.id}` } as CSSProperties}>
                   <PageSheet draft={latest} />
                 </span>

@@ -7,7 +7,8 @@
 // The project's drafts sit side by side, one to a screen, and slide sideways on a spring (spring.ts). Big arrows either
 // side step to the draft before or after (pointed at, each names it, and the drafts lean 24px away to make room), and
 // dots along the foot, one per draft, go straight to one (pointed at, a card trailing the pointer names it). ← and →
-// step between drafts; ↑ and ↓ between the ways in.
+// step between drafts; ↑ and ↓ between the ways in. On a touch screen a swipe sideways carries the drafts with the
+// finger to the one before or after (on a phone it is the only way: the arrows go, phone.css).
 import { ArrowLeft, ArrowRight, BookOpen, GalleryVerticalEnd, GitCompareArrows, PenLine } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type WheelEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -74,11 +75,14 @@ export function Chooser({
   const scroller = useRef<HTMLDivElement>(null);
   const ride = useRef<Spring | null>(null);
   const width = useRef(0);
-  const target = useRef({ index, leaning });
-  target.current = { index, leaning };
+  const target = useRef({ index, leaning, total });
+  target.current = { index, leaning, total };
   useLayoutEffect(() => {
     const el = main.current!;
-    width.current = el.clientWidth;
+    // A draft's width is the track's (each slide is all of it), not the chooser's: the scroller keeps room for its
+    // scroll bar where it has one, and stepping by the chooser's width left each draft that much further off centre.
+    const slideWidth = () => track.current?.clientWidth || el.clientWidth;
+    width.current = slideWidth();
     // Fast, they smear sideways (motionBlur.ts): only the drafts on screen, each a screen wide, so a long jump across
     // the dots doesn't filter every one.
     const blur = motionBlur();
@@ -96,11 +100,12 @@ export function Chooser({
     ride.current = s;
     // A window resized moves the drafts with it, at once.
     const ro = new ResizeObserver(() => {
-      if (el.clientWidth === width.current) return;
-      width.current = el.clientWidth;
+      if (slideWidth() === width.current) return;
+      width.current = slideWidth();
       s.to(-target.current.index * width.current + target.current.leaning, true);
     });
     ro.observe(el);
+    if (track.current) ro.observe(track.current);
     return () => {
       ro.disconnect();
       s.stop();
@@ -129,6 +134,84 @@ export function Chooser({
 
   const pick = useRef(onPick);
   pick.current = onPick;
+
+  // A swipe, by finger or pen (a mouse has the arrows): once the finger has gone further sideways than up or down,
+  // the drafts follow it, giving way at the first and last as if on elastic. Let go, they go on to the draft before or
+  // after if carried a quarter of the screen or flung, and spring back if not. Up and down is left to the page's own
+  // scrolling (touch-action: pan-y, phone.css), which takes the finger over from us if it starts.
+  useEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    let from: { x: number; y: number; id: number } | null = null;
+    let sideways = false;
+    let lastX = 0;
+    let lastT = 0;
+    let speed = 0; // px per ms, smoothed
+    const home = () => -target.current.index * width.current + target.current.leaning;
+    const down = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || !e.isPrimary) return;
+      from = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      sideways = false;
+      lastX = e.clientX;
+      lastT = e.timeStamp;
+      speed = 0;
+    };
+    const move = (e: PointerEvent) => {
+      if (!from || e.pointerId !== from.id) return;
+      const dx = e.clientX - from.x;
+      const dy = e.clientY - from.y;
+      if (!sideways) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) from = null;
+        if (!from || Math.abs(dx) < 10) return;
+        sideways = true;
+      }
+      const dt = e.timeStamp - lastT;
+      if (dt > 0) speed = 0.7 * ((e.clientX - lastX) / dt) + 0.3 * speed;
+      lastX = e.clientX;
+      lastT = e.timeStamp;
+      const { index: at, total: n } = target.current;
+      const pastEnd = (dx > 0 && at === 0) || (dx < 0 && at === n - 1);
+      ride.current?.to(home() + (pastEnd ? dx * 0.3 : dx), true);
+    };
+    const up = (e: PointerEvent) => {
+      if (!from || e.pointerId !== from.id) return;
+      const dx = e.clientX - from.x;
+      const was = sideways;
+      from = null;
+      sideways = false;
+      if (!was) return;
+      // The lift would also be a tap on whichever way in the finger ended over: that isn't what it meant.
+      const swallow = (c: Event) => {
+        c.stopPropagation();
+        c.preventDefault();
+      };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 400);
+      const { index: at, total: n } = target.current;
+      const flung = Math.abs(speed) > 0.4 && Math.sign(speed) === Math.sign(dx);
+      const far = Math.abs(dx) > width.current * 0.25;
+      const to = flung || far ? Math.max(0, Math.min(n - 1, at - Math.sign(dx))) : at;
+      if (to !== at) pick.current(to);
+      else ride.current?.to(home());
+    };
+    const cancel = (e: PointerEvent) => {
+      if (!from || e.pointerId !== from.id) return;
+      const was = sideways;
+      from = null;
+      sideways = false;
+      if (was) ride.current?.to(home());
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', cancel);
+    return () => {
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', cancel);
+    };
+  }, []);
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;

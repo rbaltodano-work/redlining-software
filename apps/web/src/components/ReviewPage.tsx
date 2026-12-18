@@ -16,6 +16,7 @@ import { SideBySideView, StackView, type Focus } from './Viewers.tsx';
 import { blockTops } from './Pages.tsx';
 import { RevealContext, revealDelay, type Reveal } from './RedlineView.tsx';
 import { useFlown } from './workspace/zoom.ts';
+import { isPhone, showPageOnPhone } from '../breakpoints.ts';
 
 /** The changes' entrance: after the pages are in, one change every STEP ms (closer together for many, so all are in
  * within SPAN), each drawn in on the page as its row appears in the list. */
@@ -190,10 +191,15 @@ export function ReviewPage({
     if (t?.closest('.stack-under')) onDocView('side');
   }
 
+  // Opened from the panel or the keys: on a phone the page may be scrolled out of sight above or below the panel.
+  function openHere(block: number) {
+    showPageOnPhone(docsRef.current);
+    open(block);
+  }
   const go = useRef({ next: () => {}, prev: () => {} });
   go.current = {
-    next: () => nextChange && open(nextChange.block),
-    prev: () => prevChange && open(prevChange.block),
+    next: () => nextChange && openHere(nextChange.block),
+    prev: () => prevChange && openHere(prevChange.block),
   };
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -212,9 +218,11 @@ export function ReviewPage({
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  // Keep the current change in sight in the list.
+  // Keep the current change in sight in the list. Not on a phone: there the list doesn't scroll on its own, so this
+  // would scroll the screen back up to it, away from the page the change was just opened on.
   const listRef = useRef<HTMLOListElement>(null);
   useEffect(() => {
+    if (isPhone()) return;
     listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [run.at]);
 
@@ -258,7 +266,7 @@ export function ReviewPage({
               <ol className={visible.length === 0 ? 'changes-list side-list empty' : 'changes-list side-list'} ref={listRef}>
                 {summaries.map((s) => (
                   <RevealItem key={s.block} reveal={reveal} at={reveal.delays.get(redline.blocks[s.block]!) ?? 0} hidden={!isShown(s)}>
-                    <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} flag={flags.get(s.block)} onOpen={() => open(s.block)} />
+                    <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} flag={flags.get(s.block)} onOpen={() => openHere(s.block)} />
                   </RevealItem>
                 ))}
               </ol>

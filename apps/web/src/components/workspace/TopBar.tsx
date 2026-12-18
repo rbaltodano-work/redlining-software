@@ -2,7 +2,7 @@
 // then the project (its Table), then the draft on the Desk. On the Desk its middle holds the lens: Read, Triage,
 // Compare or Write, four ways of looking at the same draft (the draft compared against is on the stage, AgainstPicker).
 // Its right end holds Settings.
-import { BookOpen, ChevronRight, GalleryVerticalEnd, GitCompareArrows, PenLine, Settings } from 'lucide-react';
+import { BookOpen, ChevronLeft, ChevronRight, GalleryVerticalEnd, GitCompareArrows, PenLine, Settings } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Project, ProjectDraft } from '../../model.ts';
 import type { Lens } from '../SidePanel.tsx';
@@ -38,10 +38,18 @@ export function TopBar({ crumbs, middle, onHome, onSettings, settingsOpen }: { c
   });
   const [gone] = useState(() => () => setLeavingNode(null));
   const shown = middle || leavingNode;
+  // On a phone the crumbs have no room: one step back up (the project from a draft, Projects from a project) is a
+  // back button at the left, as an iPhone app has (phone.css).
+  const up = crumbs.slice(0, -1).findLast((c) => c.onClick);
 
   return (
     <header className="ws-bar">
-      <nav className="ws-crumbs" aria-label="Where you are">
+      <nav className={up ? 'ws-crumbs with-up' : 'ws-crumbs'} aria-label="Where you are">
+        {up && (
+          <button className="icon-btn ws-up" onClick={up.onClick} aria-label={`Back to ${up.label}`} title={`Back to ${up.label}`}>
+            <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        )}
         <button className="ws-brand" onClick={onHome} aria-label="Redline: all projects" title="All projects">
           <span className="sidebar-mark" aria-hidden="true">
             R
@@ -159,9 +167,11 @@ export function LensSwitch({
             disabled={!able(l.id)}
             title={able(l.id) ? `${l.label} (${l.key})` : 'The first draft has nothing before it to compare with'}
             onClick={() => l.id !== lens && onLens(l.id)}
+            aria-label={l.label}
           >
             {l.icon}
-            {l.label}
+            {/* Its own box, so a phone can show only the chosen lens's name (phone.css); the button keeps the name above. */}
+            <span className="ws-lens-name">{l.label}</span>
           </button>
         ))}
       </div>

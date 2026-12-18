@@ -16,6 +16,8 @@ import './styles/scrollbars.js';
 import './styles/app.css';
 import './styles/workspace.css';
 import './styles/issues.css';
+// Last, so the phone's rules win over the ones they adjust.
+import './styles/phone.css';
 
 // The remembered sidebar width, in place before the first paint.
 restoreSidebar();

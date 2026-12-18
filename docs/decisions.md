@@ -1455,3 +1455,99 @@ back to a thumbnail off the edge of the window, so it vanished instead of landin
   app's own, not a token: workspace.css has it as CSS `linear()` for the page's flight (`.ws-zoom-app`, which zoom.ts
   sets when the Table is one end and the chooser the other) and zoom.ts `appCurve` for the row's scroll, which uses it
   in the same zoom. Every other zoom, and the chooser's own entrance, keep `--ease`.
+- **Picking a page on the Table, the whole Table shrinks away behind it** (owner, same day), as a phone's home screen
+  does behind an app opening: everything but the picked page (the rest of the row, drafts being written, the next
+  draft's slot) shrinks to 90% as it fades, and grows back from 90% as the page flies home. The bar stays put. So
+  that the row's other pages go with the Table rather than fading on their own, only the page that flies keeps its
+  name in that zoom: zoom.ts takes `flies` (App's openDraft and addDrafts pass it when going to the chooser) and marks
+  the rest `data-vt-still`; on the way back it keeps only the name the chooser had. Classes `.ws-zoom-open` and
+  `.ws-zoom-close` carry the direction. (First tried: each other page shrinking on its own; the owner preferred the
+  screen as a whole.) **It blurs as it goes** (owner, same day), to match the Crown Fold: 24px fully out, as the
+  fold's hidden section is, and clear again on the way back. **It takes as long as the page's flight** (owner, same
+  day): `--t-flight` on the app curve, not the view's usual `--t-page`; the view coming in crossfades over the same
+  time, so the two don't overlap brighter.
+- **A pile on the Shelf shows at most three pages** (owner, same day; was five): the latest and two sheets' edges
+  behind it. **Every draft flies**: the pile holds a sheet for each draft before the latest, oldest at the bottom,
+  each named for its draft. The two nearest the top show their edges; the rest lie squarely under the second
+  (`.buried`, without a shadow of their own, so a long project's pile isn't darker). Opening the project carries every
+  draft onto the Table's row, each to its own page, and going back gathers them all into the pile. The sheets stay
+  blank; each crossfades into its page on the way.
+- **Opening a project, the pages spread out one after another, quicker than the usual flight; closing it, they
+  gather back the same way** (owner, same day). Each page flies on `--ease` in 350ms (the owner's number; no token sits
+  there, `--t-flight` is 560ms) and starts 70ms after the one before, oldest first both ways, so the latest lands last,
+  on top of the pile; each page's crossfade waits with it. The last waits at most 420ms, so a project of more than
+  seven drafts staggers closer together rather than trailing on; seven take about 0.77s in all. zoom.ts marks the zoom
+  `.ws-zoom-spread` (Shelf to Table or back) and sets each page's delay. Tried on the way, and dropped by the owner: a
+  bouncy underdamped spring (damping 0.65, 7% overshoot), at 560ms and then 480ms, and a 100ms stagger.
+
+## 2026-12-18 — Phone
+Owner's ask: start fitting the app to a phone, on the way to an iPhone app; "breakpointing" it first. The phone's
+layout is decided here, in the web app, and is the blueprint for the iPhone app: the CSS won't carry over to React
+Native (see "Starting stack and scope"), but what goes where on a phone will.
+- **Three widths** (`apps/web/src/breakpoints.ts`, repeated in the CSS): **phone** up to 599px, **tablet** 600–1000px
+  (the panel above the page, as before), **desktop** over 1000px (the panel beside it, as before). Only the phone is
+  new; tablet and desktop are unchanged. Every phone rule is in one file, `styles/phone.css`, loaded last, so the
+  phone's layout reads in one place. The older in-between steps (520, 700, 760, 800, 900px) stay for the pieces that
+  use them.
+- **On a phone a draft isn't drawn as pages.** An A4 page shrunk to a phone's width left its text about a third of
+  its size. Read, Compare and Write show the draft's paragraphs on one sheet the screen's width instead, in the
+  draft's own font, at 16px at least, with room between lines (`Pages.tsx FlowDocument`; DraftEditor's sheet gets the
+  same). No page breaks, no paragraph numbers in the margin (no room); the change bars stay. As Word's mobile view.
+  Compare has no page beneath (the stack's turned corner) on a phone, and side by side isn't offered.
+- **One scroll on the Desk.** The screen scrolls past the panel, and the page under it fills the screen below the bar
+  and scrolls on its own from there. Opening a change or a clause from the panel (or Next and Previous) brings the
+  page up to fill the screen first (`showPageOnPhone`). The list of changes runs its full length rather than
+  scrolling inside the panel, and no longer scrolls itself to the current change on a phone (that pulled the screen
+  back up, away from the page).
+- **The panel's foot is a toolbar along the bottom** of the screen in Compare (where you are in the changes,
+  Previous, Next change) and Read (Write the Next Draft), translucent over the page, its controls 44px for a thumb.
+  Not in Write: its formatting dock is the bar along the bottom there, and Finish stays in the panel.
+- **A back button in the bar.** The crumbs have no room on a phone, which left the brand (all the way to Projects)
+  as the only way out of a draft. A "‹" one step up (a draft to its project, a project to Projects) takes the brand's
+  place there, as an iPhone app's back button.
+- **The chooser**: see the next bullet but one (it replaced slim arrows, the first try, the same day).
+- **The Record**: Open Points put the tag above the clause, and Terms Over Time puts each figure's run of values
+  under its name, wrapping, instead of running off the screen.
+- **For the iPhone**: the viewport covers the notch and home bar (`viewport-fit=cover`) and the bar and toolbars keep
+  clear of them (`env(safe-area-inset-*)`); text fields are 16px on a phone so iOS doesn't zoom in when one is tapped;
+  no grey flash on a tap.
+- **A page tapped on the Table doesn't stay lifted, decided by the input last used, not `(hover: none)`** (owner,
+  same day: hover should grow a page as the arrow keys do). `(hover: none)` is also true on Windows laptops with a
+  touch screen, and in the desktop app's browser pane, with a mouse in hand, so the rule meant for fingers had taken
+  the hover lift away there, leaving it to the arrow keys. Table.tsx marks the row `data-touch` on a touch
+  pointerdown or pointermove and clears it on a mouse or pen one; phone.css flattens a hovered page only while it's on.
+- **The Table's row is a carousel** (owner, same day): one draft in the middle, about three quarters of the screen
+  wide, and the drafts either side showing a tenth of the screen at its edges. A swipe moves one draft and snaps it to
+  the middle (CSS scroll snap, `scroll-snap-stop: always`); the row opens on the latest draft, and coming back from a
+  draft centres that one. The gaps are only space on a phone: the dotted line between drafts and its card would sit
+  at the screen's edge. The legend goes too. Table.tsx sizes the page, the gap and the room either side (`--tb-side`).
+- **Tapping a draft opens it bigger with the ways in under it** (owner, same day): the chooser on a phone shows the
+  draft's page on top (about 20% bigger than on the row, and the row's page flies up into it), its name and what
+  changed under that, then Triage, Read, Compare and Write as tiles, two by two, without their descriptions, so it
+  all fits on one screen. **No arrows: a swipe** sideways carries the drafts with the finger and goes on to the draft
+  before or after if carried a quarter of the screen or flung, else springs back; at the first and last it gives
+  like elastic (Chooser.tsx, touch and pen only: a mouse still has the arrows). The dots stay, to say where you are.
+- **Tapping a draft, the drafts either side part from it** (owner, same day): as its page grows into the chooser they
+  slide away outwards, half a screen, fading, on the page's own flight; going back they slide in from the sides to
+  meet it. Phone only: the rest of the Table still shrinks behind (the 2026-12-18 entry above), but the drafts beside
+  the tapped one are taken out of it, since shrinking towards the middle drew them in towards the page (zoom.ts
+  `part`, each its own `view-transition-name` and a `view-transition-class` for its side). Browsers without
+  view-transition classes fade them instead.
+- **A short swipe crosses the fold** (owner, same day): on the Table a finger now takes the page over to the Record
+  (and back up from the Record's top) after a tenth of the screen's height, a flick; it was nearly the whole height
+  (`useScrollGate` GATE.touchPass 0.9, then 0.5, now 0.1). Short of a tenth it still springs back. The wheel and
+  trackpad keep half a screen. It is the Crown Fold's own setting, so the old Home page's fold (unused) changes with it.
+- **Fixed on the way**: the chooser stepped between drafts by its own width, not its drafts' (narrower by the
+  scroller's scroll bar where there is one), so each draft along sat further off centre (9px a draft at phone width).
+- **Triage's Issues List, once every card is sorted, is one centred column** (owner, same day: it looked lopsided):
+  the heading with its count under it (side by side they wrapped into a left word and a right-aligned line), the list
+  with narrower margins, then "Write the response draft" as a full-width button above "Copy as text", its line centred
+  under them. With nothing pushed back there is no list, so the count sits on a sage pill with a tick. Phone only
+  (`phone.css`); wider screens keep the row.
+- **The lens switch shows icons, and only the chosen lens its name** (owner, same day): the others are 40px icon
+  buttons (their name stays on the button for screen readers and the tooltip), and switching, the two names cross at
+  once: the old one fades and folds away over the same 380ms (`--t-move`, `--ease`) that the new one fades and opens
+  (owner, same day: the old name had faded on the quicker `--t-fast`, so it was gone before the new one showed). It had dropped the icons under 760px and squeezed four names in. Phone only; wider screens keep
+  icon and name on every lens.
+- **Not done yet**: swiping between changes in Compare (Next and Previous do it for now); the list of changes as a sheet that slides up over the page rather than a panel above it; landscape
+  phones (over 599px wide) get the tablet layout. Checked in a 390×844 window (iPhone 14/15 size), not on a phone.
