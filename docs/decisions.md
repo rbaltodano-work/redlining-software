@@ -1019,7 +1019,7 @@ reduce-motion or without the API).
   page, which stays where it is when the lens changes (the reading position is carried across):
   **Read** (the clean draft, its facts and a clause outline), **Compare** (the marked-up page and the list of
   changes, as Review was) and **Write** (the editor, as Edit was, which makes the next draft from this one).
-  - Compare is against the draft before by default; any earlier draft can be picked ("vs" in the bar, or Shift+click
+  - Compare is against the draft before by default; any earlier draft can be picked ("vs" above the page since 2026-12-18, or Shift+click
     on the strip). Picking a later one swaps the two.
   - The strip flips drafts by click or by dragging along it; `[` and `]` step, `R` `C` `W` pick the lens.
   - A draft joins from the strip's "+" (a Word file, written here, or a sample) or by dropping files anywhere, and
@@ -1095,6 +1095,12 @@ as the old timeline's dots on a line, opening into the pages on hover.
   (`Strip.tsx` and its styles, with everything above). It is behind `SHOW_STRIP` in `App.tsx`; set it to `true` to
   bring it back. Without it, drafts are reached by the breadcrumb and `[` `]`; "Add next draft", once every change is
   read, opens the file picker instead of the strip's menu.
+- **Removed** (owner's call, 2026-12-18): the strip is gone from the code, not just from the screen. `Strip.tsx`,
+  its styles, `SHOW_STRIP` and the strip's "Next draft" menu (`AddMenu.tsx`, which only the strip opened) are
+  deleted. The Table's gap card, which had lived in `Strip.tsx`, is kept in its own file (`GapTip.tsx`, styles
+  `.gap-tip`), with its pop unchanged. The Desk is the page alone again: its 72px clear room at the foot is back to
+  56px, and the workspace grid has no row for a strip. Drafts on the Desk are reached by the breadcrumb and `[` `]`;
+  "Add next draft" opens the file picker, and drafts still come in by dropping files or from the Table.
 
 ## 2026-12-17 — The Table's ribbons shelved: a dotted line between the drafts
 Owner's ask: take away the coloured shapes between a project's drafts on the Table, and put a dotted line with a card
@@ -1112,8 +1118,9 @@ that shows the diff, as the Desk's strip had; keep the code.
 Owner's idea: a quick way through a draft's changes as cards to swipe, for a lawyer on the go (the phone app later).
 Shaped in discussion before building: the cards are the round's **changes**, not passages of the draft; it is
 **sorting, not reviewing**; and a change that touches a defined term says so, since a card on its own hides that.
-- **Triage is a lens**, between Read and Compare: **Read · Triage · Compare · Write**, `T` for it. Off for a first
-  draft, as Compare is, and compared against the same draft (the "vs" menu shows beside it too).
+- **Triage is a lens**, first in the switch: **Triage · Read · Compare · Write** (owner, 2026-12-18, as in the
+  chooser; it was between Read and Compare), `T` for it. Off for a first
+  draft, as Compare is, and compared against the same draft (the "vs" menu shows in its heading).
 - **One card per change**, set in the draft's font on white paper (it follows Document Dark Mode as the pages do): the
   clause, its kind, what it touches, and the paragraph marked up; "Show the clauses around it" (or Space) adds the
   paragraphs either side. The next two cards show under it.
@@ -1136,18 +1143,28 @@ Shaped in discussion before building: the cards are the round's **changes**, not
 - **The chooser (a trial, behind `SHOW_CHOOSER` in App.tsx; owner's call: try it, and cut it if the lenses alone are
   better).** A draft that arrives (dropped, chosen or a sample) or is picked on the Table opens on it rather than
   straight into Compare: the draft's first page on the right (the page flies there from the Table), on the left its
-  number, date and what changed since the draft before, and the four ways in, each with a line and its state ("3 of 8
-  sorted", "5 of 8 read"). One is **suggested** and has the focus, so Enter opens it: Read for a first draft or one
-  with no changes; Triage for 6 or more changes not yet sorted or read; Compare while any are unread; else Write. It
-  is marked only by its "Suggested" tag: no row is raised by default (owner, 2026-12-18: its card was the page's own
-  colour and read as a hole), and the card colour is now every row's hover. The icons' tiles are the page's parchment
-  until their row is hovered, then the draft tag's sage. R, T,
+  number, date and what changed since the draft before, and the four ways in (Triage, Read, Compare, Write: Triage
+  heads the list, owner 2026-12-18, as the first pass through a new draft), each with a line and its state ("3 of 8
+  sorted", "5 of 8 read"). One is **suggested**, marked by its "Suggested" tag: Read for a first draft or one with no
+  changes; Triage for 6 or more changes not yet sorted or read; Compare while any are unread; else Write.
+  **One row is highlighted, and it is the focused one, so Enter opens it** (owner, 2026-12-18, replacing "the suggested
+  one has the focus" and "no row is raised by default"): the top row that is open when the chooser shows a draft, then
+  wherever ↑ ↓ or the pointer takes it (moving over a row focuses it). Highlighted is the card colour with the icon's
+  tile in the draft tag's sage (parchment otherwise); there is no focus ring and no separate hover, so a resting
+  pointer never lights a second row. R, T,
   C, W pick one; Esc goes back to the Table. The bar's lens switch is not shown on it (owner, 2026-12-18: it repeated the four ways in; it was there with none chosen). When the
   Desk opens, the switch **unfolds from the chosen lens** (owner, same day): the track hugs that lens with no padding and
-  fades and grows in with it (60% to full, `--t-panel`); after a 140ms beat the track opens to its full width and
-  padding (`--t-move`), the lenses sliding back into place and the others, then the "vs" draft, fading in. Played with
-  the Web Animations API from measured widths (TopBar.tsx); it replaces the switch's old rise, and is skipped under
-  reduced motion. Opening a change
+  drops in with it from 16px above, fading in (`--t-panel`; first tried growing in from 60%, owner swapped it for the
+  drop); after a beat the track opens to its full width and padding (`--t-move`), the lenses sliding back into
+  place and the others fading in. **Leaving the Desk plays the same timeline backwards** (owner,
+  same day): the bar keeps the switch, inert, until it has folded back into the chosen lens and risen away, then drops
+  it; coming back before then starts a new one. Every part ends at the same time so that, reversed, they all start
+  together. In a zoom the bar has its own view-transition name and is shown live, not crossfaded, so both play in
+  view. Played with the Web Animations API from measured widths (TopBar.tsx `playFold`); it replaces the switch's old
+  rise, and is skipped under reduced motion. It plays at 0.7 of those durations with a 100ms beat (owner, same day:
+  "a bit faster"), about 680ms each way, was 975ms. **Both ways move on `--ease` (0.55, 0, 0.17, 1)** (owner, same
+  day): played backwards a curve comes out mirrored, so the way out is laid down on `--ease-back` (its mirror,
+  0.83, 0, 0.45, 1) and reads on screen as `--ease`, checked against the curve at a quarter, half and three quarters. Opening a change
   from the Table's Record, writing, or finishing a draft still goes straight to the Desk. Set `SHOW_CHOOSER` to false
   to go back to opening on Compare.
 
@@ -1320,3 +1337,69 @@ the reviewer's own work. Where this differs from the Workspace entry's "The Reco
 - **The filter chip is not a switch**: the design system's `.chip` is a legend you click, struck through when off, so
   Who Wrote What's "Changed clauses only" chip is now a segmented control (All · Changed), as Clauses by Round's is.
 - Not shown: comparison notes (the Activity page's), since nothing in the workspace writes them now.
+
+## 2026-12-18 — The Table steps through its drafts with the arrow keys
+Owner's ask: on the Table, the arrow keys should move through the drafts and Enter open the one selected.
+- **← and → step along the row's pages** (the drafts, then a draft being written); Home and End go to the first and the
+  latest. The first press lands on the latest draft, the end the row opens at. The page stepped to takes the focus, so
+  **Enter opens it** as a click would (a draft to the chooser; a draft being written back to writing). The row scrolls
+  sideways to keep it in view, with 48px to spare; the screen itself doesn't move.
+- A page reached this way **looks pointed at** (it lifts, as on hover) **and is not ringed**
+  (`data-keyed` on `.tb-row-wrap`, cleared when the pointer moves or Tab is pressed; Tab's own focus still rings).
+- Not while the Record is up, while typing in the project's name or description, or with a modifier key held. The
+  slot for the next draft is not a stop: it is a file drop, reached with Tab.
+- **↓ crosses the fold to the Record, ↑ comes back up to the drafts** (owner, same day), as the arrow and the dots do;
+  ↑ goes back from anywhere in the Record, not only its top. A page stepped to loses the focus on the way down, so
+  Enter on the Record doesn't open it. Esc: see below.
+- **Hover grows as well as lifts** (owner, same day): a page on the Table rises 6px and scales to 105%, and so does
+  one stepped to with the arrows; a project's pile on the projects screen scales to 105% (the whole pile, under its
+  name) along with the sheets fanning out.
+
+## 2026-12-18 — Esc is Back, everywhere; the projects stepped through with the arrow keys
+Owner's ask: Esc always goes back to the previous page; the arrow keys move through the projects.
+- **Esc goes back to the page this one was reached from** (App.tsx), one key for every screen in place of the
+  chooser's and the Table's own. The pages are kept as a trail in the order reached. Coming to a page already on it
+  cuts the trail back to there, so after a breadcrumb Esc goes up, not round in a circle. Moving about on one page
+  (another draft, another lens) only updates where it stands, and going back returns to it as it was left. So:
+  Desk → the chooser (if it came that way) → the Table → the projects; Settings → wherever it was opened from; Combine
+  Markups → the Table. On the projects screen Esc does nothing.
+- **Whatever is open on the page has the key first**: a menu or popover closes, and the drafts side by side stack
+  again (ReviewPage's key handler moved from the window to the document so it hears Esc before App does). Only the
+  next Esc leaves. **In a text field Esc steps out of it** (after its own meaning, such as putting a name back); the
+  next one goes back. This covers the Write lens's editor too.
+- **The projects screen steps with the arrow keys** (Shelf.tsx): ← and → through the projects in order (the one
+  touched last first), ↑ and ↓ to the row above or below, to the project nearest across; Home and End to the first and
+  the last. The first press lands on the first project; Enter opens the one stepped to. As on the Table it looks
+  pointed at (the pile fans, lifts and grows 5%) and is not ringed (`data-keyed` on `.shelf-grid`, cleared when the
+  pointer moves or Tab is pressed).
+
+## 2026-12-18 — Changing lens slides the whole lens
+Owner's ask: switching lens in the bar cut straight to the next one. Read, Compare and Write only swapped their side
+panels while the page stood still, and Triage played nothing on the way out (a quarter-second pause, then the cut).
+Where this differs from the Workspace entry ("the page, which stays where it is when the lens changes"), this one
+stands; the reading position is still carried across.
+- **Everything on the stage slides, the way the switch reads** (`workspace/lensSlide.ts`): to a lens further right
+  (Triage · Read · Compare · Write), the lens on screen goes 20px left as it fades, and the next comes in 20px from
+  the right over `--t-panel`; to one further left, the other way. A panel screen's slide (DESIGN.md §6), applied to the
+  whole lens, page included.
+- The way out takes exactly as long as the lens's own leaving (SidePanel `leaveMs`, `--t-out` and the sections'
+  stagger), so the two end together; the panel's sections still sink out and rise in inside it.
+- Every change of lens on the same draft slides in; the switch, the R T C W keys, and Triage's "read it in Compare"
+  and "Respond" slide the lens on screen out as well. Write's own way back to Compare (its panel's) plays the editor's
+  leaving and then slides Compare in. Not a change of draft or place, which have their own motion. Off under reduced
+  motion.
+- The switch takes its order from `LENS_ORDER`, so the direction always matches what the reader sees.
+- The draft compared against was first animated in and out beside the switch; the same day it left the bar
+  altogether (next entry), so it now slides with the lens it belongs to.
+
+## 2026-12-18 — The draft compared against is on the page, not the bar
+Owner's call: the "vs" selector belongs with the draft, not beside the lens switch. Where earlier entries put it in
+the bar, this one stands.
+- **One selector, `workspace/AgainstPicker.tsx`**: "vs" and the draft's name, a menu of every earlier draft when there
+  is more than one (it opens under the button, centred on it). The bar's middle is now only the lens switch.
+- **Compare: above the page.** It floats centred over the top of the drafts, in a taller clear room above the page
+  (60px rather than 40), with the floating shadow, and stays there as the page scrolls under it, so it can always be
+  reached. The panel's "Compared with Draft N" stays as it was.
+- **Triage: in the heading over the deck**, in place of "Compared with Draft N": the selector, then "8 cards to sort".
+- It is part of the lens, so it slides in and out with it (the lens-slide entry above); it needs no motion of its own.
+- Write keeps its own "Compared with" in its panel. Read has none.

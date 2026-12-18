@@ -1,14 +1,12 @@
 // The bar across the top of every screen. Its left end says where you are, as the way back out: Projects (the Shelf),
 // then the project (its Table), then the draft on the Desk. On the Desk its middle holds the lens: Read, Triage,
-// Compare or Write, four ways of looking at the same draft, and beside Triage and Compare the draft compared against,
-// which can be any earlier one. Its right end holds Settings.
-import { BookOpen, ChevronDown, ChevronRight, GalleryVerticalEnd, GitCompareArrows, PenLine, Settings } from 'lucide-react';
+// Compare or Write, four ways of looking at the same draft (the draft compared against is on the stage, AgainstPicker).
+// Its right end holds Settings.
+import { BookOpen, ChevronRight, GalleryVerticalEnd, GitCompareArrows, PenLine, Settings } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Project, ProjectDraft } from '../../model.ts';
-import { DraftMenu, popupMs } from '../DraftPage.tsx';
 import type { Lens } from '../SidePanel.tsx';
-import { shortName } from '../TimelinePage.tsx';
-import { titleCase } from '../ui.tsx';
+import { LENS_ORDER } from './lensSlide.ts';
 
 export interface Crumb {
   label: string;
@@ -82,16 +80,18 @@ export function TopBar({ crumbs, middle, onHome, onSettings, settingsOpen }: { c
   );
 }
 
-const LENSES: { id: Lens; label: string; icon: ReactNode; key: string }[] = [
-  { id: 'read', label: 'Read', icon: <BookOpen size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'R' },
-  { id: 'triage', label: 'Triage', icon: <GalleryVerticalEnd size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'T' },
-  { id: 'compare', label: 'Compare', icon: <GitCompareArrows size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'C' },
-  { id: 'write', label: 'Write', icon: <PenLine size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'W' },
-];
+const LENS_INFO: Record<Lens, { label: string; icon: ReactNode; key: string }> = {
+  triage: { label: 'Triage', icon: <GalleryVerticalEnd size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'T' },
+  read: { label: 'Read', icon: <BookOpen size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'R' },
+  compare: { label: 'Compare', icon: <GitCompareArrows size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'C' },
+  write: { label: 'Write', icon: <PenLine size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'W' },
+};
+// In the order lensSlide.ts slides by, so a lens further right comes in from the right.
+const LENSES = LENS_ORDER.map((id) => ({ id, ...LENS_INFO[id] }));
 
 /**
  * The lens: a radio group, as the design system's segmented control (arrows move the choice), with Triage and Compare
- * off for a draft that has nothing before it. Beside them, the draft compared against: a menu of the earlier ones.
+ * off for a draft that has nothing before it. The draft compared against is on the stage, not here (AgainstPicker).
  * With no lens chosen (`lens` null: the chooser in front of the Desk), every lens is a way in and none is checked.
  */
 export function LensSwitch({
@@ -99,16 +99,11 @@ export function LensSwitch({
   onLens,
   project,
   subject,
-  against,
-  onAgainst,
 }: {
   lens: Lens | null;
   onLens: (lens: Lens) => void;
   project: Project;
   subject: ProjectDraft;
-  /** The draft compared against; null when there is nothing before the subject. */
-  against: ProjectDraft | null;
-  onAgainst: (id: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const earlier = project.drafts.slice(0, project.drafts.indexOf(subject));
@@ -151,16 +146,6 @@ export function LensSwitch({
     if (ref.current?.contains(document.activeElement)) ref.current.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
   }, [lens]);
 
-  const btn = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<'open' | 'leaving' | null>(null);
-  useEffect(() => {
-    if (menu !== 'leaving') return;
-    const t = window.setTimeout(() => setMenu(null), popupMs());
-    return () => window.clearTimeout(t);
-  }, [menu]);
-  const close = () => setMenu((m) => (m === 'open' ? 'leaving' : m));
-  const name = (d: ProjectDraft) => titleCase(shortName(d.name, project.name));
-
   return (
     <div className="ws-lens">
       <div className="segmented ws-lens-switch" role="radiogroup" aria-label="How to look at this draft" ref={ref} onKeyDown={onKey}>
@@ -180,50 +165,6 @@ export function LensSwitch({
           </button>
         ))}
       </div>
-      {(lens === 'compare' || lens === 'triage') && against && (
-        <>
-          <button
-            ref={btn}
-            type="button"
-            className={menu === 'open' ? 'ws-against on' : 'ws-against'}
-            aria-haspopup="listbox"
-            aria-expanded={menu === 'open'}
-            aria-label={`Compared against ${name(against)}. Choose another draft`}
-            onClick={() => (menu === 'open' ? close() : setMenu('open'))}
-            disabled={earlier.length < 2}
-          >
-            <span className="ws-against-vs">vs</span>
-            {name(against)}
-            {earlier.length > 1 && <ChevronDown size={14} strokeWidth={1.7} aria-hidden="true" />}
-          </button>
-          {menu && (
-            <DraftMenu
-              anchor={btn}
-              place="under"
-              leaving={menu === 'leaving'}
-              label="Compared"
-              name="Compare against"
-              choices={{
-                drafts: earlier,
-                otherId: null,
-                numberOf: (d) => project.drafts.indexOf(d) + 1,
-                nameOf: (d) => shortName(d.name, project.name),
-                onChoose: () => {},
-                onPoint: () => {},
-              }}
-              current={against.id}
-              onChoose={(d) => {
-                onAgainst(d.id);
-                close();
-              }}
-              onClose={(refocus) => {
-                close();
-                if (refocus) btn.current?.focus({ preventScroll: true });
-              }}
-            />
-          )}
-        </>
-      )}
     </div>
   );
 }
@@ -238,18 +179,27 @@ interface Fold {
  * The lens switch unfolding from the chosen lens (owner, 2026-12-18), or folding back into it: one timeline, played
  * forwards to open and backwards to leave. Forwards: the track hugs the chosen lens with no padding and drops in from
  * above with it, fading in; a beat later it opens to its full width and padding, the lenses sliding back to their
- * places, and the others (and the draft compared against) fade in. Measured, so it is played from here. Null when
+ * places, and the others fade in. Measured, so it is played from here. Null when
  * motion is reduced or no lens is chosen.
  */
+/** How much of the usual durations the fold takes. */
+const PACE = 0.7;
+
 function playFold(track: HTMLElement, way: 'in' | 'out'): Fold | null {
   const sel = track.querySelector<HTMLElement>('[aria-checked="true"]');
   if (!sel || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
   const root = getComputedStyle(document.documentElement);
-  const ms = (name: string) => parseFloat(root.getPropertyValue(name)) || 0;
-  const easing = root.getPropertyValue('--ease').trim() || 'ease';
+  // The usual durations, played at 0.7 of their length: a bit quicker than the tokens (owner, 2026-12-18).
+  const ms = (name: string) => (parseFloat(root.getPropertyValue(name)) || 0) * PACE;
+  // Every part moves on the one curve, --ease (0.55, 0, 0.17, 1), both ways (owner, 2026-12-18). Played backwards a
+  // curve runs mirrored, so the way out is laid down on the mirror, --ease-back (0.83, 0, 0.45, 1), and comes out on --ease.
+  const easing =
+    way === 'in'
+      ? root.getPropertyValue('--ease').trim() || 'cubic-bezier(0.55, 0, 0.17, 1)'
+      : root.getPropertyValue('--ease-back').trim() || 'cubic-bezier(0.83, 0, 0.45, 1)';
   const drop = ms('--t-panel');
   const open = ms('--t-move');
-  const at = drop + 140;
+  const at = drop + 100;
 
   const box = track.getBoundingClientRect();
   const pad = parseFloat(getComputedStyle(track).paddingLeft) || 0;
@@ -258,8 +208,6 @@ function playFold(track: HTMLElement, way: 'in' | 'out'): Fold | null {
   const buttons = [...track.querySelectorAll<HTMLElement>(':scope > button')];
   // Each lens keeps the width it has laid out, not its own (they share the track's evenly).
   buttons.forEach((b) => (b.style.width = `${b.getBoundingClientRect().width}px`));
-  const against = track.parentElement?.querySelector<HTMLElement>('.ws-against') ?? null;
-  const againstRoom = against ? against.getBoundingClientRect().width + (parseFloat(getComputedStyle(track.parentElement!).columnGap) || 0) : 0;
 
   // [element, keyframes, start, duration] on the forward timeline.
   const parts: [HTMLElement, PropertyIndexedKeyframes, number, number][] = [
@@ -270,10 +218,6 @@ function playFold(track: HTMLElement, way: 'in' | 'out'): Fold | null {
       .filter((b) => b !== sel)
       .map((b): [HTMLElement, PropertyIndexedKeyframes, number, number] => [b, { opacity: ['0', getComputedStyle(b).opacity] }, at + open * 0.25, open]),
   ];
-  if (against) {
-    against.style.pointerEvents = 'none';
-    parts.push([against, { marginLeft: [`${-againstRoom}px`, '0px'] }, at, open], [against, { opacity: [0, 1], scale: [0.9, 1] }, at + open * 0.5, ms('--t-popup')]);
-  }
   // Every part ends together, so played backwards they all start together.
   const end = Math.max(...parts.map(([, , start, d]) => start + d));
   track.classList.add('unfolding');
@@ -285,7 +229,6 @@ function playFold(track: HTMLElement, way: 'in' | 'out'): Fold | null {
   const tidy = () => {
     track.classList.remove('unfolding');
     buttons.forEach((b) => (b.style.width = ''));
-    if (against) against.style.pointerEvents = '';
   };
   let stopped = false;
   return {

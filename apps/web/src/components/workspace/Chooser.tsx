@@ -52,7 +52,6 @@ export function Chooser({
   index,
   onPick,
   onChoose,
-  onBack,
 }: {
   /** Every draft of the project, oldest first. */
   drafts: ChooserDraft[];
@@ -61,7 +60,6 @@ export function Chooser({
   /** Bring another draft to the front. */
   onPick: (index: number) => void;
   onChoose: (lens: Lens) => void;
-  onBack: () => void;
 }) {
   const flown = useFlown();
   const total = drafts.length;
@@ -98,17 +96,27 @@ export function Chooser({
   }, []);
   useEffect(() => ride.current?.to(-index * width.current + leaning), [index, leaning]);
 
-  // The suggested way in of the draft in front takes the focus, so Enter opens it.
+  // One way in is highlighted at a time, and it is the one with the focus, so Enter opens it (owner, 2026-12-18): the
+  // top one that is open to start with, then wherever ↑, ↓ or the pointer takes it. It looks hovered, with no ring.
   useEffect(() => {
-    track.current?.children[index]?.querySelector<HTMLButtonElement>('.choose-option.suggested')?.focus({ preventScroll: true });
+    track.current?.children[index]?.querySelector<HTMLButtonElement>('.choose-option:not(:disabled)')?.focus({ preventScroll: true });
   }, [index]);
+  useEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    function onMove(e: PointerEvent) {
+      const option = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.choose-option:not(:disabled)') : null;
+      if (option && option !== document.activeElement) option.focus({ preventScroll: true });
+    }
+    el.addEventListener('pointermove', onMove);
+    return () => el.removeEventListener('pointermove', onMove);
+  }, []);
 
   const pick = useRef(onPick);
   pick.current = onPick;
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === 'Escape') return onBack();
       const t = e.target;
       if (t instanceof HTMLElement && (t.closest('input, textarea, select, [role="listbox"], [role="menu"]') || t.isContentEditable)) return;
       // ↑ and ↓ move through the ways in that are open, stopping at the ends.
@@ -128,7 +136,7 @@ export function Chooser({
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onBack, index, total]);
+  }, [index, total]);
 
   // The dots' card: which dot is under the pointer, and where the pointer is.
   const [tipAt, setTipAt] = useState<number | null>(null);
@@ -294,13 +302,6 @@ function Slide({
 
   const options: { id: Lens; label: string; icon: ReactNode; key: string; text: string; state?: string; off?: string }[] = [
     {
-      id: 'read',
-      label: 'Read',
-      icon: <BookOpen size={20} strokeWidth={1.5} />,
-      key: 'R',
-      text: 'The clean draft, with its date, who sent it and its clauses as an outline.',
-    },
-    {
       id: 'triage',
       label: 'Triage',
       icon: <GalleryVerticalEnd size={20} strokeWidth={1.5} />,
@@ -310,6 +311,13 @@ function Slide({
         : 'Sort the changes card by card: pass what’s fine, flag what needs a proper read.',
       state: sorted ? `${formatCount(Math.min(sorted, changes))} of ${formatCount(changes)} sorted` : undefined,
       off: round ? (changes ? undefined : 'Nothing changed since the draft before') : 'The first draft has nothing before it to sort',
+    },
+    {
+      id: 'read',
+      label: 'Read',
+      icon: <BookOpen size={20} strokeWidth={1.5} />,
+      key: 'R',
+      text: 'The clean draft, with its date, who sent it and its clauses as an outline.',
     },
     {
       id: 'compare',
@@ -381,7 +389,7 @@ function Slide({
           ))}
         </ul>
         <p className="choose-hint dim">
-          <kbd>Enter</kbd> opens the suggested one · <kbd>↑</kbd> <kbd>↓</kbd> pick another · <kbd>Esc</kbd> goes back
+          <kbd>Enter</kbd> opens the highlighted one · <kbd>↑</kbd> <kbd>↓</kbd> pick another · <kbd>Esc</kbd> goes back
           {total > 1 && (
             <>
               {' '}

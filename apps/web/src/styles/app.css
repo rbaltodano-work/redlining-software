@@ -830,7 +830,7 @@ button.feed-change:hover { background: var(--surface); }
 .timeline-diff .same, .timeline-diff.first { color: var(--faint); font-family: var(--sans); font-weight: 400; }
 .timeline-diff.first { cursor: default; }
 /* A compact timeline's card for the draft under the pointer (TimelinePage's Tip), following it. Every card that trails
-   the pointer (this one, the strip's and Table's GapTip, the chooser's DotTip) comes and goes as Triage's hover card
+   the pointer (this one, the Table's GapTip, the chooser's DotTip) comes and goes as Triage's hover card
    does (owner's call): in from 104% as it fades in, out growing back to 104% as it fades out, from the corner nearest
    the pointer. tipPresence.ts keeps it on screen, still trailing, while `.leaving`; a transition, so coming back
    mid-fade turns it round from where it had got to. */

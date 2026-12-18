@@ -1,9 +1,10 @@
 // The Shelf: every project, each as the pile of its drafts, the latest on top and the earlier ones' edges showing
 // behind it (one per draft, at most four). A pile opens its project's Table, its top page growing into the Table's
 // last page. A new project starts by dropping its drafts here, however many there are: they are put in date order,
-// and each is compared with the one before it.
+// and each is compared with the one before it. The arrow keys step through the projects (← and → in order, ↑ and ↓ a
+// row at a time) and Enter opens the one stepped to.
 import { FlaskConical, PenLine, Upload } from 'lucide-react';
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { formatDay, projectUnreviewed, type Project, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
 import { plural, titleCase } from '../ui.tsx';
@@ -32,6 +33,51 @@ export function Shelf({
   const sorted = useMemo(() => [...projects].sort((a, b) => touched(b).localeCompare(touched(a))), [projects]);
   const empty = projects.length === 0;
 
+  // The keys. The first press lands on the first project (the one touched last); the one stepped to is focused, so
+  // Enter opens it as a click would. It looks pointed at, not ringed, as on the Table (`data-keyed`, until the pointer
+  // moves or Tab is pressed). ↑ and ↓ go to the row above or below, to the project nearest across.
+  const grid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const unkey = () => grid.current?.removeAttribute('data-keyed');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') unkey();
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && t.closest('input, textarea, select, [role="listbox"], [role="menu"], [contenteditable]:not([contenteditable="false"])')) return;
+      const items = [...(grid.current?.querySelectorAll<HTMLButtonElement>('.shelf-project') ?? [])];
+      if (!items.length) return;
+      const at = items.indexOf(document.activeElement as HTMLButtonElement);
+      let to = 0;
+      if (at < 0 || e.key === 'Home') to = 0;
+      else if (e.key === 'End') to = items.length - 1;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') to = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowLeft' ? -1 : 1)));
+      else {
+        // The nearest row above or below, and in it the project whose middle is nearest across.
+        const box = items[at]!.getBoundingClientRect();
+        const mid = box.left + box.width / 2;
+        const down = e.key === 'ArrowDown';
+        const rows = items.map((b) => b.getBoundingClientRect()).map((r, i) => ({ i, top: r.top, mid: r.left + r.width / 2 }));
+        const beyond = rows.filter((r) => (down ? r.top > box.top + 1 : r.top < box.top - 1));
+        if (!beyond.length) return e.preventDefault();
+        const row = down ? Math.min(...beyond.map((r) => r.top)) : Math.max(...beyond.map((r) => r.top));
+        to = beyond.filter((r) => Math.abs(r.top - row) < 1).sort((a, b) => Math.abs(a.mid - mid) - Math.abs(b.mid - mid))[0]!.i;
+      }
+      const item = items[to];
+      if (!item) return;
+      e.preventDefault();
+      grid.current?.setAttribute('data-keyed', '');
+      item.focus({ preventScroll: true });
+      item.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointermove', unkey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointermove', unkey);
+    };
+  }, []);
+
   return (
     <main className={flown ? 'ws-shelf flown' : 'ws-shelf'}>
       <header className="shelf-head">
@@ -43,7 +89,7 @@ export function Shelf({
         </p>
       </header>
 
-      <div className={empty ? 'shelf-grid empty' : 'shelf-grid'}>
+      <div className={empty ? 'shelf-grid empty' : 'shelf-grid'} ref={grid}>
         <div className="shelf-new-cell">
           <label
             className={over ? 'shelf-new over' : 'shelf-new'}

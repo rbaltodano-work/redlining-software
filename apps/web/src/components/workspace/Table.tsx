@@ -19,7 +19,7 @@ import { formatCount, plural } from '../ui.tsx';
 import { useScrollGate } from '../useScrollGate.ts';
 import { TheRecord } from './Record.tsx';
 import { bandsOf, daysBetween, redlineOf, roundsOf, type Band, type Round } from './rounds.ts';
-import { GapTip } from './Strip.tsx';
+import { GapTip } from './GapTip.tsx';
 import { useFlown } from './zoom.ts';
 
 const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -144,6 +144,8 @@ export function Table({
   const dots = useRef<HTMLDivElement>(null);
   const arrow = useRef<HTMLButtonElement>(null);
   const [revealed, setRevealed] = useState(false);
+  const revealedRef = useRef(revealed);
+  revealedRef.current = revealed;
   const fold = useScrollGate(
     scroller,
     firstScreen,
@@ -164,6 +166,61 @@ export function Table({
       d.dataset.page = p > 0.5 ? '2' : '1';
     },
   );
+  const foldRef = useRef(fold);
+  foldRef.current = fold;
+
+  // The keys. ← and → step along the pages (Home and End to the first and the latest), the first press landing on the
+  // latest, where the row opens; the page stepped to is focused, so Enter opens it as a click would. A page reached
+  // this way looks pointed at, not ringed (`data-keyed`, until the pointer moves or Tab is
+  // pressed). ↓ crosses the fold to the Record and ↑ comes back up to the drafts, as the dots do. (Esc, back to the
+  // projects, is App's.) None of them while typing in the name or the description, or in a menu.
+  useEffect(() => {
+    const unkey = () => wrap.current?.removeAttribute('data-keyed');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') unkey();
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && t.closest('input, textarea, select, [role="listbox"], [role="menu"], [contenteditable]:not([contenteditable="false"])')) return;
+      const onRecord = revealedRef.current;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (onRecord !== (e.key === 'ArrowUp')) return;
+        e.preventDefault();
+        // A page stepped to stays behind with the drafts: Enter on the Record shouldn't open it.
+        if (!onRecord && row.current?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+        if (onRecord) foldRef.current.back();
+        else foldRef.current.pass();
+        return;
+      }
+      if (onRecord || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      const r = row.current;
+      if (!r) return;
+      const pages = [...r.querySelectorAll<HTMLButtonElement>('button.tb-page')];
+      const at = pages.indexOf(document.activeElement as HTMLButtonElement);
+      const start = drafts.length - 1;
+      const to =
+        e.key === 'Home' ? 0
+        : e.key === 'End' ? start
+        : at < 0 ? start
+        : Math.max(0, Math.min(pages.length - 1, at + (e.key === 'ArrowLeft' ? -1 : 1)));
+      const page = pages[to];
+      if (!page) return;
+      e.preventDefault();
+      wrap.current?.setAttribute('data-keyed', '');
+      page.focus({ preventScroll: true });
+      // Into view along the row, with a little room either side; the screen itself stays put (the fold is the gate's).
+      const box = (page.closest('.tb-draft') ?? page).getBoundingClientRect();
+      const view = r.getBoundingClientRect();
+      const room = 48;
+      const by = box.left < view.left + room ? box.left - view.left - room : box.right > view.right - room ? box.right - view.right + room : 0;
+      if (by) r.scrollBy({ left: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointermove', unkey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointermove', unkey);
+    };
+  }, [drafts.length]);
 
   // The next step, as the one primary button: carry on writing, else read what the latest draft changed, else write.
   const writing = working.at(-1);
@@ -444,8 +501,8 @@ function Gap({
 }
 
 /**
- * Between two pages, a dotted line across the gap at the middle of the pages. Pointed at, it darkens and the strip's
- * card (Strip.tsx GapTip) trails the pointer: the words added and removed, the draft it led to, and a line of detail. The
+ * Between two pages, a dotted line across the gap at the middle of the pages. Pointed at, it darkens and its
+ * card (GapTip.tsx) trails the pointer: the words added and removed, the draft it led to, and a line of detail. The
  * whole gap, the pages' height, is the target; a click opens the round. A red dot over the line: changes still to read.
  */
 function GapLine({

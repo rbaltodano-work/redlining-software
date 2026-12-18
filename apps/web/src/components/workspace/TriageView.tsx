@@ -50,6 +50,7 @@ export function TriageView({
   onOpen,
   replacing,
   onRespond,
+  picker,
 }: {
   run: Run;
   /** The later draft, for its name and page layout (the card is set in its font). */
@@ -64,6 +65,8 @@ export function TriageView({
   replacing: boolean;
   /** Opens the response draft in Write: this draft with the changes pushed back taken back out. */
   onRespond: () => void;
+  /** The draft compared against, which can be changed: in the heading, in place of "Compared with". */
+  picker?: ReactNode;
 }) {
   const plan = useMemo(() => triageChanges(run.redline, run.revised.doc), [run.redline, run.revised.doc]);
   const deck = useMemo<Card[]>(() => {
@@ -508,9 +511,16 @@ export function TriageView({
           {/* Every card sorted, the deck's space closes and the issues list comes up in its place. */}
           <header className="tri-head">
             <h1 className="tri-title">{revised.name}</h1>
-            <p className="tri-sub">
-              Compared with Draft {formatCount(numbers.original)} · {plural(deck.length, 'card')} to sort
-            </p>
+            {picker ? (
+              <div className="tri-sub tri-sub-against">
+                {picker}
+                <span>{plural(deck.length, 'card')} to sort</span>
+              </div>
+            ) : (
+              <p className="tri-sub">
+                Compared with Draft {formatCount(numbers.original)} · {plural(deck.length, 'card')} to sort
+              </p>
+            )}
           </header>
 
           <div className={settled ? 'tri-deck-area gone' : 'tri-deck-area'} ref={areaRef}>

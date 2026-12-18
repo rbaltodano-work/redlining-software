@@ -37,6 +37,7 @@ export function ReviewPage({
   lens,
   numbers,
   arriving = false,
+  picker,
 }: {
   run: Run;
   docView: DocView;
@@ -62,6 +63,8 @@ export function ReviewPage({
   /** Pages are flying in (from Compare, or apart into side by side): hold the drafts at their first page until they
    * land, so the copies land on pages that stay put; then the drafts glide to the current change. */
   arriving?: boolean;
+  /** On the Desk: the draft compared against, which can be changed, shown above the page. */
+  picker?: ReactNode;
 }) {
   const { redline, original, revised } = run;
   const summaries = useMemo(() => summarizeChanges(redline), [redline]);
@@ -165,7 +168,7 @@ export function ReviewPage({
     leave(() => onNewDraft(at));
   };
 
-  // The Desk's lens switch and draft strip, through the handle: where the reader is, and leaving for another lens.
+  // The Desk's lens switch and `[` `]` keys, through the handle: where the reader is, and leaving for another lens.
   useEffect(() => {
     if (!lens) return;
     lens.current = { anchor: readAnchor, leave: (then) => { const at = readAnchor(); leave(() => then(at)); } };
@@ -203,8 +206,10 @@ export function ReviewPage({
       else return;
       e.preventDefault();
     }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // On the document, not the window: it hears a key before App's Esc-is-Back (on the window) does, so Escape
+    // stacks the drafts first and only then leaves.
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   }, []);
 
   // Keep the current change in sight in the list.
@@ -216,7 +221,7 @@ export function ReviewPage({
   const position = index >= 0 ? `${formatCount(index + 1)} of ${formatCount(visible.length)}` : plural(visible.length, 'change');
 
   return (
-    <div className={['review', flewIn && 'flown', quiet && 'quiet', leaving && 'leaving'].filter(Boolean).join(' ')}>
+    <div className={['review', flewIn && 'flown', quiet && 'quiet', leaving && 'leaving', picker && 'with-against'].filter(Boolean).join(' ')}>
       <div className="review-body">
         <aside className="changes-panel side-panel" aria-label="Changes">
           <PanelHead
@@ -314,6 +319,8 @@ export function ReviewPage({
               onPick={(b) => open(b, false)}
             />
           )}
+          {/* Over the top of the page, staying there as the page scrolls under it. */}
+          {picker && <div className="docs-against">{picker}</div>}
           {/* The next draft, written here: the reviewed draft opens in the editor to be changed. */}
           {!lens && (
             <button className="btn primary new-draft-btn" onClick={newDraft}>

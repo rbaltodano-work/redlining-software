@@ -1,11 +1,10 @@
 /* The workspace (App.tsx): one space at three distances. The Shelf (every project), the Table (one project's drafts
-   in a row, each round's changes drawn between them) and the Desk (one draft on the page, the row shrunk to a strip
-   at the foot), under one bar that says where you are. Colours come from the tokens and app.css's own; nothing new. */
+   in a row, each round's changes drawn between them) and the Desk (one draft on the page), under one bar that says where you are. Colours come from the tokens and app.css's own; nothing new. */
 
 /* Nothing navigates at the left any more: the bar at the top does. */
 :root { --nav-w: 0px; --ws-bar-h: 52px; }
 
-.ws { position: fixed; inset: 0; display: grid; grid-template-rows: var(--ws-bar-h) minmax(0, 1fr) auto; background: var(--canvas); color: var(--text); }
+.ws { position: fixed; inset: 0; display: grid; grid-template-rows: var(--ws-bar-h) minmax(0, 1fr); background: var(--canvas); color: var(--text); }
 .ws > .screen, .ws > .page, .ws > .ws-shelf, .ws > .ws-table { position: relative; inset: auto; grid-row: 2 / -1; min-height: 0; min-width: 0; }
 .ws > .page, .ws > .screen.merge-page { overflow-y: auto; }
 .ws > .screen.project-screen.ws-stage { grid-row: 2 / -1; position: relative; inset: auto; min-height: 0; padding-inline: 24px; animation: none; }
@@ -38,7 +37,7 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .ws-bar-end { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .ws-bar-end .icon-btn.on { background: var(--surface-2); color: var(--ink); }
 
-/* The lens: the design system's segmented control, and beside Compare the draft compared against. Opening, it unfolds
+/* The lens: the design system's segmented control. Opening, it unfolds
    from the chosen lens, and leaving folds back into it (TopBar.tsx playFold): while it does, the track clips what lies past its width, and the lenses
    keep the widths they had laid out (pinned by the script) rather than share the track's. */
 .ws-lens { display: flex; align-items: center; gap: 10px; }
@@ -47,14 +46,15 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .ws-lens-switch button { min-width: 96px; }
 .ws-lens-switch button:disabled { opacity: 0.38; cursor: default; }
 .ws-lens-switch button:disabled:hover { color: inherit; }
+/* The draft compared against (AgainstPicker.tsx), on the stage: above the page in Compare, in Triage's heading. */
 .ws-against { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 5px; border: 1px solid var(--line-2); border-radius: 99px; background: var(--card);
-  color: var(--ink); font: 500 13px/1 var(--sans); white-space: nowrap; cursor: pointer; animation: settle var(--t-popup) var(--ease) backwards;
+  color: var(--ink); font: 500 13px/1 var(--sans); white-space: nowrap; cursor: pointer;
   transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
 .ws-against:hover:not(:disabled), .ws-against.on { border-color: var(--faint); background: var(--surface); }
 .ws-against:disabled { cursor: default; padding-right: 12px; }
 .ws-against:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .ws-against svg { color: var(--dim); }
-.ws-against-vs, .strip-flag { display: inline-grid; place-items: center; padding: 3px 7px; border-radius: 99px; background: var(--tag-sage); color: #122a00;
+.ws-against-vs { display: inline-grid; place-items: center; padding: 3px 7px; border-radius: 99px; background: var(--tag-sage); color: #122a00;
   font: 700 10.5px/1.2 var(--serif); letter-spacing: 0.01em; }
 @media (max-width: 760px) {
   .ws-bar { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
@@ -69,7 +69,6 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
   .ws-crumb-item { display: none; }
   .ws-brand { margin-right: 0; }
   .ws-lens-switch button { padding-inline: 8px; font-size: 12.5px; }
-  .ws-against { display: none; }
 }
 
 /* Something that didn't work (a file that isn't a draft): under the bar, gone at a click. */
@@ -87,11 +86,9 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 
 /* ------------------------------------------------------------------ zooming between the three
    While `.ws-zoom` is on <html> (App's zoom), each draft's page is named, wherever it is drawn: on a pile, in the
-   Table's row, on the strip. The browser carries each from where it was to where the next view has it. On the Desk
-   the draft on the page gives its name to the page itself rather than to its place on the strip, so the page picked
-   on the Table grows into the Desk's while the others drop into the strip. */
+   Table's row. The browser carries each from where it was to where the next view has it. On the Desk the draft on
+   the page gives its name to the page itself, so the page picked on the Table grows into the Desk's. */
 :root.ws-zoom .vt { view-transition-name: var(--vt); }
-:root.ws-zoom .ws-stage.page-flies ~ .ws-strip .strip-draft.subject .vt { view-transition-name: none; }
 :root.ws-zoom .ws-stage.page-flies .viewer > .doc-pane:last-child .measure + .page-slot > .doc-page { view-transition-name: var(--vt-subject); }
 :root.ws-zoom::view-transition-group(*) { animation-duration: var(--t-flight); animation-timing-function: var(--ease); }
 :root.ws-zoom::view-transition-old(root), :root.ws-zoom::view-transition-new(root) { animation-duration: var(--t-page); }
@@ -100,8 +97,8 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 :root.ws-zoom::view-transition-old(root), :root.ws-zoom::view-transition-new(root) { object-fit: none; }
 /* A view arrived at by zoom is marked `.flown` for as long as it is up (zoom.ts useFlown): what landed by flight
    doesn't play its own entrance under the flight, or again once it has landed. */
-.ws-table.flown :is(.tb-draft, .tb-gap), .ws-shelf.flown .shelf-project, .ws-strip.flown .strip-cell,
-:is(.ws-table, .ws-shelf, .ws-strip).flown .page-sheet .doc-p { animation: none !important; }
+.ws-table.flown :is(.tb-draft, .tb-gap), .ws-shelf.flown .shelf-project,
+:is(.ws-table, .ws-shelf).flown .page-sheet .doc-p { animation: none !important; }
 
 /* ------------------------------------------------------------------ the Shelf: every project, a pile each */
 .ws-shelf { overflow-y: auto; padding: clamp(32px, 7vh, 72px) clamp(24px, 6vw, 96px) 96px; }
@@ -113,22 +110,25 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .shelf-project { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; cursor: pointer; animation: rise var(--t) var(--ease) calc(var(--i, 0) * 60ms + 80ms) backwards; }
 .shelf-project:focus-visible { outline: 2px solid var(--focus); outline-offset: 8px; border-radius: 6px; }
-.shelf-pile { position: relative; display: block; width: var(--pile-w); margin: 14px 0 16px; }
+/* Stepped to with the arrow keys (Shelf.tsx `data-keyed`), a project looks pointed at instead of ringed. */
+.shelf-grid[data-keyed] .shelf-project:focus-visible { outline: none; }
+.shelf-pile { position: relative; display: block; width: var(--pile-w); margin: 14px 0 16px; transition: scale var(--t-move) var(--ease); }
+.shelf-project:is(:hover, :focus-visible) .shelf-pile { scale: 1.05; }
 .shelf-sheet, .shelf-top { position: absolute; inset: 0; display: block; border-radius: 4px; background: #fff; transform-origin: 0 100%;
   transition: rotate var(--t-move) var(--ease), translate var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); }
 .shelf-sheet { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 1px 2px rgba(0, 0, 0, 0.05); rotate: calc(var(--n) * 2deg); translate: calc(var(--n) * 4px) calc(var(--n) * -2px); }
 .shelf-top { overflow: hidden; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 6px 24px rgb(var(--shade) / calc(0.1 * var(--shade-k))); }
-.shelf-project:hover .shelf-sheet { rotate: calc(var(--n) * 3.6deg); translate: calc(var(--n) * 8px) calc(var(--n) * -3px); }
-.shelf-project:hover .shelf-top { translate: 0 -5px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 14px 36px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
+:is(.shelf-project:hover, .shelf-grid[data-keyed] .shelf-project:focus-visible) .shelf-sheet { rotate: calc(var(--n) * 3.6deg); translate: calc(var(--n) * 8px) calc(var(--n) * -3px); }
+:is(.shelf-project:hover, .shelf-grid[data-keyed] .shelf-project:focus-visible) .shelf-top { translate: 0 -5px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 14px 36px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
 .shelf-top .page-sheet .doc-p { animation: none; }
 /* Pages drawn inside buttons keep the document's own alignment. */
-.shelf-top, .tb-page, .strip-page { text-align: left; }
+.shelf-top, .tb-page { text-align: left; }
 .shelf-writing, .tb-wip-tag { position: absolute; left: 8px; bottom: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px;
   background: #f3e2b8; color: #6b4505; font: 500 11.5px/1.4 var(--sans); box-shadow: 0 0 0 1px rgba(192, 138, 30, 0.35); }
 .shelf-name { max-width: 100%; color: var(--ink); font: 400 21px/1.2 var(--serif); letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .shelf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .shelf-due, .tb-facts-due { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
-.shelf-due::before, .tb-facts-due::before, .tb-gap-due, .strip-due { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--badge); }
+.shelf-due::before, .tb-facts-due::before, .tb-gap-due { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--badge); }
 .shelf-new-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding-top: 14px; animation: rise var(--t) var(--ease) backwards; }
 .shelf-new { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: var(--pile-w); aspect-ratio: 0.707; padding: 16px;
   border: 1.5px dashed var(--slot-line, var(--line-2)); border-radius: 6px; background: var(--slot-bg, var(--surface)); color: var(--dim); font-size: 12.5px; line-height: 1.45; text-align: center;
@@ -174,13 +174,15 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 @keyframes tb-page-in { from { opacity: 0; translate: 0 14px; scale: 1.03; } }
 .tb-page { position: relative; display: block; height: var(--tb-h); padding: 0; border: 0; border-radius: 4px; background: #fff; overflow: hidden; cursor: pointer;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 8px 28px rgb(var(--shade) / calc(0.09 * var(--shade-k)));
-  transition: translate var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); }
-button.tb-page:hover { translate: 0 -6px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 34%, #fff), 0 18px 44px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
+  transition: translate var(--t-move) var(--ease), scale var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); }
+button.tb-page:is(:hover, :focus-visible) { translate: 0 -6px; scale: 1.05; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 34%, #fff), 0 18px 44px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
 button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+/* Reached with ← or → (Table.tsx `data-keyed`), the page looks pointed at instead of ringed. */
+.tb-row-wrap[data-keyed] button.tb-page:focus-visible { outline: none; }
 .tb-caption { display: flex; flex-direction: column; gap: 3px; width: 0; min-width: 100%; }
 .tb-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font-size: 13.5px; font-weight: 500; }
 .tb-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tb-number, .strip-label b { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--tag-sage); color: #122a00;
+.tb-number { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--tag-sage); color: #122a00;
   font: 700 10.5px/1 var(--serif); font-variant-numeric: tabular-nums; }
 .tb-date { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .tb-milestone { align-self: flex-start; max-width: 100%; padding: 1px 8px; border-radius: 99px; background: var(--pill-bg, var(--surface-2)); color: var(--pill-fg, var(--ink-2)); font-size: 11.5px;
@@ -334,10 +336,16 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .rc-key li::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
 .rc-key li.quiet::before { background: none; box-shadow: inset 0 0 0 1.5px var(--dim); }
 
-/* ------------------------------------------------------------------ the Desk: the page, and the strip at its foot */
-/* The stage keeps the review's own layout (app.css): the panel, then the drafts. Less clear room above and below the
-   page than Review had alone: the bar and the strip already frame it. */
-.ws-stage .review { --desk-top: 40px; --desk-bottom: 72px; } /* clear of the strip's line of dots */
+/* ------------------------------------------------------------------ the Desk: the page */
+/* The stage keeps the review's own layout (app.css): the panel, then the drafts. Less clear room above the page than
+   Review had alone: the bar already frames it. */
+.ws-stage .review { --desk-top: 40px; --desk-bottom: 56px; }
+/* Compare's draft compared against floats over the top of the drafts, in a taller clear room above the page, and stays
+   there as the page scrolls under it (owner, 2026-12-18: off the bar, onto the page). */
+.ws-stage .review.with-against { --desk-top: 60px; }
+/* Centred on the page: half the page desk's 10px scrollbar gutter (tokens.css) left of the drafts' middle. */
+.docs-against { position: absolute; top: 14px; left: calc(50% - 5px); z-index: 4; translate: -50% 0; display: flex; }
+.docs-against .ws-against { box-shadow: var(--shadow-float); }
 .ws-stage .changes-panel { padding-block: 20px 16px; }
 @media (max-width: 1000px) {
   .ws > .screen.project-screen.ws-stage { position: relative; bottom: auto; min-height: 0; overflow-y: auto; }
@@ -359,121 +367,19 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .read-clause.on { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); }
 .read-clause:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 
-/* The strip: every draft of the project, small, along the foot. It floats over the page with no ground of its own
-   (owner's call): at rest it is the timeline's line of dots (app.css .timeline-dot), and pointed at, tabbed into or
-   held open by its menu it opens into the pages, the stats between them and the names under them. */
-/* Its own quicker timings (owner's call), from the tokens, so reduced motion still stills them. */
-.ws-strip { --t-strip: calc(var(--t-move) * 0.55); --t-strip-fast: calc(var(--t-fast) * 0.6); --dot: 14px; --line-gap: 6px; position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; justify-content: center; pointer-events: none;
-  animation: strip-in var(--t-panel) var(--ease) backwards; }
-@keyframes strip-in { from { opacity: 0; translate: 0 12px; } }
-/* A wash of the canvas behind it from the foot, so the dots, and the pages and their words once open, stand clear of
-   the page under them. At rest it is a small one, just round the line of dots; opened, it grows with the strip, and
-   shrinks back after it. */
-.ws-strip::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; z-index: -1; height: 190px; pointer-events: none;
-  background: radial-gradient(ellipse max(34vw, 460px) 100% at 50% 100%, var(--canvas) 45%, color-mix(in srgb, var(--canvas) 70%, transparent) 70%, transparent);
-  transform-origin: 50% 100%; scale: 0.5 0.42; transition: scale var(--t-strip) var(--ease) 90ms; }
-.ws-strip:is(:hover, .held, :has(:focus-visible))::before { scale: 1; transition-delay: 0ms; }
-.strip-row { display: flex; align-items: flex-end; max-width: 100%; padding: 12px 20px 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; pointer-events: auto;
-  transition: padding var(--t-strip) var(--ease); }
-.strip-row > :first-child { margin-left: auto; }
-.strip-row > :last-child { margin-right: auto; }
-.strip-cell { flex: none; display: flex; align-items: flex-end; }
-.strip-draft { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: var(--dim); font: inherit;
-  cursor: pointer; user-select: none; touch-action: pan-x; transition: gap var(--t-strip) var(--ease); }
-/* A page's width from its height and its shape (--ar, Strip.tsx), so it can shrink into a dot and back. */
-.strip-page { --h: 54px; position: relative; display: grid; place-items: center; width: calc(var(--h) * var(--ar, 0.707)); height: var(--h); border-radius: 3px; background: #fff; overflow: hidden;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 26%, #fff), 0 1px 3px rgb(var(--shade) / calc(0.08 * var(--shade-k))); transform-origin: 50% 100%;
-  transition: width var(--t-strip) var(--ease), height var(--t-strip) var(--ease), border-radius var(--t-strip) var(--ease), background-color var(--t-strip) var(--ease),
-    box-shadow var(--t-strip-fast) var(--ease), translate var(--t-strip-fast) var(--ease), scale var(--t-strip-fast) var(--ease), outline-color var(--t-strip-fast) var(--ease); outline: 2px solid transparent; outline-offset: 2px; }
-.strip-page > * { transition: opacity var(--t-strip-fast) var(--ease); }
-/* The dot inside the ring, shown at rest. */
-.strip-page::after { content: ""; position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: var(--ink-2); opacity: 0; scale: 0.4;
-  transition: opacity var(--t-strip-fast) var(--ease), scale var(--t-strip) var(--ease); pointer-events: none; }
-.strip-page .page-sheet .doc-p { animation: none; }
-.strip-draft:hover .strip-page { translate: 0 -3px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 40%, #fff), 0 6px 14px rgb(var(--shade) / calc(0.14 * var(--shade-k))); }
-.strip-draft:focus-visible { outline: none; }
-.strip-draft:focus-visible .strip-page { outline-color: var(--focus); }
-/* The draft on the page stands taller, ringed in the ink. */
-.strip-draft.subject .strip-page, .strip-draft.wip.on .strip-page { --h: 70px; outline-color: var(--ink); box-shadow: 0 6px 16px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
-.strip-draft.baseline .strip-page { outline-color: var(--sage-line, #9aa86a); }
-.strip-draft.from .strip-page { outline: 1.5px dashed var(--mod-dot, #c08a1e); }
-/* A draft is as wide as its page, so the lines meet the pages; its name is wider than that, centred under the page and
-   taking no room of its own (the negative margins), reaching halfway to each neighbour. */
-.strip-label { display: flex; align-items: center; justify-content: center; gap: 5px; width: 62px; margin-inline: -31px; max-height: 20px; font-size: 11.5px; line-height: 1.2; white-space: nowrap;
-  transition: max-height var(--t-strip) var(--ease), opacity var(--t-strip-fast) var(--ease); }
-.strip-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* With no ground under the strip, its words keep a halo of the canvas so they read over the page. */
-.strip-label { text-shadow: 0 0 2px var(--canvas), 0 0 4px var(--canvas), 0 0 8px var(--canvas); }
-.strip-label b { min-width: 17px; height: 17px; padding: 0 5px; font-size: 9.5px; }
-.strip-draft.subject .strip-label, .strip-draft.wip.on .strip-label { color: var(--ink); font-weight: 500; }
-.strip-flag { position: absolute; top: -9px; right: -14px; z-index: 1; box-shadow: 0 0 0 2px var(--canvas); animation: settle var(--t-popup) var(--ease) backwards;
-  transition: opacity var(--t-strip-fast) var(--ease), scale var(--t-strip-fast) var(--ease); }
-.strip-flag.from { background: #f3e2b8; color: #6b4505; }
-/* Between two neighbours: a line, open or at rest. Pointed at, it darkens and the tip trailing the pointer (Strip.tsx
-   GapTip) says what the round changed; a click opens it. Between the two drafts being compared, the line is sage. */
-.strip-gap { position: relative; display: block; width: calc(26px + 2 * var(--line-gap)); height: 54px; margin-bottom: 24px; padding: 0; border: 0; background: none; cursor: pointer;
-  transition: width var(--t-strip) var(--ease), height var(--t-strip) var(--ease), margin-bottom var(--t-strip) var(--ease); }
-button.strip-gap:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: var(--r-sm); }
-/* The same short line open and at rest (owner's call): dot to dot, and page to page once the dots have grown, with a
-   little room (--line-gap) between it and each page. */
-button.strip-gap::before, .strip-gap::after { content: ""; position: absolute; left: var(--line-gap); right: var(--line-gap); top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; pointer-events: none;
-  transition: left var(--t-strip) var(--ease), right var(--t-strip) var(--ease), background-color var(--t-strip-fast) var(--ease), opacity var(--t-strip-fast) var(--ease), scale var(--t-strip) var(--ease); }
-button.strip-gap::before { background: var(--line-2); }
-button.strip-gap:hover::before { background: var(--ink-2); }
-.strip-gap::after { background: var(--sage-line, #9aa86a); opacity: 0; scale: 0 1; }
-.strip-gap.in-range::after { opacity: 1; scale: 1; }
-/* A round with changes still to read: the red dot just over its line. */
-.strip-due { position: absolute; top: calc(50% - 11px); right: calc(50% - 3px); width: 6px; height: 6px; }
-.strip-gap.wip, .strip-gap.next { width: calc(20px + 2 * var(--line-gap)); cursor: default; }
-.strip-gap.wip::before, .strip-gap.next::before { content: ""; position: absolute; left: var(--line-gap); right: var(--line-gap); top: 50%; translate: 0 -50%; border-top: 1.5px dotted var(--faint);
-  transition: left var(--t-strip) var(--ease), right var(--t-strip) var(--ease); }
-.strip-gap.wip::before { border-color: var(--mod-dot, #c08a1e); }
-.strip-draft.wip .strip-page { background: color-mix(in srgb, var(--mod-dot, #c08a1e) 10%, var(--canvas)); box-shadow: none; outline: 1.5px dashed var(--mod-dot, #c08a1e); outline-offset: -1px; color: #8a5a08; }
-.strip-draft.wip .strip-page::after { background: var(--mod-dot, #c08a1e); }
-.strip-draft.wip.on .strip-page { outline-style: solid; outline-offset: 2px; outline-width: 2px; }
-.strip-draft.next .strip-page { background: var(--slot-bg, var(--surface)); box-shadow: none; outline: 1.5px dashed var(--slot-line, var(--line-2)); outline-offset: -1px; color: var(--dim); }
-.strip-draft.next .strip-page::after { content: none; }
-.strip-draft.next:hover .strip-page { outline-color: var(--slot-line-hover, var(--faint)); color: var(--ink); }
-
-/* At rest: the line of dots. Each page shrinks into a ring with a dot inside; the draft on the page is the ink one,
-   ringed again, the draft it is compared with the sage one; the stats and names fold away. It closes a moment after
-   the pointer leaves, so passing out and back in doesn't flicker it. */
-.ws-strip:not(:hover, .held, :has(:focus-visible)) {
-  --line-gap: 0px;
-  .strip-row { padding: 18px 24px 22px; }
-  .strip-row, .strip-draft, .strip-page, .strip-gap, .strip-gap::before, .strip-gap::after, .strip-label { transition-delay: 90ms; }
-  .strip-draft { gap: 0; }
-  .strip-page { width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--canvas); box-shadow: inset 0 0 0 1.5px var(--ink-2); translate: none; }
-  .strip-page > * { opacity: 0; }
-  .strip-page::after { opacity: 1; scale: 1; }
-  .strip-draft.subject .strip-page { box-shadow: inset 0 0 0 1.5px var(--ink); outline: 1.5px solid var(--ink); outline-offset: 2px; scale: 1.1; }
-  .strip-draft.subject .strip-page::after { background: var(--ink); }
-  .strip-draft.baseline .strip-page { box-shadow: inset 0 0 0 1.5px var(--sage-line, #9aa86a); outline-color: transparent; }
-  .strip-draft.baseline .strip-page::after { background: var(--sage-line, #9aa86a); }
-  .strip-draft.wip .strip-page, .strip-draft.next .strip-page { box-shadow: none; outline-width: 1.5px; outline-offset: -1.5px; }
-  .strip-draft.wip.on .strip-page { outline-style: dashed; outline-offset: 2px; }
-  .strip-label { max-height: 0; opacity: 0; }
-  .strip-flag { opacity: 0; scale: 0.6; }
-  .strip-gap { height: var(--dot); margin-bottom: 0; }
-}
-/* The tip's line of changes still to read, after the red dot that marks them on the strip. */
-/* The tip fades and scales in and out as every pointer-following card does (app.css .timeline-tip), from its foot,
-   where the pointer is; its counts pop to 115% and back (owner's call) in place of the timeline card's blur-in. */
-.strip-tip { transform-origin: 50% 100%; }
+/* The Table's gap card (GapTip.tsx) fades and scales in and out as every pointer-following card does (app.css
+   .timeline-tip), from its foot, where the pointer is; its counts pop to 115% and back (owner's call) in place of the
+   timeline card's blur-in. */
+.gap-tip { transform-origin: 50% 100%; }
 /* The counts' box hugs them, so they pop from their own centre. */
-.strip-tip .timeline-diff { align-self: flex-start; width: fit-content; transform-origin: 50% 50%; animation: strip-tip-pop calc(var(--t-move) * 1.1) cubic-bezier(0.3, 0, 0.2, 1); }
-@keyframes strip-tip-pop { 35% { scale: 1.15; } }
-.strip-tip-due { display: inline-flex; align-items: center; gap: 6px; color: color-mix(in srgb, var(--pal-cream) 75%, transparent); }
-.strip-tip-due::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--badge); }
-.ws-add-menu { min-width: 280px; transform-origin: 100% 100%; }
+.gap-tip .timeline-diff { align-self: flex-start; width: fit-content; transform-origin: 50% 50%; animation: gap-tip-pop calc(var(--t-move) * 1.1) cubic-bezier(0.3, 0, 0.2, 1); }
+@keyframes gap-tip-pop { 35% { scale: 1.15; } }
+/* Its line of changes still to read, after a red dot like the one over the gap. */
+.gap-tip-due { display: inline-flex; align-items: center; gap: 6px; color: color-mix(in srgb, var(--pal-cream) 75%, transparent); }
+.gap-tip-due::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--badge); }
 
-@media (max-height: 640px) {
-  .strip-page { --h: 38px; }
-  .strip-draft.subject .strip-page, .strip-draft.wip.on .strip-page { --h: 48px; }
-  .strip-gap { height: 38px; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .tb-band, .tb-draft, .tb-gap, .shelf-project, .ws-strip, .ws-crumb-item { animation: none; }
+  .tb-band, .tb-draft, .tb-gap, .shelf-project, .ws-crumb-item { animation: none; }
 }
 
 /* ------------------------------------------------------------------ Combine Markups in the shell
@@ -499,6 +405,8 @@ button.strip-gap:hover::before { background: var(--ink-2); }
 .tri-head { flex: none; width: min(var(--tri-strip, 380px), 100%); text-align: center; padding: 4px 0 0; animation: rise var(--t-page) var(--ease) backwards; }
 .tri-title { margin: 0; color: var(--ink); font: 400 clamp(24px, 2.4vw, 32px)/1.15 var(--serif); letter-spacing: -0.015em; overflow-wrap: anywhere; }
 .tri-sub { margin: 6px 0 0; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* With the draft compared against in place of "Compared with": the pill, then the count. */
+.tri-sub-against { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; }
 /* Every card sorted: the tick over the name and "Read the flagged changes" under it open their height (app.css .fold)
    as the deck's space closes. The tick grows in with a little overshoot; neither slides sideways. */
 .tri-head { --fold-gap: 0px; }
@@ -720,14 +628,15 @@ button.strip-gap:hover::before { background: var(--ink-2); }
 .choose-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 0; border-radius: 12px;
   background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
   transition: background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
-.choose-option:hover:not(:disabled) { background: var(--card); }
+/* The highlighted way in is the focused one (Chooser.tsx: the pointer and ↑ ↓ move the focus), so one row is lit at a
+   time; it looks hovered, with no focus ring (owner, 2026-12-18). */
+.choose-option:focus:not(:disabled) { background: var(--card); outline: none; }
 .choose-option:active:not(:disabled) { scale: 0.99; }
-.choose-option:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .choose-option:disabled { opacity: 0.45; cursor: default; }
 /* The icon's tile is the page's parchment (--canvas) until its row is pointed at, then the draft tag's sage. */
 .choose-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--canvas); color: var(--menu-icon, var(--ink-2));
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
-.choose-option:hover:not(:disabled) .choose-icon { background: var(--tag-sage); color: #122a00; }
+.choose-option:focus:not(:disabled) .choose-icon { background: var(--tag-sage); color: #122a00; }
 .choose-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .choose-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ink); font: 400 19px/1.2 var(--serif); }
 .choose-name .mini-tag { margin-left: 2px; font-family: var(--sans); }

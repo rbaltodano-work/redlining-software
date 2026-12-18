@@ -2,7 +2,7 @@
 //
 //   Shelf   every project, each a pile of its drafts
 //   Table   one project: its drafts in a row as pages, each round's changes drawn between them
-//   Desk    one draft on the page, the row shrunk to a strip along the foot
+//   Desk    one draft on the page
 //
 // The bar at the top says where you are and is the way back out. On the Desk the same draft, in the same place, is
 // looked at through one of four lenses: Read (the draft as it is), Triage (its changes as a deck of cards, to sort
@@ -13,7 +13,7 @@
 import { respondTo, type Paragraph } from '@redline/diff-core';
 import { A4, DocxReadError, findDocumentDate, readDocx } from '@redline/docx';
 import { Upload } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { DraftEditor } from './components/DraftEditor.tsx';
 import { MergePage } from './components/MergePage.tsx';
 import type { DocLayout } from './components/Pages.tsx';
@@ -23,13 +23,13 @@ import { flyPages } from './components/pageFlight.ts';
 import { SettingsPage } from './components/SettingsPage.tsx';
 import { shortName } from './components/TimelinePage.tsx';
 import { Notice, formatCount, titleCase } from './components/ui.tsx';
-import { AddMenu, addIcons } from './components/workspace/AddMenu.tsx';
+import { AgainstPicker } from './components/workspace/AgainstPicker.tsx';
 import { Chooser, type ChooserDraft } from './components/workspace/Chooser.tsx';
 import { zoom } from './components/workspace/zoom.ts';
+import { lensStep, slideIn, slideOut } from './components/workspace/lensSlide.ts';
 import { ReadView } from './components/workspace/ReadView.tsx';
 import { TriageView } from './components/workspace/TriageView.tsx';
 import { Shelf } from './components/workspace/Shelf.tsx';
-import { Strip } from './components/workspace/Strip.tsx';
 import { Table } from './components/workspace/Table.tsx';
 import { LensSwitch, TopBar, type Crumb } from './components/workspace/TopBar.tsx';
 import { redlineOf, roundsOf } from './components/workspace/rounds.ts';
@@ -56,9 +56,6 @@ const openingView = (): DocView => (window.innerWidth > WIDE ? 'side' : 'stack')
 
 /** The reviewer's name until there are accounts. */
 const CURRENT_USER = 'You';
-/** The Desk's strip of drafts along the foot (Strip.tsx): shelved for now (owner's call, 2026-12-17), its code kept.
- *  Set to true to bring it back. Without it, drafts are reached by the breadcrumb, `[` and `]`. */
-const SHOW_STRIP = false;
 /** The chooser in front of the Desk (Chooser.tsx): a trial (owner's call, 2026-12-17). A draft that arrives or is
  *  picked on the Table opens on it, to choose Read, Triage, Compare or Write. Set to false to go straight to the Desk
  *  (Compare, or Read for a first draft), as before; the lens switch is the same either way. */
@@ -118,7 +115,6 @@ export function App() {
   const lensRef = useRef<LensHandle | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
-  const [adding, setAdding] = useState<HTMLElement | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   // Kept in this browser: read once, then written a moment after each change.
@@ -161,6 +157,25 @@ export function App() {
   useEffect(() => {
     if (handoff) setHandoff(null);
   }, [screen, lens, subjectId, baseline]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A change of lens on the same draft slides the next lens in from the side the switch moved towards (lensSlide.ts);
+  // the one before slid out as it left (leaveLens). Not when the draft or the place changes: those have their own.
+  const stage = useRef<HTMLElement>(null);
+  const shown = useRef<{ screen: Screen; subject: number | null; lens: Lens } | null>(null);
+  useLayoutEffect(() => {
+    const was = shown.current;
+    shown.current = { screen, subject: subject?.id ?? null, lens: lensNow };
+    if (!was || screen !== 'desk' || was.screen !== 'desk' || was.subject !== (subject?.id ?? null) || was.lens === lensNow) return;
+    slideIn(stage.current?.firstElementChild, lensStep(was.lens, lensNow));
+  }, [screen, subject?.id, lensNow]);
+
+  /** Leaves the lens on screen for `to`: it slides away as its own leaving plays, then `go` runs with where the reader
+   * was (at once if there is no lens on screen). */
+  function leaveLens(to: Lens, go: (where: Anchor | null) => void) {
+    if (!lensRef.current) return go(null);
+    slideOut(stage.current?.firstElementChild, lensStep(lensNow, to));
+    lensRef.current.leave(go);
+  }
 
   function newRun(id: number, projectId: number, original: ProjectDraft, revised: ProjectDraft): Run {
     return { id, projectId, originalId: original.id, revisedId: revised.id, author: CURRENT_USER, notes: [], seen: [], at: null, redline: redlineOf(original.doc, revised.doc), original, revised, comparedAt: new Date() };
@@ -232,7 +247,7 @@ export function App() {
     });
   }
 
-  /** The strip: another draft on the page, at the paragraph the reader was at. Leaving the Write lens goes to Compare. */
+  /** Another draft on the page (`[` and `]`), at the paragraph the reader was at. Leaving the Write lens goes to Compare. */
   function pickSubject(id: number) {
     setHandoff(lensRef.current?.anchor() ?? null);
     setSubjectId(id);
@@ -261,8 +276,7 @@ export function App() {
       if (to === 'write') startWriting(project, subject.id);
       setLens(to);
     };
-    if (lensRef.current) lensRef.current.leave(go);
-    else go(null);
+    leaveLens(to, go);
   }
 
   function select(runId: number, block: number) {
@@ -294,8 +308,7 @@ export function App() {
       setHandoff(null);
       setLens('write');
     };
-    if (lensRef.current) lensRef.current.leave(go);
-    else go();
+    leaveLens('write', go);
   }
 
   /** From Triage to Compare, at a flagged change, to read it properly: opening it there counts as reading it. */
@@ -305,8 +318,7 @@ export function App() {
       setHandoff(null);
       setLens('compare');
     };
-    if (lensRef.current) lensRef.current.leave(go);
-    else go();
+    leaveLens('compare', go);
   }
 
   /** Changes Compare's view: the stack's two top pages move apart into place side by side, and back. */
@@ -397,7 +409,7 @@ export function App() {
     setWorking({ projectId: p.id, baseId, name: saved?.name ?? `${titleCase(p.name)} – Draft ${p.drafts.length + 1}`, paragraphs: saved?.paragraphs ?? base.doc.paragraphs });
   }
 
-  /** Onto the Desk in the Write lens, from a draft of the project (the Table, the strip, the Read lens). */
+  /** Onto the Desk in the Write lens, from a draft of the project (the Table, the Read lens). */
   function write(p: Project, baseId: number) {
     const onDesk = screen === 'desk' && project?.id === p.id;
     const go = (where: Anchor | null) => {
@@ -408,7 +420,7 @@ export function App() {
       setLens('write');
       setScreen('desk');
     };
-    if (onDesk && subject?.id === baseId && lensRef.current) lensRef.current.leave(go);
+    if (onDesk && subject?.id === baseId && lensRef.current) leaveLens('write', go);
     else if (onDesk) go(null);
     else zoom(() => go(null));
   }
@@ -532,6 +544,58 @@ export function App() {
 
   // ------------------------------------------------------------------ keys, and files dropped anywhere
 
+  // Esc is Back: to the page this one was reached from. The trail is the pages in the order reached; coming to one
+  // already on it cuts it back to there (so a breadcrumb, then Esc, goes up rather than round in a circle), and
+  // moving about on one page (another draft, another lens) only updates where it stands.
+  type Place = { screen: Screen; projectId: number | null; subjectId: number | null; baseline: number | 'prev'; lens: Lens };
+  const trail = useRef<Place[]>([]);
+  useEffect(() => {
+    const here: Place = { screen, projectId, subjectId, baseline, lens };
+    const t = trail.current;
+    const same = (p: Place) => p.screen === here.screen && (here.screen === 'shelf' || here.screen === 'settings' || p.projectId === here.projectId);
+    const at = t.findIndex(same);
+    if (at >= 0) t.length = at;
+    t.push(here);
+  }, [screen, projectId, subjectId, baseline, lens]);
+  const back = useRef(() => {});
+  back.current = () => {
+    const t = trail.current;
+    const to = t.at(-2);
+    if (!to) return;
+    t.pop();
+    const p = to.projectId === null ? null : projects.find((x) => x.id === to.projectId);
+    if (to.screen !== 'shelf' && to.screen !== 'settings' && !p) return openShelf();
+    const go = () => {
+      if (p) setProjectId(p.id);
+      if (to.screen === 'choose' || to.screen === 'desk') {
+        setSubjectId(to.subjectId);
+        setBaseline(to.baseline);
+        setLens(to.lens);
+        setHandoff(null);
+        if (to.screen === 'desk' && to.lens === 'write' && p && to.subjectId !== null) startWriting(p, to.subjectId);
+      }
+      setScreen(to.screen);
+    };
+    if (screen === 'settings') go();
+    else zoom(go);
+  };
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+      // Whatever is open on the page (a menu, a card, the drafts side by side) has had the key first. In a text field
+      // it steps out of the field; the next one goes back.
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.closest('input, textarea, select') || t.isContentEditable)) {
+        t.blur();
+        return;
+      }
+      e.preventDefault();
+      back.current();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const keys = useRef({ step: (_by: number) => {}, lens: (_to: Lens) => {}, choose: (_to: Lens) => {}, out: () => {} });
   keys.current = {
     choose,
@@ -634,7 +698,7 @@ export function App() {
         middle={
           // Not on the chooser: its four ways in are the same lenses (owner, 2026-12-18).
           screen === 'desk' && project && subject ? (
-            <LensSwitch lens={lensNow} onLens={switchLens} project={project} subject={subject} against={against} onAgainst={pickBaseline} />
+            <LensSwitch lens={lensNow} onLens={switchLens} project={project} subject={subject} />
           ) : null
         }
       />
@@ -673,11 +737,10 @@ export function App() {
           index={at}
           onPick={(i) => drafts[i] && pickOnChooser(drafts[i])}
           onChoose={choose}
-          onBack={() => openTable(project.id)}
         />
       ) : screen === 'desk' && project && subject ? (
         <>
-          <main className={lensNow === 'write' ? 'screen project-screen ws-stage' : 'screen project-screen ws-stage page-flies'} style={{ '--vt-subject': `d-${subject.id}` } as CSSProperties}>
+          <main ref={stage} className={lensNow === 'write' ? 'screen project-screen ws-stage' : 'screen project-screen ws-stage page-flies'} style={{ '--vt-subject': `d-${subject.id}` } as CSSProperties}>
             {editing ? (
               <DraftEditor
                 key={`${editing.projectId}:${editing.baseId}`}
@@ -717,6 +780,7 @@ export function App() {
                   onOpen={(block) => readFlagged(run.id, block)}
                   replacing={writingHere || !!project.inProgress?.some((w) => w.baseId === subject.id)}
                   onRespond={() => respond(project, run, subject.id)}
+                  picker={<AgainstPicker project={project} subject={subject} against={against} onAgainst={pickBaseline} />}
                 />
               )
             ) : lensNow === 'compare' && against ? (
@@ -729,16 +793,15 @@ export function App() {
                   onDocView={setView}
                   onSelect={(block) => select(run.id, block)}
                   onCompareNext={() => {
-                    // Every change read: the next draft is the next step, and it's added where it will sit.
-                    const next = document.querySelector<HTMLElement>('.ws-strip .strip-draft.next');
-                    if (next) setAdding(next);
-                    else picker.current?.click();
+                    // Every change read: the next draft is the next step.
+                    picker.current?.click();
                   }}
                   onNewDraft={() => switchLens('write')}
                   numbers={{ original: drafts.indexOf(against) + 1, revised: at + 1 }}
                   handoff={handoff}
                   lens={lensRef}
                   arriving={arriving}
+                  picker={<AgainstPicker project={project} subject={subject} against={against} onAgainst={pickBaseline} />}
                 />
               )
             ) : (
@@ -759,40 +822,6 @@ export function App() {
               />
             )}
           </main>
-          {SHOW_STRIP && <Strip
-            project={project}
-            runs={runs}
-            subjectId={subject.id}
-            baselineId={against?.id ?? null}
-            lens={lensNow}
-            onSubject={pickSubject}
-            onBaseline={pickBaseline}
-            onOpenPair={(a, b) => {
-              setHandoff(lensRef.current?.anchor() ?? null);
-              setSubjectId(b.id);
-              setBaseline(drafts[drafts.indexOf(b) - 1] === a ? 'prev' : a.id);
-              setLens('compare');
-            }}
-            onWrite={(baseId) => write(project, baseId)}
-            onAdd={setAdding}
-            held={adding?.closest('.ws-strip') != null}
-          />}
-          {adding && (
-            <AddMenu
-              anchor={adding}
-              onClose={() => setAdding(null)}
-              items={[
-                { label: 'Add a Word File', note: 'A draft received or saved elsewhere (.docx)', icon: addIcons.upload, onSelect: () => picker.current?.click() },
-                {
-                  label: writingHere || project.inProgress?.some((w) => w.baseId === subject.id) ? `Continue Draft ${formatCount(drafts.length + 1)}` : `Write Draft ${formatCount(drafts.length + 1)} Here`,
-                  note: `By changing ${name(subject)}`,
-                  icon: addIcons.write,
-                  onSelect: () => write(project, subject.id),
-                },
-                { label: 'Make a Sample Draft', note: 'A made-up next draft, to try things out', icon: addIcons.sample, onSelect: () => addSample(project) },
-              ]}
-            />
-          )}
         </>
       ) : (
         <Shelf projects={projects} runs={runs} onOpen={openTable} onFiles={(files) => void addFiles(files, null)} onSamples={loadSamples} />

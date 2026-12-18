@@ -551,7 +551,7 @@ export function DraftEditor({
     const at = readAnchor();
     leave(() => onReview(at));
   }
-  // The Desk's lens switch and draft strip, through the handle: the text handed over first, as going to Review.
+  // The Desk's lens switch and `[` `]` keys, through the handle: the text handed over first, as going to Review.
   useEffect(() => {
     if (!lens) return;
     lens.current = {
