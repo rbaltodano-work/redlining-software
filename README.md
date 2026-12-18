@@ -1,35 +1,249 @@
 # Redline
 
-Compares two drafts of a legal document and marks every change: insertions underlined, deletions struck
-through. Drafts are read in the browser and never uploaded.
+**Compare drafts of a legal document, decide on every change, and write the next draft — in the browser, without
+uploading anything.**
 
-## Run it
+Redline reads Word drafts, marks every change between them word by word, and keeps a negotiation's drafts together
+as one project. Beyond the markup it helps with the work that follows: sorting the other side's changes into what to
+accept and what to push back on, turning that into an issues list and a response draft, and keeping a record of how
+each term moved from round to round.
 
-Needs Node 24 or later.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compare-dark.png">
+  <img alt="The Compare lens: the marked-up draft beside the list of changes" src="docs/screenshots/compare-light.png">
+</picture>
+
+> **Status:** an early, working prototype for a single reviewer. Everything runs locally in the browser; there are no
+> accounts and no server. See [docs/decisions.md](docs/decisions.md) for every design and engineering decision.
+
+## Contents
+
+- [Highlights](#highlights)
+- [A tour](#a-tour)
+- [Getting started](#getting-started)
+- [Keyboard](#keyboard)
+- [How it is built](#how-it-is-built)
+- [Using the engine on its own](#using-the-engine-on-its-own)
+- [Privacy](#privacy)
+- [Known limits and plans](#known-limits-and-plans)
+- [Working on Redline](#working-on-redline)
+
+## Highlights
+
+- **Word-level redlines that read like a lawyer's.** Paragraphs are aligned first, then edited paragraphs are diffed
+  word by word, so a negotiated clause shows as one edited paragraph rather than a deletion and a retype. Amounts and
+  clause numbers change as whole words (`$4,500 → $4,200`, not `500 → 200`). Moved clauses, formatting changes
+  (bold, italic, font, alignment) and whole added or removed clauses are all tracked.
+- **Triage the other side's changes.** One card per change, weightiest first: changes to definitions, money, dates,
+  liability language and "shall" → "may" rise to the top. Swipe or press a key to **Accept** or **Push back**, with
+  your position in a sentence.
+- **An issues list and a response draft, for free.** Once every card is sorted, the pushed-back changes become a
+  numbered issues list (copy it into an email), and one click writes the response draft: the later draft with the
+  pushed-back changes taken back out.
+- **Write the next draft in place.** A formatting editor that shows what you have changed since the draft you started
+  from as you type, and saves as you go.
+- **A record of the negotiation.** Open points and what the next draft did with each, every amount, rate, period and
+  date as it moved from draft to draft, which clauses each round touched, and a search across every draft.
+- **Export the other side can use.** A Word document with real tracked changes (accept or reject each one in Word) or
+  a marked-up PDF, ready to send from your own mail app.
+- **Combine Markups.** A three-way merge of two people's markups of the same draft, with conflicts laid side by side.
+- **Nothing leaves the computer.** Drafts are read in the browser and kept in its own storage.
+
+## A tour
+
+The screenshots use the built-in sample, an invented equipment lease negotiated over three drafts. Every screen
+follows the system's light or dark mode; you can also pick one in Settings.
+
+### A project is one document over time
+
+Drop a project's drafts in, one or many, and they line up oldest to newest, each compared with the one before. The
+dotted line between two drafts shows that round's changes on hover; a red dot marks a round with changes still to
+read. The next draft can be dropped in, chosen, or written here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/table-dark.png">
+  <img alt="A project's drafts in a row, with a place for the next draft" src="docs/screenshots/table-light.png">
+</picture>
+
+### Four ways into a draft
+
+Opening a draft asks how you want to look at it, and suggests one: **Triage** for a fresh round with many changes,
+**Compare** while changes are unread, **Read** for a first draft, **Write** once everything has been dealt with. The
+arrows step through the project's other drafts.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chooser-dark.png">
+  <img alt="The chooser: Triage, Read, Compare and Write beside the draft's first page" src="docs/screenshots/chooser-light.png">
+</picture>
+
+### Triage: accept or push back, card by card
+
+Each change is a card with its clause, what it touches (a defined term, money, dates, risk) and the paragraph marked
+up. Press ← to accept, → to push back (or drag the card), and type your position on the card. Sorted cards collect in
+the two columns, and any of them can be moved again.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/triage-dark.png">
+  <img alt="Triage: a change card in the middle, Accepted on the left, Push Back on the right" src="docs/screenshots/triage-light.png">
+</picture>
+
+When the deck is empty, the pushed-back changes become the **issues list**, each with your position (still editable),
+ready to **copy as text** or to turn into the **response draft**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/issues-dark.png">
+  <img alt="The issues list: numbered changes with our position on each" src="docs/screenshots/issues-light.png">
+</picture>
+
+### Compare: the redline itself
+
+The draft on a real-size page in its own font and margins, every change marked in place, beside the list of changes.
+Filter by kind, step with **Next change** (J and K), and see which you have read. Changes pushed back in Triage carry a
+flag. Compare against any earlier draft from the **vs** button over the page. Export from the share button by the
+title. (It is the screenshot at the top of this page.)
+
+### Read: the clean draft
+
+The draft without markup, with its date, who sent it (us or them), its milestone, its length, a summary of what
+changed since the draft before, and its clauses as an outline to jump through.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/read-dark.png">
+  <img alt="Read: the clean draft with its details and clause outline" src="docs/screenshots/read-light.png">
+</picture>
+
+### Write: the next draft
+
+Start the next draft from any draft and change it on the page, with font, size, colour, alignment, find, and undo.
+The panel keeps a live list of what you have changed and flags any blanks left to fill. **Finish** adds it to the
+project as its newest draft, compared with the one it came from.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/write-dark.png">
+  <img alt="Write: the editor, with the changes made so far in the side panel" src="docs/screenshots/write-light.png">
+</picture>
+
+### The Record
+
+Below a project's drafts, the history of the negotiation on one page: where things stand, the **open points** from
+Triage and whether the next draft kept, changed or resolved each, **terms over time**, **clauses by round**, reopened
+points, who wrote what, and a search box over every draft.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/record-dark.png">
+  <img alt="The Record: open points and terms over time" src="docs/screenshots/record-light.png">
+</picture>
+
+## Getting started
+
+Needs [Node.js](https://nodejs.org/) 24 or later.
 
 ```powershell
+git clone https://github.com/rbaltodano-work/redlining-software.git
+cd redlining-software
 npm install
 npm run dev
 ```
 
-Then open http://localhost:5174. Choose an original and a revised `.docx`, then **Compare drafts**.
-No files handy? Choose **Try it with sample drafts** under the drafts card. After comparing, step through the changes with **Next change** (or J and K).
+Then open http://localhost:5174.
+
+- **Start a project:** drop one or more `.docx` drafts on **New Project** (or click it to choose files). They are
+  ordered by the date written in each draft, or failing that the file's date.
+- **No drafts handy?** Choose **Try the Sample Lease**. On the project's page, **Sample** adds an invented third
+  draft.
+- **Add the next draft** by dropping it anywhere on the project, or with **Write It Here**.
+
+Other scripts, from the repository root:
 
 ```powershell
-npm test           # engine tests
-npm run typecheck  # all packages
-npm run build      # production build of the web app (apps/web/dist)
+npm test           # engine, reader and export tests (Vitest)
+npm run typecheck  # every package
+npm run build      # production build of the web app, in apps/web/dist
 ```
 
-## Layout
+## Keyboard
+
+| Where | Keys |
+|---|---|
+| Everywhere | **Esc** goes back to where you came from (after closing whatever is open) |
+| Projects | **← → ↑ ↓** move between projects, **Enter** opens one |
+| A project | **← →** step through the drafts, **Enter** opens one, **↓ / ↑** to and from the Record |
+| Opening a draft | **T R C W** pick a lens, **↑ ↓** and **Enter** too; **← →** other drafts |
+| On a draft | **T** Triage, **R** Read, **C** Compare, **W** Write; **[ ]** previous and next draft |
+| Triage | **←** accept, **→** push back, **Enter** pushes back with the note typed, **Space** shows the clauses around it, **Z** undo |
+| Compare | **J** next change, **K** previous change |
+
+## How it is built
+
+TypeScript throughout, in one npm-workspaces monorepo: React 19 and Vite for the app, Vitest for the tests.
 
 | Folder | What it is |
 |---|---|
-| `packages/diff-core` | The redline engine. Pure TypeScript: two drafts in, a change model out. Runs in the browser, React Native and Node. |
-| `packages/docx` | Reads a Word `.docx` into paragraphs for the engine. |
-| `apps/web` | The web app (React + Vite), styled with the company design system. |
+| [`packages/diff-core`](packages/diff-core) | The engine. Pure TypeScript: two drafts in, a change model out; also Triage's ordering, the response draft, Combine Markups, terms over time and the history tools. No DOM or Node APIs, so it runs in the browser, React Native and Node alike. |
+| [`packages/docx`](packages/docx) | Reads a Word `.docx` into paragraphs with their formatting, page size, fonts and dates, and writes the redline back out as a `.docx` with tracked changes. |
+| [`packages/pdf`](packages/pdf) | Lays the redline out as a PDF on the draft's own page size and margins (pdf-lib). |
+| [`apps/web`](apps/web) | The web app. |
 
-Planned: `apps/mobile` (Expo / React Native), `apps/word-addin` (Office.js), and an API once there is more than one
-user. See [docs/decisions.md](docs/decisions.md).
+### Inside the engine
 
-Real client drafts never go in the repo. To try one locally, put it in `samples/private/` (ignored by git).
+1. **Align paragraphs.** Identical paragraphs (whitespace evened out) anchor the alignment.
+2. **Find moves.** A paragraph taken out in one place and put in at another with the same words (clause number
+   aside) is a move, not a deletion and an insertion.
+3. **Pair edits.** In each gap between anchors, removed and added paragraphs that share enough words are paired as
+   one edited paragraph (with a lower bar in a short stretch between fixed points, so a heavily negotiated clause is
+   still one edit). The rest are whole-paragraph additions and removals.
+4. **Diff words.** Each edited paragraph is diffed word by word, formatting included, so a word made bold counts as a
+   change.
+
+## Using the engine on its own
+
+The packages are not published to npm yet; inside this repository they can be used from any workspace or script:
+
+```ts
+import { readFile } from 'node:fs/promises';
+import { readDocx } from '@redline/docx';
+import { compareDocuments, triageChanges } from '@redline/diff-core';
+
+const original = readDocx(new Uint8Array(await readFile('draft-1.docx')));
+const revised = readDocx(new Uint8Array(await readFile('draft-2.docx')));
+
+const redline = compareDocuments(original, revised);
+console.log(redline.stats); // { paragraphsModified, paragraphsInserted, paragraphsDeleted, wordsInserted, wordsDeleted }
+
+for (const block of redline.blocks) {
+  if (block.kind === 'modify') console.log(block.segments); // [{ kind: 'equal' | 'insert' | 'delete', text }]
+}
+```
+
+## Privacy
+
+- Drafts are read and compared in the browser. Nothing is uploaded; there is no server.
+- Projects are kept in the browser's own storage (IndexedDB) on this computer, so clearing the site's data clears
+  them.
+- Emailing a redline hands the file to your own mail app; Redline sends nothing itself.
+- Real client drafts never go in this repository. To try one locally, put it in `samples/private/`, which git
+  ignores. Every sample and test uses invented text.
+
+## Known limits and plans
+
+**Not yet read from Word:** automatic list numbering (`1.`, `(a)`), headers, footers, footnotes and comments.
+Tracked changes already in a draft are read as if accepted.
+
+**Not yet in the exports:** paragraph formatting, list numbering, headers and footers in the Word file; the draft's
+own fonts in the PDF, which uses the nearest standard face (Times, Helvetica or Courier).
+
+**Not yet built:** PDF drafts as input, deleting or reordering drafts, deleting a project.
+
+**Planned:**
+
+- A Word add-in (Office.js), since lawyers live in Word.
+- A phone app (Expo / React Native), using the same engine; Triage is already laid out for a phone.
+- Accounts, shared projects and an API once there is more than one user.
+
+## Working on Redline
+
+- Read [docs/decisions.md](docs/decisions.md) first: it records every decision, newest first, and is kept current
+  as decisions are made.
+- `packages/diff-core` and `packages/docx` must stay free of DOM and Node APIs.
+- Engine changes come with tests (`npm test`), written with invented text.
+- TypeScript is pinned to 6.0, which compiles without a native binary.

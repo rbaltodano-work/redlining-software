@@ -1403,3 +1403,14 @@ the bar, this one stands.
 - **Triage: in the heading over the deck**, in place of "Compared with Draft N": the selector, then "8 cards to sort".
 - It is part of the lens, so it slides in and out with it (the lens-slide entry above); it needs no motion of its own.
 - Write keeps its own "Compared with" in its panel. Read has none.
+
+## 2026-12-18 — A public README with screenshots
+Owner's ask: a fuller README for GitHub, with screenshots.
+- **The README is written for someone meeting Redline for the first time**: what it does, a tour of the screens
+  (Table, chooser, Triage and its issues list, Compare, Read, Write, the Record), getting started, the keys, how it is
+  built, the engine on its own, privacy, and known limits. It is kept to what is built; plans are marked as plans.
+- **Screenshots live in `docs/screenshots/`, a light and a dark of each**, shown with `<picture>` so GitHub picks the
+  one matching the reader's theme. 1440×900 at 1×, PNG (about 2.8 MB for the 16).
+- **They show only the built-in sample lease** (Try the Sample Lease, Triage on Draft 2 with three changes pushed back,
+  then Sample for Draft 3), with invented positions and an invented project description. Taken in a fresh headless
+  Edge profile over the DevTools protocol, so no saved projects appear. Retake them when a screen they show changes.
