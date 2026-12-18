@@ -17,6 +17,7 @@ import type { Lens } from '../SidePanel.tsx';
 import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
 import type { Round } from './rounds.ts';
+import { motionBlur } from './motionBlur.ts';
 import { spring, type Spring } from './spring.ts';
 import { useFlown } from './zoom.ts';
 
@@ -78,7 +79,20 @@ export function Chooser({
   useLayoutEffect(() => {
     const el = main.current!;
     width.current = el.clientWidth;
-    const s = spring(-index * width.current, (x) => track.current && (track.current.style.translate = `${x}px 0`));
+    // Fast, they smear sideways (motionBlur.ts): only the drafts on screen, each a screen wide, so a long jump across
+    // the dots doesn't filter every one.
+    const blur = motionBlur();
+    const s = spring(-index * width.current, (x, v) => {
+      const t = track.current;
+      if (!t) return;
+      t.style.translate = `${x}px 0`;
+      blur.frame();
+      const w = width.current;
+      for (let i = 0; i < t.children.length; i++) {
+        const left = i * w + x;
+        blur.set(t.children[i]!, left < w && left + w > 0 ? v : 0);
+      }
+    });
     ride.current = s;
     // A window resized moves the drafts with it, at once.
     const ro = new ResizeObserver(() => {
@@ -90,6 +104,7 @@ export function Chooser({
     return () => {
       ro.disconnect();
       s.stop();
+      blur.dispose();
     };
     // Made once; where it heads is set below.
     // eslint-disable-next-line react-hooks/exhaustive-deps

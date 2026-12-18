@@ -16,8 +16,9 @@ export interface Spring {
   stop(): void;
 }
 
-/** A spring that calls `apply` with each new position, frame by frame, until it comes to rest. */
-export function spring(start: number, apply: (x: number) => void): Spring {
+/** A spring that calls `apply` with each new position, frame by frame, until it comes to rest, and its speed then
+ * (units a second; 0 at rest), for anything that follows how fast it goes, such as a motion blur. */
+export function spring(start: number, apply: (x: number, v: number) => void): Spring {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let x = start;
   let v = 0;
@@ -40,10 +41,10 @@ export function spring(start: number, apply: (x: number) => void): Spring {
       v = 0;
       raf = 0;
     } else raf = requestAnimationFrame(frame);
-    apply(x);
+    apply(x, v);
   }
 
-  apply(x);
+  apply(x, 0);
   return {
     to(t, jump) {
       target = t;
@@ -52,7 +53,7 @@ export function spring(start: number, apply: (x: number) => void): Spring {
         raf = 0;
         x = t;
         v = 0;
-        apply(x);
+        apply(x, 0);
         return;
       }
       if (!raf) {
