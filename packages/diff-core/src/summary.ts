@@ -2,7 +2,7 @@
 // first words taken out and put in ("2. Term: thirty-six (36) → forty-eight (48)").
 
 import type { Block, Redline, Segment } from './index.ts';
-import { evenQuotes } from './text.ts';
+import { evenQuotes, unlabelled } from './text.ts';
 
 export interface ChangeSummary {
   kind: 'modify' | 'insert' | 'delete';
@@ -40,7 +40,7 @@ export function summarizeChanges(redline: Redline, options: SummaryOptions = {})
         return;
       case 'modify': {
         const revisedText = block.segments.filter((s) => s.kind !== 'delete').map((s) => s.text).join('');
-        const { removed, added } = firstChange(block.segments);
+        const { removed, added } = wordChanges(block.segments)[0] ?? { removed: '', added: '' };
         out.push({
           kind: 'modify',
           block: index,
@@ -55,7 +55,8 @@ export function summarizeChanges(redline: Redline, options: SummaryOptions = {})
       case 'insert':
       case 'delete': {
         const heading = clauseHeading(block.text);
-        const body = clip(heading ? block.text.slice(heading.length) : block.text, max);
+        // A heading on a line of its own has nothing after it: its own words, then.
+        const body = clip(heading ? block.text.slice(heading.length) : block.text, max) || clip(block.text, max);
         const other = block.kind === 'insert' ? block.movedFrom : block.movedTo;
         const partner = other === undefined ? undefined : redline.blocks[other];
         out.push({
@@ -80,12 +81,22 @@ export function summarizeChanges(redline: Redline, options: SummaryOptions = {})
 const HAS_WORD = /[\p{L}\p{N}]/u;
 
 /**
- * The first change in an edited paragraph. Changes separated only by spaces and punctuation count as one
+ * The changes in an edited paragraph, in order. Changes separated only by spaces and punctuation count as one
  * ("thirty-six (36)" → "forty-eight (48)"), and punctuation stuck to it comes along ("$4,500", not "4,500").
  */
-function firstChange(segments: Segment[]): { removed: string; added: string } {
-  const start = segments.findIndex((s) => s.kind !== 'equal');
-  if (start === -1) return { removed: '', added: '' };
+export function wordChanges(segments: Segment[]): { removed: string; added: string }[] {
+  const out: { removed: string; added: string }[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    if (segments[i]!.kind === 'equal') continue;
+    const { end, ...change } = changeAt(segments, i);
+    out.push(change);
+    i = end;
+  }
+  return out;
+}
+
+/** The change starting at segment `start`, and the segment it ends at. */
+function changeAt(segments: Segment[], start: number): { removed: string; added: string; end: number } {
   let end = start;
   for (let i = start + 1; i < segments.length; i++) {
     const s = segments[i]!;
@@ -109,12 +120,14 @@ function firstChange(segments: Segment[]): { removed: string; added: string } {
     removed += next;
     added += next;
   }
-  return { removed, added };
+  return { removed, added, end };
 }
 
 // "2. Term." · "15A. Early termination." · "3.1 Payment:" — a clause number, then a short heading starting with a
 // capital and ending at the first full stop or colon.
 const HEADING = /^\s*(\d+[A-Za-z]?(?:\.\d+)*)\.?\s+(\p{Lu}[^.:]{0,48}?)[.:](?=\s|$)/u;
+// "2. Term" on a line of its own, its text in the paragraphs under it.
+const HEADING_LINE = /^\s*(\d+[A-Za-z]?(?:\.\d+)*)(?:\.\s+|\.?\t\s*)\p{Lu}[^.:;]{0,47}(?<![\s,])\s*$/u;
 
 /** A paragraph's clause number and heading as written ("2. Term"), or null if it doesn't start with one. */
 export function clauseOf(text: string): string | null {
@@ -136,20 +149,23 @@ export function noiseOf(block: Block): Noise | null {
   const quoted = (t: string) => evenQuotes(spaced(t));
   if (quoted(a) === quoted(b)) return 'quotes';
   if (quoted(a).toLowerCase() === quoted(b).toLowerCase()) return 'case';
-  const unnumbered = (t: string) => quoted(t).toLowerCase().replace(/^\s*\d+[A-Za-z]?(?:\.\d+)*\.?\s+/, '');
-  if (unnumbered(a) === unnumbered(b) && /^\s*\d/.test(a) && /^\s*\d/.test(b)) return 'numbering';
+  // Its number or letter changed, was put in or was taken out.
+  const unnumbered = (t: string) => quoted(unlabelled(t)).toLowerCase();
+  if (unnumbered(a) === unnumbered(b)) return 'numbering';
   return null;
 }
 
-function clauseHeading(text: string): { label: string; length: number } | null {
+/** `clauseOf` with how much of the text the heading takes. */
+export function clauseHeading(text: string): { label: string; length: number } | null {
+  const even = (t: string) => t.replace(/\s+/g, ' ').trim();
   const m = HEADING.exec(text);
-  if (!m) return null;
-  return { label: m[0].slice(0, -1).trim(), length: m[0].length };
+  if (m) return { label: even(m[0].slice(0, -1)), length: m[0].length };
+  return HEADING_LINE.test(text) ? { label: even(text), length: text.length } : null;
 }
 
 /** Collapses whitespace, trims stray separators and cuts long text at a word, ending in “…”. */
-function clip(text: string, max: number): string {
-  const t = text.replace(/\s+/g, ' ').replace(/^[\s,;:]+|[\s,;:]+$/g, '');
+export function clip(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').replace(/^(?:[\s,;:]|\.(?=\s))+|[\s,;:]+$/g, '');
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
   const space = cut.lastIndexOf(' ');

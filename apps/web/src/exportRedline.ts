@@ -3,8 +3,8 @@
 // file to the computer's own mail app: through the system share sheet where the browser has one, otherwise the file
 // is downloaded and a new email opens (mailto:) for it to be attached, since a mailto: link can't carry a file.
 import { summarizeChanges } from '@redline/diff-core';
-import { writeRedlineDocx } from '@redline/docx';
-import { changeCount, formatDay, type Run } from './model.ts';
+import { writeDocx, writeRedlineDocx } from '@redline/docx';
+import { changeCount, formatDay, type Draft, type Run } from './model.ts';
 
 export type ExportFormat = 'pdf' | 'docx';
 
@@ -16,10 +16,22 @@ const MIME: Record<ExportFormat, string> = {
 /** Shown in Word as who made the tracked changes, and as the PDF's author. */
 const AUTHOR = 'Redline';
 
-/** "Equipment lease – draft 2 (redline).pdf": the revised draft's name, safe as a file name on any system. */
-export function exportFileName(run: Run, format: ExportFormat): string {
-  const base = run.revised.name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') || 'Redline';
-  return `${base} (redline).${format}`;
+/** A draft's name, safe as a file name on any system. */
+function fileBase(name: string, otherwise: string): string {
+  return name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '') || otherwise;
+}
+
+/** "Equipment lease – draft 2 (redline).pdf": the revised draft's name. */
+export const exportFileName = (run: Run, format: ExportFormat) => `${fileBase(run.revised.name, 'Redline')} (redline).${format}`;
+
+/** "Equipment lease – draft 2 (clean).docx": the draft on its own. Marked clean so it isn't taken for the redline, or
+ * for the Word file the draft was read from, which holds more than is kept here. */
+export const cleanFileName = (draft: Draft) => `${fileBase(draft.name, 'Draft')} (clean).docx`;
+
+/** One draft as a Word document, with nothing marked. */
+export function exportClean(draft: Draft): File {
+  const bytes = writeDocx(draft.doc, { ...draft.layout, author: AUTHOR, date: new Date(), title: draft.name });
+  return new File([bytes as BlobPart], cleanFileName(draft), { type: MIME.docx });
 }
 
 /** "8 changes: 5 edited, 2 added, 1 removed". */
@@ -42,7 +54,7 @@ export async function exportFile(run: Run, format: ExportFormat): Promise<File> 
   const title = `${revised.name} compared with ${original.name}`;
   let bytes: Uint8Array;
   if (format === 'docx') {
-    bytes = writeRedlineDocx(redline, { ...revised.layout, author: AUTHOR, date, title });
+    bytes = writeRedlineDocx(redline, { ...revised.layout, author: AUTHOR, date, title, revised: revised.doc });
   } else {
     // pdf-lib is only loaded when a PDF is asked for.
     const { writeRedlinePdf } = await import('@redline/pdf');

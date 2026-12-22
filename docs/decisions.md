@@ -1374,6 +1374,9 @@ Owner's ask: Esc always goes back to the previous page; the arrow keys move thro
   pointer moves or Tab is pressed).
 
 ## 2026-12-18 — Changing lens slides the whole lens
+*Between Read, Compare and Write, replaced on 2026-12-22 ("The page stays put between Read, Compare and Write"); the
+slide is now only between Triage and Compare.*
+
 Owner's ask: switching lens in the bar cut straight to the next one. Read, Compare and Write only swapped their side
 panels while the page stood still, and Triage played nothing on the way out (a quarter-second pause, then the cut).
 Where this differs from the Workspace entry ("the page, which stays where it is when the lens changes"), this one
@@ -1551,3 +1554,508 @@ Native (see "Starting stack and scope"), but what goes where on a phone will.
   icon and name on every lens.
 - **Not done yet**: swiping between changes in Compare (Next and Previous do it for now); the list of changes as a sheet that slides up over the page rather than a panel above it; landscape
   phones (over 599px wide) get the tablet layout. Checked in a 390×844 window (iPhone 14/15 size), not on a phone.
+
+## 2026-12-22 — Opening Triage, the draft's page shrinks to sit over the title
+Owner's call: choosing Triage on the chooser, the draft's thumbnail should shrink, go above the title and tilt 2deg
+anticlockwise. It used to fade out with the chooser, as Triage drew no page for it to land on.
+- **The page flies and turns on the chooser's own quick zoom** (`TriageView .tri-page`, named as every other page is,
+  zoom.ts), and flies back out of Triage the same way.
+- **Triage to Read, the thumbnail grows into the page** just as it does from the chooser (owner, same day), and shrinks
+  back from Read to Triage, in place of the lens's slide. Read still opens at the change on the top card, so the page in
+  view there is the one that flies (zoom.ts `frontPage`). Compare keeps the slide.
+- **Into Write the thumbnail grows into the page too** (owner, same day: it faded away and the page faded in), from the
+  chooser and from Triage ("Write the response draft" included), and back. Write's page is one sheet as tall as the
+  draft, so it flies at its own shape, cropped to a page that opens downwards, not squashed (workspace.css "Write's
+  sheet"); the formatting dock stays over it.
+- **Its curve is `cubic-bezier(0.55, 0, 0.17, 1)`** (owner, same day), which is the design
+  system's `--ease` and what the quick zoom already uses, over `--t-page` (320ms).
+- It stays over the title once every card is sorted, above the issues list. It is a picture only: not a button.
+- **Made room for in three columns**: a clause's text on a card is capped by the height left in the window (it was 40vh
+  whatever else was there, so a long clause could cover the progress), and scrolls past that. In a window 900px high or
+  less the page is 72px high rather than up to 128px, the card is tighter, and "Accepting isn't reading" under the
+  progress goes. Under 1000px wide the screen scrolls, so none of that applies.
+
+## 2026-12-22 — Quicker spread, and no waiting for a page to shrink
+Owner's calls.
+- **Opening a project, the pages start 35ms apart** (was 70ms), the last waiting at most 210ms (was 420ms). Closing it
+  is the same, as before. Each page's own flight is still 350ms, so seven drafts take about 0.56s in all (was 0.77s).
+- **Going back out, the view can be hovered and clicked while the page is still shrinking.** A view transition sends
+  every pointer event to `<html>` until it ends, and `pointer-events: none` on it doesn't change that (tried), so
+  zoom.ts (`passPointer`) works out which control is under the mouse from where it is laid out. That one gets
+  `data-hover`, styled as `:hover` on the Table's pages and the Shelf's piles; a click ends the flight at once and goes
+  through to it. A click on nothing leaves the flight alone.
+- **Only on the way out** (Desk to chooser or Table, chooser to Table, Table to Shelf). On the way in, the second click
+  of a double-click on a draft would pick whichever way in came up under it.
+
+## 2026-12-22 — The chooser's motion blur no longer switches itself off
+Owner's report: the blur between drafts showed sometimes and not others. Its "can the machine keep up" check took the
+shortest frame seen as the display's pace, so one short frame (they follow a late one) made every ordinary frame after
+it look long, and the blur went until the page was reloaded.
+- **Checked against the usual pace** (`workspace/frameCheck.ts`): of 24 blurred frames, 6 or more must run past both
+  25ms and 1.7 times the middle frame without the blur. So 60 frames a second is never too slow, even on a 120Hz
+  display, and a display slow anyway isn't blamed on the blur. This replaces the check in the prototype's entry above.
+- **Dropped only until the chooser is next opened**, not for the rest of the visit.
+- The Crown Fold's reveal (`useScrollGate.ts`) still has the old check, for its own blur.
+- The web app has tests now (`apps/web/test`, run by `npm test`), starting with this check.
+
+## 2026-12-22 — The Record as a dashboard, up to 1920px
+Owner's ask: most people using Redline will be on ultrawide monitors, and the Record's reading column (1040px) left
+most of the screen empty. Make it a dashboard up to 1920px wide, with a switch to go between the two.
+- **Page · Dashboard**, a segmented control at the Record's top right, after the search box. Kept per viewer in
+  localStorage (`redline.record-layout.v1`); **Dashboard is the default**, Page as it was.
+- **The dashboard is up to 1920px wide** (the design system's pages stop at 1600: a knowing departure, for these
+  screens). Across the top, a row of the design system's KPI cards: Open points, Not yet read, Clauses in play,
+  Figures moved, Reopened points, each with one line under it. Then three columns, laid out to come out about even:
+  Open Points and Terms Over Time; Clauses by Round and Reopened Points; Who Wrote What (the longest) alone. What
+  Search Every Draft finds runs across all three, above them.
+- **Its own width picks the columns** (container queries): three from 1440px of room, then two with Who Wrote What
+  across the foot, then one under 960px. A column with nothing in it closes up.
+- In a narrow card, Terms Over Time's figures run under the clause's name instead of beside it.
+- At 3440×1440 the whole Record of a three-draft project fits on one screen.
+
+## 2026-12-22 — Shift and the wheel step through the chooser's drafts
+Owner's call: on the chooser, Shift-scrolling should go sideways as it does on the Table's row.
+- **Each notch of a mouse wheel goes one draft along**, on the same spring as the arrows. The Table's row scrolls freely
+  as the browser scrolls it; the chooser shows one draft at a time, so it steps rather than stopping between two.
+- **A trackpad** (Shift, or swiped sideways without it, as on the row) draws the drafts along and goes on to the next
+  after 60px, then one more for each 40% of the screen's width; stopped short, they spring back. At the first and last
+  they only give a little. The wheel without Shift still scrolls the draft up and down (Chooser.tsx `wheel`).
+
+## 2026-12-22 — The chooser leads with "Draft 2", which can be typed over
+Owner's calls: stepping fast between drafts, the number is what tells them apart, so it is the biggest thing on the
+draft, not the document's name. First tried as the number alone at up to 144px; then smaller, reading "Draft 2".
+- **"Draft 2" is the heading**, in the serif, 44 to 60px (38px on a phone), with "2 of 12 · 15 Mar 2026" over it. The
+  document's own name is under it in the text face (16px), then what changed since the last.
+- **A click types over it**, as on the project's name (the same `EditableName`): Enter or clicking away saves in Title
+  Case, Escape puts it back. Emptied, or typed back to its number, it goes by its number again.
+- **It is kept apart from the document's name** (`ProjectDraft.label`, unset until typed), so an unnamed draft's number
+  still moves when an earlier draft is added. A typed name also shows on the chooser's arrows and dots, in the
+  breadcrumb, on the Table and in "Since …". Exports, the Record and the Desk's headings still use the document's name.
+- A phone's page is a little smaller, so the ways in keep their room.
+
+## 2026-12-22 — The Record rebuilt: one compact clause ledger, details in a card at the pointer
+Owner's calls: not loving the dashboard above; show only relevant details; then more compact, the detail of each point in
+a card that follows the cursor, color coded, and more on the page than the timeline. **Replaces "The Record as a
+dashboard" above**: its KPI cards, its overlapping lists and the Page · Dashboard switch are gone (the saved
+`redline.record-layout.v1` is no longer read). It is still up to 1920px wide.
+- **The heading says where things stand** ("The next move is ours.", "Waiting on them.", "N changes to read.",
+  "Signed."), with a line of the facts under it, the search and a button to review the latest round with unread changes.
+- **Clause by Clause**: a row per clause that changed, a point per draft that changed it: amber edited, green put in, red
+  taken out, purple moved; solid until read. Clauses nobody touched are only counted. A click on a point opens that
+  change in Compare; a click on the clause's name unfolds its wording in every draft, where "Put back this wording" now
+  lives. The rows are worked out in packages/diff-core (`clauseLedger`, with tests).
+- **Beside it**: Open Points (one line each, colored by what became of it; resolved ones behind a link) and Figures
+  (first to now, with the change in percent); Round by Round (changes by kind, words in and out) and Whose Wording.
+- **One dark card for everything pointed at** (`RecordTip.tsx`), trailing the pointer; reached with the keyboard, it
+  stands over the thing itself. Not on touch.
+- Three columns, two from 1320px of room down, one from 820px down (container queries).
+
+## 2026-12-22 — Compare lists changed sections, with bars for how much changed
+Owner's ask, after Claude Code's list of changed files: the document's title on top with the total, then each section
+with its change drawn as lines; hovering shows the numbers, clicking goes there.
+- **The total is under the title**: "+40 −14 words", then the draft compared with.
+- **A line per section** (`SectionList.tsx`), replacing the row per change with its words under it: the name, a flag if pushed back in Triage, and at the right a green and a red bar for words put in
+  and taken out. All bars share one scale, the section that changed most being 56px; the smallest show as a dot.
+- **On its own ground** (owner, same day): the list is a tan rounded group like the other side lists, the open section a
+  parchment card on it, and a row pointed at is lightly tinted. Having no background, padding or corners on the list or
+  its rows was tried first and dropped. There is still no "Changed Sections" label.
+- **No ticks** (owner, same day): a section read through is dimmer instead, so unread ones still stand out.
+- **The open section's changes hang from its name by a branch line**, in place of the accent bar (owner, same day): the
+  sidebar's from the design system, as Easement Map has it, drawn down from the name as the section opens and taken
+  back as it closes. With several changes, each has its branch and the one on the page is the brighter.
+- **Pointed at or focused, the bars fade out and the numbers fade in in their place**, the open section included; the
+  two are never on screen together (owner, same day). The same everywhere, by `:hover` alone: asking the browser whether
+  anything can hover (`hover`, `any-hover`) got it wrong on the owner's touchscreen PC, first hiding the bars, then
+  showing both. On a phone, a tap on the row shows its numbers.
+- **No Added or Removed tags** (owner, same day): the bar's color and the number's sign already say it. A section that
+  only moved keeps its Moved tag, having no words for the bars to show.
+- **The side panel is 350px wide**, from 300 (owner, same day, for Compare). Read and Write share it, so they widen too
+  and the page stays put when the lens changes.
+- **No Show filters in Compare** (owner, same day): the chips for kinds of change, and for edits that change no words, are
+  gone; every change is listed. Write keeps its own.
+- **Pointed at, a row brings up Triage's card for the change** (owner, same day), replacing the Record's dark card that
+  followed the pointer: the paragraph marked up in the draft's font, what it touches, and the position if it was pushed
+  back. It stands beside the list, level with the row, and glides from row to row (`ChangePeek.tsx`; the card itself is
+  shared with Triage in `ChangeCard.tsx`). A section with several changes shows a paragraph for each, up to four, and
+  each unfolded change shows its own. The card goes when a row is clicked, so the page behind it is clear to read, and
+  doesn't come back for that row until the pointer leaves it.
+- **The open section unfolds its changes**, each a click away; clicking its name again goes to its next change. Next
+  change, J and K still go one change at a time, and the count at the foot is still of changes.
+- **What a section is** (`changesBySection` in packages/diff-core, with tests): a clause and the paragraphs under it.
+  Paragraphs before the first clause, and plain ones after the last (a signature block), stand alone as "Paragraph N".
+- **The open section stays in line with the others** (owner, same day). Standing it 24px further in, and 16px of room
+  above and below it, were both tried and dropped.
+- Write and Triage keep the row per change.
+- Fixed on the way: a long line in these lists widened its row past the panel, so it was cut off without an ellipsis.
+
+## 2026-12-22 — The Record as a dashboard again: figures as tiles, the clauses in words, charts
+Owner's ask: not loving Clause by Clause drawn as a timeline; make it look more like a dashboard. **Replaces the layout
+and the lines and points of "The Record rebuilt" above**; its headline, the card at the pointer and what each click
+opens stand. Still up to 1920px wide.
+- **Every part is a card**: the figures across the top, then Clause by Clause with Open Points, Round by Round and Whose
+  Wording in a column beside it; one column from 1080px of room down, Open Points then before the clauses.
+- **Figures are tiles**: what each is now, large, over what it was ("Was 36 → 48 months"), money with its change in
+  percent. Six, then "Show all". They are the deal's own numbers, not counts of open points and changes, which the
+  headline already says (the KPI cards turned down before were those).
+- **Clause by Clause says what changed, without pointing at it**: a line a clause with its latest change in words, a bar
+  for words in and one for words out (all on one scale), and the number of each draft that changed it, in the colour of
+  what it did, with a dot until read. The words are counted in packages/diff-core (`LedgerCell.words`, with tests).
+- **Round by Round is a column chart**, a column a draft. Amber (edited) and green (put in) are close to one colour in
+  dark mode, so taken out goes between them, and put in and taken out carry a + and a −.
+- **Whose Wording is a map of the latest draft**, a square a clause; one changed since the first draft opens the change
+  its wording dates from. Over 80 clauses the squares are small and unnumbered.
+
+## 2026-12-22 — The page stays put between Read, Compare and Write
+Owner's ask: switching between them should be the same document with the tools around it changing; no sliding. Where
+the lens-slide entry of 2026-12-18 differs, this one stands.
+- **Everything that differs plays, out and then in; the page never moves** (owner, same day; at first nothing played at
+  all, which was too bare). As it was before the slide: the panel's sections sink out and rise in, the name and the line
+  under it blur across, the change bars, page numbers, current band and the page beneath fade, and Write's dock drops
+  away and comes up (app.css `.review.leaving`, `.review.quiet`; App.tsx `swapTools`).
+- **New with it**, as the slide used to carry them: Compare's "vs" picker sinks and rises, its struck-out words fade, and
+  its insertions gain or lose their highlight.
+- **What two lenses share doesn't blink**: between Read and Compare the paragraph numbers and the draft's name stay.
+- **The page is in the same place in all three**: 60px of clear room above it (it was 40 in Read, 60 in Compare, 84 in
+  Write), the height Compare's "vs" picker needs.
+- **At the top it stays at the top; scrolled, the paragraph being read stays where it is.** Not scrolled since the last
+  switch, the next lens gets the same place again, so going back and forth doesn't drift across a page break.
+- What still differs is what each lens is: Compare's struck-out words take up room, and Write is one long sheet without
+  page breaks.
+- **Triage keeps its motion**: its page flies to and from Read and Write, and it slides to and from Compare.
+- On a phone or tablet the tools are above the page and differ in height, so the page does move there.
+- Fixed on the way: a pair compared for the first time forgot where the reader was; and a page opened partway down could
+  be drawn at its top for one frame first.
+
+## 2026-12-22 — The Record: Reading and What Stuck, for Round by Round and Whose Wording
+Owner's call on the dashboard above: something different for those two. They counted changes and named who made them;
+what replaces them says what is left to do and how the deal is going.
+- **Reading**: the drafts with changes left to read, latest first, a bar each for how far it has got; those read are
+  behind "Show all". How many of each kind a draft changed, and its words in and out, are in its hover card.
+- **What Stuck**: for each draft between the first and the latest, how many of the clauses it changed still read as it
+  left them ("5 of 8 stand"), and the names of those changed since; in its head the same for our drafts and theirs. A
+  clause is judged by what its line shows: its figure, or the draft's longest edit to it (`whatStuck` in
+  packages/diff-core, with tests). The latest draft has none after it to say, so it takes three drafts to show.
+- **Open Points is always there**, saying what collects in it until something is flagged.
+
+## 2026-12-22 — No fades over Write's page
+Owner's call: the gradients at the top and bottom of the page in Write are gone, so the page looks as it does in Read and
+Compare. This replaces "The page fades out under it" and "And in from the top" in the entry on the editing pill. The
+pill still floats over the foot of the page, on its own solid ground.
+
+## 2026-12-22 — The Record from scratch: one table, at first and now
+Owner's call on the dashboard: still not it; start again, restrained and reserved but functional. This replaces the
+Record entries of today above (the dashboard, and Reading and What Stuck).
+- **One question, one table**: what did each clause say in the first draft, and what does it say now? A line a clause,
+  the two wordings side by side with what differs in ink and the rest grey, then the numbers of the drafts that changed
+  it; a number opens that change in Compare, and a line unfolds into the clause's wording in every draft.
+- **The rest are views of it, not more boxes**: All changes, To read, Our points, Figures. A point of ours stands under
+  the wording it is about, with what the next draft did about it. Search results take the table's place.
+- **No cards, tiles, bars, charts or hover cards.** Type, space and hairlines; the document's words in the serif, the
+  app's in the sans. Unread is a dot in the margin. Colour (and a side's tag) appears only in an unfolded clause and in search results.
+- **How each side's changes have held is a sentence** under the headline, no longer a panel (`whatStuck` stays).
+- The comparison is packages/diff-core `net.ts` (`sinceFirst`, with tests): first draft against latest, straight across,
+  so a change made and undone reads "Back as in Draft 1".
+- Gone with it: `Ledger.tsx`, `RecordParts.tsx`, `RecordTip.tsx`, `figures.ts` and `LedgerCell.words`.
+- **No drawing of the draft over it** (owner, same day, after seeing one): the latest draft in miniature, its changed words
+  in ink, was tried above the table and taken out again.
+
+## 2026-12-22 — The drafts gather into a pile beside the Record
+Owner's call: the project's name stands beside the Record as it does above the timeline, and the drafts stack under it
+the way they do when a project is left.
+- **Name and pile at the left, the table at the right**; they stay put while the table scrolls. On a narrow window the
+  name is above the table with the pile at its right.
+- **They set off as the fold goes over** (owner, same day, after trying them tied to the push, then only once the page had
+  landed), **a quarter of a second after** (owner, same day): once a scroll has gone far enough the page glides on, taking
+  the timeline and its pages with it, and 250ms in they come down from the top into the pile on their own clock, oldest
+  first, 35ms apart. Going up it is the same the other way, from the foot of the screen. A push let go of moves none of them, and
+  turned back mid-air they go back from where they are (`usePileFlight` in `Pile.tsx`, `onTurn` in `useScrollGate`).
+- **The pile is the Shelf's, at the Shelf's size** (owner, same day): 176px wide on every screen (`--pile-w`). On a phone it
+  stands under the name.
+- **Going up, the pile blurs, shrinks and fades with the rest of the Record** (owner, same day: it was the one thing that
+  didn't), and each page comes clear and back to size as it flies to its place on the timeline, in the same movement. Going
+  down the pages come from the timeline, which has no blur, and fly clear.
+- Leaving a project from the Record zooms out from the pile, since that is where its pages are.
+- With reduced motion nothing flies: the page just changes.
+- A clause's wording in a draft, pointed at, brings that draft's page out of the pile: the entry "The pile answers what is pointed at" below.
+
+## 2026-12-22 — The pile answers what is pointed at
+Owner's ask: point at something about a draft on the Record and that draft's page comes out of the stack and over to it;
+click to go into the draft and the page grows into Read.
+- **Only in an unfolded clause: its wording in each draft** (owner, same day). Tried first on every name of a draft, then on
+  every line, heading and sentence about one: too much came out. The whole entry brings the page, and so does the
+  keyboard's focus on its name.
+- **It stands right beside the entry, at its left and level with it** (owner, same day; first it stood over the words, then
+  out at the table's left edge, too far from what it is about). It covers none of the entry's words, though it can lie over
+  a clause's name in the column it stands in. On a narrower window it
+  comes nearer the entry (from 28px down to 12px); with no room even then, it stands just under the entry or over it.
+- **320ms on `--ease`** (`--t-page`; owner, same day: faster than the 560ms first tried), setting off after 40ms so that
+  crossing the entries doesn't empty the pile. **The pile itself grows 5% and settles back** over the same
+  time, whenever a page leaves it or comes home (owner, same day); the page keeps its size. Scrolling sends it home; it comes again for what is under the pointer once the table is still.
+- **The draft's number and name stand under the page, as on the timeline** (owner, same day). Half-way there they
+  scale up from 0.75 in place, fading in and clearing from a blur (owner; first they slid down from under the page); they
+  go the same way, quicker, as it sets off home.
+- **The timeline's labels go and come the same way** (owner, same day; tried first only while a page was pointed at). They
+  stand under their pages all the time. As the fold goes over to the Record they shrink into a blur, all at once, in 320ms;
+  coming back up, each grows in as its page comes down on the row. Like the pages, a push let go of moves none of them.
+- **Clicking anywhere on the entry opens that draft in Read**, at that clause: the page on its way from the pile is the one
+  that grows into it, with the Record shrinking away behind as the Table does behind the chooser. "Open in Review" is gone
+  from the entries (owner, same day). A draft's number at the end of a clause's line still opens the change in Compare.
+- Reading a draft this way does not mark its changes as read; opening them in Compare does. (Later the same day entries open
+  in Compare, so they do: "A clause's wording on the Record opens in Compare".)
+- It is the pile's own sheet that moves (`reach.ts`, `Pile.tsx`), so there is no copy to swap.
+
+## 2026-12-22 — The chosen lens's rounded rectangle slides, design system v3.8.0
+Owner's call: in the lens menu and every other control like it, the rectangle behind the chosen item moves to the next one
+chosen instead of jumping. Made a rule of the design system (**must**), so it holds in every app.
+- **`styles/segmented.js`** (a copy, like `scrollbars.js`), loaded once in `main.tsx`, gives it to every `.segmented`: the
+  lens menu, Sent By, the theme, the drafts' settings. Nothing is added to the components.
+- 380ms (`--t-move`), from wherever it is, also when the choice changes mid-way. On a phone it follows the names as they
+  open and close. With reduced motion it does not slide.
+- **It sets off at the press**: the lens on screen still leaves first, but the menu moves at once (`headed` in `App.tsx`).
+  Between Triage and Read or Write it moves with the page's flight.
+- While the menu unfolds or folds away, the chosen lens draws its own rectangle, as before.
+- **Same day, v3.8.1**: the system's dark mode became neutral charcoal (owner: "Charcoal everywhere", about easement-map and
+  the billing report). Redline keeps its own brown dark mode; only its gray tags lose their blue tint.
+
+## 2026-12-22 — Compare's list shows changes as the Record does
+Owner's call: under an open section in Compare's sidebar, its changes look just like a clause's history on the Record.
+- **The same thread**: a straight line down the left, a coloured circle for each change (ochre edited, olive put in, red
+  taken out, purple moved), what it did, and the paragraph's whole wording in the serif, olive and brick red marks in it.
+  It replaces the curved branch lines and the one-line excerpts. It is the Record's own classes (`.clause-history`), so
+  the two stay alike.
+- **A size smaller than the Record's** (owner, same day: 14px was too big in the panel): wording and heading 12.5px.
+- Beside "Edited" is its paragraph number, or what an edit that changed no words did ("Number only"). Moved text has no
+  marks. Of several changes in a section, the one open on the page has its circle filled.
+- The page and the list's hover card keep the sage insertions of 2026-12-17.
+
+## 2026-12-22 — Page thumbnails smear as they move, whatever moves them
+Owner's ask: motion blur on every transform of a page thumbnail. The prototype of 2026-12-18 blurred only the chooser's slide.
+- **Everywhere a page moves**: flying between views, spreading from a pile and gathering back, going to and from the
+  Record's pile and out of it, sliding in the chooser, lifting under the pointer, rising in, turning, growing. The reader's
+  own scrolling and swiping stays sharp.
+- **Each page is looked at every frame and smeared by how far it went** (`thumbBlur.ts`, sums in `smear.ts`, with tests), so
+  nothing has to say how fast it goes. CSS transitions and animations are followed by themselves; what moves pages by script
+  calls `followThumbs`.
+- **A streak along its way, in any direction** (the page laid over itself 16 times along it), and a soft spread for growing
+  and turning. A page over 450,000 px of its own (Read's, Write's) gets a plain blur across and down instead: the streak was
+  too slow at that size.
+- **How much**: 0.075 × speed^0.6 px of streak, at most 16, and at most 2.5px of spread. First 0.25, 56 and 8 (owner, same day: a
+  bit aggressive), then 0.15, 32 and 5 (owner, same day: half that). Not in proportion to the speed as a camera's is: a page lifting under the pointer would show nothing. The
+  chooser's text beside the pages is halved and capped to match (4.5px, was 16).
+- **In a view transition the smear is on the page itself**, under the flight: Chromium draws no SVG filter on a transition's
+  pictures, but the new one is live and shows it. The old picture, which can only take a plain `blur()`, hands over to it in the
+  first 30% of the flight, except on the way to the Shelf's bare sheets. The 35ms between pages is now given in CSS, as a
+  delay given by script was lost when the live page was drawn again.
+- **Dropped when frames run long**, only until that movement is over (for how long after that, see "Smooth on any machine").
+  Off with reduced motion.
+- Still the app's own, not in the design system.
+
+## 2026-12-22 — Each page from the pile comes and goes by itself
+Owner's report: moving quickly between a clause's entries on the Record, a page sometimes glitched or never came. This replaces the
+40ms wait and the swap in "The pile answers what is pointed at".
+- **Pointing at an entry sends its page at once**, whatever the others are doing; several can be out together, the last over
+  the rest. Leaving it sends it home 90ms later.
+- **A page always gets where it is going before it turns round** (`reach.ts`), its name included: however brief the pointing, it
+  comes all the way out, then goes all the way home. Pointed at again on its way home, it gets there and comes back out.
+- The pile's 5% swell is likewise played through: pages setting off during one don't start it over.
+- What passes under the pointer as the table scrolls doesn't count; once it is still, what is there does.
+
+## 2026-12-22 — A hover card's title is the size of its text
+Owner's call: in Compare's hover card and Triage's, the title looks the size of the paragraph, not 22px, which was too
+large. It is set at 0.88 of the paragraph's size, as Libre Baskerville looks larger than a draft's font at the same size. The cards on Triage's deck keep the large title.
+
+## 2026-12-22 — Compare's list without its ground, its thread drawn in
+Owner's call, **kept** after seeing it. It replaces "On its own ground" above: having no ground was tried and dropped
+earlier the same day, before the list took the Record's thread.
+- **No background, padding, corners or shadow** on the list, the open section or a row pointed at. Names and bars are in
+  line with the panel's edges; the thread alone marks the open section.
+- **As a section opens, the line draws from top to bottom and each circle scales up from nothing as the line reaches it**
+  (560ms, the circles 360ms, both on `--ease`), the words fading in as the room opens. Closing, it goes back, quicker. It
+  also plays when Compare opens. With reduced motion it is simply there. The Record's own thread is not animated this way.
+
+## 2026-12-22 — Smooth on any machine
+Owner's report: the app suddenly got slow; it should run well on any hardware. Measured in Chrome with an invented project (8 drafts of
+90 paragraphs), old build against new, on the owner's PC and on a stand-in for a slow one (4 times slower, no graphics card).
+- **What made it slow** was mostly the day's page smear: 16 filtered copies of a page, and the browser asked every frame where each
+  page in flight was, which lays the page out again each time. Its check for slow machines wanted 24 frames and ignored any over
+  250ms, so the slower the machine, the less likely it was to switch off.
+- **Lighter for everyone.** The smear draws 8 copies, not 16. A flight is read once, as it sets off, and worked out from then on. One
+  approximation comes with it: when the Table's row scrolls to meet a page, its streak points where the flight first aimed.
+  Pages, paragraphs and thumbnails are redrawn only when they change, and a thumbnail draws only the paragraphs that can
+  fit its first page. Compare's inserted words still to come are plain styles, not one paused animation each. The Record's
+  look-ups are made once for each comparison (`history.ts`), about twice as fast on a long draft.
+- **Lite, for a machine that can't keep up** (`effects.ts`, `.lite` on `<html>`): no motion blur, no blur as views come and go or behind
+  overlays, and Compare's inserted words appear without theirs. Everything still moves, fades and scales. On from the start
+  without a graphics card, with 2 cores, or with 4 cores and 4GB. Otherwise after three struggling movements with none keeping
+  up in between, for 5 minutes. Not two: on the owner's PC the first two after opening ran long while the graphics card got ready.
+- **The check decides sooner** (`frameCheck.ts`): at the sixth long frame, or the third if they are very late. One effect struggling
+  sits out that movement only, the Record's reveal included, which used to lose its blur for the rest of the visit.
+- **Saving waits for a quiet moment** (300ms, then idle, 1s at most), and is done at once when the tab is hidden. What was only
+  loaded is not written back, so a second tab opened or closed can't undo the first one's work by itself.
+
+## 2026-12-22 — Everyday use runs the built app
+Owner's call, after "Smooth on any machine": the development server took about twice the script time or more for the same steps.
+- **`npm start` builds the app and serves it at http://localhost:5174**, the development server's own address, as the browser
+  keeps saved projects by address. So only one of the two can run at a time; the second to start is refused.
+- Code changes show once it is started again and the page refreshed. `npm run dev` stays for working on the code. `npm start` doesn't
+  check types, so a half-finished change elsewhere doesn't keep the app from opening; `npm run build` still does.
+
+## 2026-12-22 — A clause opened from the Record is lit gold in Read
+Owner's ask: click a draft's wording in a clause on the Record (To read, or any of its views), and as the page grows into
+Read the passage lights up in gold, then fades away over 3 seconds.
+- **The whole paragraph is lit, on every page it spans, and the gold hugs its words** (owner, same day; first it filled the
+  paragraph's box): each line only as wide as its words, joined in one outline (`foundShape.ts`). Lines that end within 12px
+  of each other share an edge, so it has no run of tiny steps.
+- **Its corners are rounded** (owner, same day; 6px), also at the top or foot of a page, and on each part of a passage split
+  over two pages.
+- **It starts at 25%** (owner, same day; first 50%, then 30%) and holds while the page grows (560ms); the 3s (`--t-found`)
+  count from when it lands, so none of the fade is lost to the flight.
+- **The fade is even, not on `--ease`**: on the system's curve the gold was all but gone half-way through the 3s.
+- **The passage opens in the middle of the screen, top to bottom** (owner, same day; it was a third of the way down), or as
+  near as the draft's first and last pages let it scroll. One too tall to fit opens from its first line.
+- Only when a clause is opened this way (`found` on the `Anchor`): not on changing lens or draft. Read's own list of clauses
+  lights them too since later the same day ("A clause picked in Read's list is lit gold").
+- With reduced motion it is not shown, as the design system turns every duration off.
+- On a phone Read opens on the draft's details, with the page further down, so the gold is not seen there.
+
+## 2026-12-22 — The page lands softly in Read, and its neighbours slide in
+Owner's ask: the shadow under the page growing into Read stayed until the end, then vanished at once; it should ease away. The
+pages above and below should slide in from the top and the bottom of the screen.
+- **The shadow fades and draws in over the flight** (560ms, `ws-shadow-out`), reaching nothing as the page lands.
+- **The page's hairline edge is left off on the way** and fades in after landing (220ms): in a moving picture it is drawn
+  heavier than on the desk, so it also changed at the last moment.
+- **The pages in view above and below start just off the screen** and arrive with the chosen page, passing under it and
+  under the bar (`besideFront` in `zoom.ts`). Only pages that will be on screen move.
+- With reduced motion none of it plays: the draft simply opens.
+
+## 2026-12-22 — Esc out of a draft opened from the Record goes back to the Record
+Owner's ask: a draft entered from the section under the timeline ("N changes to read") is left, with Esc, back to that
+section. It used to come out on the timeline above it.
+- **As it was left**: the same scroll position, view, search and unfolded clause (Table.tsx `recordAt`). The page flies home
+  to the pile, not to the row, and nothing plays an entrance. It holds however the draft was opened there (a clause's wording,
+  a draft's number, a search result, "Review Draft N") and after changing lens, and for Esc out of Settings.
+- **Only Esc does this.** The project's name in the bar still opens it on the timeline, and a draft opened from the timeline
+  still goes back there. Kept until the page is reloaded.
+
+## 2026-12-22 — A clause's wording on the Record opens in Compare
+Owner's question, then call: what an unfolded clause shows is already a comparison, so clicking a draft's wording opens the
+draft in Compare, not Read. This changes where the entries "The pile answers what is pointed at", "A clause opened from the
+Record is lit gold in Read" and "The page lands softly in Read" lead; their motion, gold and centring are the same there.
+- **Against the draft before**, as the entry shows it, with that change as the one open. **It counts as read**, as any change
+  opened in Compare does. **The first draft still opens in Read**: there is nothing to compare it with.
+- **Always stacked**, even on a wide window, where Compare otherwise opens side by side: one page grows into one page, with the
+  marks the entry had, and one Esc goes back to the Record. The page beneath spreads the two as ever.
+- **The gold turns into Compare's band.** The tinted band on the change being reviewed is wider than its words, so it comes in
+  only as the gold goes (`found-band`). The gold isn't shown again when the drafts are stacked again.
+- **The turned page beneath slides in with the first page**, and the "vs" picker stays over the pages as they come in.
+- **Back in To read, the clause just read stays**, unfolded, until another view is chosen, though it is no longer counted.
+  Otherwise the place Esc goes back to would be gone.
+- Leaving Compare part-way down, the page in view flies home, as it did from Read, not the first page from off the screen.
+
+## 2026-12-22 — "Saved" means saved, and a clean Word copy
+Owner's call, after a check of the word-processor features.
+- **Write says "Saved" only once the browser has written it** (`store.ts save` now answers whether it was kept; before, a failed
+  write was dropped in silence and the panel still said "Saved"). Until then it says "Saving…".
+- **When a write fails** (storage full or blocked): "Not saved, trying again" in red in Write's panel, and a notice over any screen,
+  which a click puts away until the next failure. It is tried again every 5 seconds and with each change, and the browser asks before
+  the tab is closed while anything is unsaved this way.
+- **A clean Word copy** (`writeDocx` in packages/docx): the draft on its own, nothing tracked. In Compare's Export menu ("Download
+  clean Word document", the later of the two drafts), and as a button beside the name in Read, which a first draft has too.
+- **Its file name ends in "(clean)"**, so it is told from the redline and from the Word file a draft was read from. It holds what
+  Redline keeps of a draft: text, character formatting, alignment, page, font and spacing. Clause numbers made by Word, headings'
+  styles, tables, headers and footers are not in it, as in the redline.
+
+## 2026-12-22 — A clause picked in Read's list is lit gold
+Owner's ask: clicking a clause in Read's list scrolls to it; light it up as well. The same gold as a clause opened from the
+Record: 25%, hugging its words, held for 560ms and then gone over 3s.
+- **It fades in** (220ms) rather than being there at once, as the clause may be in view already. The scroll is over before
+  the gold starts to go.
+- **One clause is lit at a time**: picking another puts the last one out, and picking the same one again starts it over.
+- Where the clause comes to rest is unchanged: about a third of the way down the page.
+
+## 2026-12-22 — On a phone, Read's clauses are a menu in the bottom bar
+Owner's ask: in Read on a phone, put Clauses at the bottom, across from Write the Next Draft, and take away the background
+of the bar that holds them both.
+- **Clauses is a button at the bottom left** (its icon, the word and the count), Write the Next Draft at the bottom right.
+  It opens the outline as a menu rising from the button (`ReadView.tsx` ClauseMenu, the design system's menu). Picking a
+  clause goes there and lights it as the list did, and closes the menu; a press outside it or Escape closes it too. The
+  clause last gone to is marked with a tick when it opens again.
+- **The panel no longer lists the clauses on a phone**: the screen scrolls from the draft's facts straight to the page.
+- **The bar has no strip in Read**: no ground, no blur, no rule along its top. The two buttons float over the page on
+  their own shadows, and the page shows between them and takes taps there. Compare's bar keeps its strip.
+- Phone only; wider screens keep the list in the panel. Checked in a 390×844 window, not on a phone.
+
+## 2026-12-22 — On a phone, the controls around the page are all 10px
+Owner's ask: a flat 10px font on all the UI and navigation buttons, the ones not on the document. They had been 12.5–14px.
+- **What it covers** (`phone.css`): every button in the bar (back, the lens switch, settings), the panel's buttons
+  (Download, the date, Sent by, the Since row) and the bottom bar's (Clauses, Write the Next Draft; Compare's Previous
+  and Next). Their icons keep their size, and so does each button's tap area.
+- **Not the text fields**: Milestone stays at 16px, as an iPhone zooms the page in to type in a field under 16px and
+  leaves it zoomed. Nor the lists of changes and clauses, which quote the draft.
+- 10px is under Apple's smallest text style (11pt, Caption 2). Phone only; wider screens unchanged.
+
+## 2026-12-22 — On a phone, the ways in are four outlined tiles
+Owner's ask: under Open With on a phone, take away the panel behind the four ways in and give each one a border in the
+colour the panel had (`--surface`, 1px).
+- **The border is a shade darker than the panel was** (`--surface-2`; owner, same day): as a thin line the panel's own colour
+  was too faint on the parchment.
+- The panel's padding went with it, so the tiles line up with the heading above; the gap between them is 8px (was 4px).
+- Phone only (`phone.css`); wider screens keep the panel. Checked in a 390×844 window, not on a phone.
+
+## 2026-12-22 — What is said of a draft comes up as one, the ways in just behind
+Owner's ask: at every screen size, the whole block beside a draft's page (its name, Open With and the keys at the foot) fades
+in, blurs in and scales in; the items under Open With fade and scale in inside it, a hair apart.
+- The block grows in place from 95% (90%, 85% and 80% were tried; owner, same day) and an 8px blur, each item from 98% with no blur of its own (owner, same day: taken off),
+  over 380ms (`--t-move`). The block starts at 120ms, so it isn't lost under the crossfade as the page flies in; the items
+  from 200ms, 40ms apart (15, 30 and 150ms were tried). All in by about 0.7s.
+- **The fade is quicker than the growing** (200ms, `--t-popup`): at the same pace things are nearly full size before they
+  can be seen, and only seem to light up in turn.
+- Tried first, the same day: only the items, 90ms apart, from 90% and then from 75%; then the items from 95%,
+  40ms apart, and from 98%, 150ms apart. Before that they slid in from the left.
+- It plays on arriving at a draft from the Table or the Desk, not on sliding from one draft to the next.
+- With reduced motion on it is simply there.
+
+## 2026-12-22 — On a phone, Compare's changes are a menu in the bottom bar too
+Owner's ask: put Compare's changes in a button at the bottom, as Read's Clauses is, with the progress ring inside its menu.
+- **Changes is a button at the bottom left** (its icon, the word and the count), across from Previous and Next change.
+  Its menu rises from it: at its top the ring and the place ("3 of 5"), under that the sections as the panel lists
+  them, the one on the page opened to its changes. Picking a section or a change opens it on the page and closes the
+  menu; a press outside or Escape closes it too.
+- **One menu for both lenses** (`components/BarMenu.tsx`): Read's Clauses now uses it as well.
+- **The panel no longer lists the changes on a phone**, and the ring and place left the bar for the menu.
+- **Compare's bar is no strip either**, as Read's: its buttons float over the page on their own shadows; Previous
+  change, an icon, has a card behind it so it reads over the text (faint, not see-through, when there's none before).
+- Phone only; wider screens keep the list and the ring in the panel. Checked in a 390×844 window, not on a phone.
+
+## 2026-12-22 — Word files are read as Word shows them: numbers, styles, strikethrough
+Found in the check of what the word processor side still lacked: clause numbers made by Word, headings' styles and
+strikethrough were dropped on the way in.
+- **Automatic numbers become part of the paragraph's text** ("3.1", a tab, the clause), so the clause list, the redline and
+  the exports all have them. They go out as typed numbers, not Word's live numbering, and the editor doesn't renumber.
+- **Styles are worked out as Word does** (the document's defaults, a style and those it is based on, then the run's own):
+  bold headings, sizes, colours, alignment. Text boxes are read once.
+- **A number changed on its own is "numbering"**, for letters, romans and articles too, and a number put in or taken out. The
+  comparison pairs clauses that differ only in their number first: with every clause renumbered, 600 paragraphs take about
+  60ms (they took 260) and 1,500 about 270ms (1.6s).
+- **Strikethrough** is kept through reading, editing and every export. The editor has no button for it.
+- Drafts already in a project were read before this: they need adding again from the Word file.
+- Tested with Word's file format written by hand and invented text, not against Word itself.
+
+## 2026-12-22 — Comments, as in Word's margin
+Owner's ask: the two sides' lawyers send comments to each other, so opening a Word file should show its comments as Word does, and
+comments left here should be in the Word files that go out.
+- **Beside the page in Read, Compare and Write** (`Comments.tsx`): a card level with the words it is about, which are tinted
+  periwinkle (no kind of change has it), with the writer, the date and the replies. The open card is level with its words and
+  the others make way. A resolved one is a single line. In Compare they are the later draft's.
+- **To add one**: select words and press the button at the page's edge, or Ctrl+Alt+M as in Word. Any comment can be answered,
+  resolved, reopened or deleted (it asks first); only your own can be edited.
+- **They carry a name**, asked for with the first comment and kept in Settings. It is not "You": the other side reads it.
+- **The page moves over only as far as the cards need**, and shrinks only when it must; with no comments nothing changes. At
+  1000px and under they are a list below the page, each with the words it is about.
+- **A comment is kept on its paragraph** (characters from and to), and is no part of the wording: comparing two drafts takes no
+  notice of it. While the text is edited its place is worked out from the text before and after; one whose paragraph is
+  deleted goes with it, and comes back with an undo.
+- **Carried on** into the next draft, Triage's response draft and Combine Markups. A next draft with only comments of its own can
+  be saved and finished.
+- **In both Word exports** (tracked and clean), with replies and what is resolved. Not in the PDF.
+- Adding a comment isn't undone with Ctrl+Z; delete it instead.

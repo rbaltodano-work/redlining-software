@@ -1,4 +1,5 @@
-// Settings: the app's theme (System · Light · Dark), and under it whether documents follow a dark theme. Then Data:
+// Settings: the app's theme (System · Light · Dark), and under it whether documents follow a dark theme. Comments: the
+// name on the viewer's comments. Then Data:
 // starting over with every project cleared (asked twice: the button turns into a confirm).
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { useId, useState, type FocusEvent, type PointerEvent } from 'react';
@@ -53,6 +54,21 @@ export function SettingsPage({ onStartOver }: { onStartOver: () => void }) {
             <span id={tipId} className="sr-only">
               Allow Documents to match app theme
             </span>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h2>Comments</h2>
+          </div>
+          <div className="card-body settings-list">
+            <label className="settings-row">
+              <span>
+                Your Name
+                <span className="settings-hint">On the comments you write, and seen by whoever opens the Word file. Those already written keep the name they have.</span>
+              </span>
+              <input className="settings-name" value={settings.author} placeholder="Not set" autoComplete="name" onChange={(e) => update({ author: e.target.value })} />
+            </label>
           </div>
         </section>
 

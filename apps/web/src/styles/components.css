@@ -276,13 +276,19 @@ input:focus, textarea:focus, .select-trigger:focus-visible, .field-box:focus-wit
 .switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Segmented control: 2–4 exclusive choices (light/dark, a unit, which company). Track --seg-track; the chosen segment
-   --seg-on (surface-2 and the card in light mode; a muted grey-indigo pair in dark) with a hairline ring. */
-.segmented { display: flex; gap: 3px; padding: 3px; background: var(--seg-track); border-radius: 11px; }
+   --seg-on (surface-2 and the card in light mode; a pair of charcoal greys in dark) with a hairline ring. That rounded
+   rectangle is one element for the whole control (.segment-thumb), which segmented.js adds, keeps at the chosen segment
+   and slides to the next one chosen (DESIGN.md §4). Until the script has run, the chosen segment draws its own. */
+.segmented { position: relative; isolation: isolate; display: flex; gap: 3px; padding: 3px; background: var(--seg-track); border-radius: 11px; }
 .segmented label, .segmented button { position: relative; flex: 1; min-width: 70px; text-align: center; padding: 4px 12px; border: 0;
   background: none; font-size: 13px; font-weight: 500; color: var(--ink-2); border-radius: var(--r-sm); }
 .segmented label:hover, .segmented button:hover { color: var(--ink); }
-.segmented .on, .segmented [aria-pressed="true"], .segmented label:has(input:checked) { background: var(--seg-on); color: var(--ink);
-  box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+.segmented .on, .segmented [aria-checked="true"], .segmented [aria-pressed="true"], .segmented label:has(input:checked) {
+  background: var(--seg-on); color: var(--ink); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+.segmented:has(> .segment-thumb) > :is(.on, [aria-checked="true"], [aria-pressed="true"], label:has(input:checked)) {
+  background: none; box-shadow: none; }
+.segment-thumb { position: absolute; z-index: -1; border-radius: var(--r-sm); background: var(--seg-on);
+  box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); pointer-events: none; }
 .segmented input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
 .segmented :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 

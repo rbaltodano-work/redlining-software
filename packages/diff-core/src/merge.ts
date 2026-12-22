@@ -6,6 +6,7 @@
 
 import { diffArrays } from 'diff';
 import { compareDocuments, similarity, tokenize, type Align, type DocumentText, type Paragraph, type TextRun } from './index.ts';
+import { unlabelled } from './text.ts';
 
 export interface MergedParagraph {
   /** The paragraph as merged. For a conflict, "ours" (the first markup's) while it is unsettled, or empty if that one
@@ -37,7 +38,6 @@ interface Side {
 /** How alike a paragraph taken out and one put in must be, their clause numbers aside, to be the same one moved and
  * edited. */
 const MOVED_EDIT = 0.6;
-const unnumbered = (t: string) => t.replace(/^\s*\d+[A-Za-z]?(?:\.\d+)*\.?\s+/, '');
 
 function read(base: DocumentText, other: DocumentText): Side {
   const { blocks } = compareDocuments(base, other);
@@ -51,7 +51,7 @@ function read(base: DocumentText, other: DocumentText): Side {
   const gone = blocks.flatMap((b) => (b.kind === 'delete' && b.movedTo === undefined ? [b.originalIndex] : []));
   const put = blocks.flatMap((b) => (b.kind === 'insert' && b.movedFrom === undefined ? [b.revisedIndex] : []));
   const pairs = gone
-    .flatMap((i) => put.map((j) => ({ i, j, s: similarity(unnumbered(base.paragraphs[i]!.text), unnumbered(other.paragraphs[j]!.text)) })))
+    .flatMap((i) => put.map((j) => ({ i, j, s: similarity(unlabelled(base.paragraphs[i]!.text), unlabelled(other.paragraphs[j]!.text)) })))
     .filter((x) => x.s >= MOVED_EDIT)
     .sort((x, y) => y.s - x.s);
   const usedI = new Set<number>();

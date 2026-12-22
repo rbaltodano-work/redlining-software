@@ -3,17 +3,20 @@
 // it changed since the draft before (which opens Compare), and its clauses as an outline to jump by. The primary
 // button is the next step: writing the next draft from this one.
 import { clauseOf } from '@redline/diff-core';
-import { ArrowRight, PenLine } from 'lucide-react';
+import { ArrowRight, Check, ListOrdered, PenLine } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MILESTONES, changeCount, type DraftSide, type ProjectDraft } from '../../model.ts';
-import { DocPane, blockTops, type DocItem } from '../Pages.tsx';
+import { BarMenu } from '../BarMenu.tsx';
+import type { EditComments } from '../Comments.tsx';
+import { DownloadDraft } from '../ExportMenu.tsx';
+import { DocPane, blockTops, markFound, openAtFound, type DocItem } from '../Pages.tsx';
 import { Styled } from '../RedlineView.tsx';
-import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor, type LensRef } from '../SidePanel.tsx';
+import { PanelHead, READING_LINE, atTop, findAnchor, useLeave, type Anchor, type LensRef } from '../SidePanel.tsx';
 import { DateField } from '../TimelinePage.tsx';
 import { Segmented, formatCount, plural } from '../ui.tsx';
 import type { Round } from './rounds.ts';
 import { useFlown } from './zoom.ts';
-import { showPageOnPhone } from '../../breakpoints.ts';
+import { showPageOnPhone, usePhone } from '../../breakpoints.ts';
 
 const SIDES: { id: DraftSide | 'none'; label: string }[] = [
   { id: 'none', label: 'Not set' },
@@ -34,6 +37,7 @@ export function ReadView({
   onWrite,
   onSetDate,
   onSetDraft,
+  onComments,
 }: {
   draft: ProjectDraft;
   /** Which draft this is in its project, and of how many. */
@@ -51,6 +55,7 @@ export function ReadView({
   onWrite: () => void;
   onSetDate: (iso: string) => void;
   onSetDraft: (info: { side?: DraftSide | null; milestone?: string }) => void;
+  onComments: EditComments;
 }) {
   const paragraphs = draft.doc.paragraphs;
   const items = useMemo<DocItem[]>(
@@ -69,8 +74,10 @@ export function ReadView({
     const d = desk.current;
     const at = start.current;
     if (!d || !at || paged === 0) return;
-    const y = blockTops(d).get(findAnchor(paragraphs.map((p) => p.text), at));
-    if (y !== undefined) d.scrollTo({ top: y - at.offset, behavior: 'instant' });
+    const block = findAnchor(paragraphs.map((p) => p.text), at);
+    const y = blockTops(d).get(block);
+    if (y !== undefined) d.scrollTo({ top: at.top ? 0 : y - at.offset, behavior: 'instant' });
+    if (at.found) openAtFound(d, block);
     start.current = null;
   }, [paged]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -84,7 +91,7 @@ export function ReadView({
     for (const [index, p] of paragraphs.entries()) {
       const top = tops.get(index);
       if (top === undefined) continue;
-      if (!at || top <= line) at = { index, text: p.text, offset: top - d.scrollTop };
+      if (!at || top <= line) at = { index, text: p.text, offset: top - d.scrollTop, top: atTop(d) };
       if (top > line) break;
     }
     return at;
@@ -105,9 +112,11 @@ export function ReadView({
     setCurrent(index);
     showPageOnPhone(d.closest('.review-docs'));
     d.scrollTo({ top: y - d.clientHeight * READING_LINE, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    markFound(d, index, true);
   }
 
   const flown = useFlown();
+  const phone = usePhone();
   const [milestone, setMilestone] = useState(draft.milestone ?? '');
   useEffect(() => setMilestone(draft.milestone ?? ''), [draft.milestone]);
   const stats = round?.redline.stats;
@@ -116,7 +125,7 @@ export function ReadView({
     <div className={['review read', flown && 'flown', quiet && 'quiet', leaving && 'leaving'].filter(Boolean).join(' ')}>
       <div className="review-body">
         <aside className="changes-panel side-panel read-panel" aria-label="About this draft">
-          <PanelHead title={<h1 className="side-title">{draft.name}</h1>} sub={<>Draft {formatCount(number)} of {formatCount(total)}</>} mode="review" />
+          <PanelHead title={<h1 className="side-title">{draft.name}</h1>} sub={<>Draft {formatCount(number)} of {formatCount(total)}</>} actions={<DownloadDraft draft={draft} />} mode="review" />
 
           <h2 className="side-label side-label-list">This Draft</h2>
           <div className="editor-summary read-facts">
@@ -184,7 +193,8 @@ export function ReadView({
             </>
           )}
 
-          {outline.length > 0 && (
+          {/* On a phone the clauses are a menu from the bottom bar instead (ClauseMenu), not a list to scroll past. */}
+          {outline.length > 0 && !phone && (
             <>
               <h2 className="side-label side-label-list">
                 Clauses <span className="side-count">{formatCount(outline.length)}</span>
@@ -203,7 +213,7 @@ export function ReadView({
 
           <div className="changes-foot side-foot">
             <div className="changes-nav">
-              <span className="changes-pos" />
+              {phone && outline.length > 0 ? <ClauseMenu outline={outline} current={current} onGo={goTo} /> : <span className="changes-pos" />}
               <button className="btn primary" onClick={onWrite}>
                 <PenLine size={15} strokeWidth={1.7} aria-hidden="true" />
                 {writing ? 'Continue the Next Draft' : 'Write the Next Draft'}
@@ -214,10 +224,34 @@ export function ReadView({
 
         <section className="review-docs" aria-label={draft.name}>
           <div className="viewer single">
-            <DocPane name={draft.name} role="Draft" layout={draft.layout} items={items} scrollRef={(el) => (desk.current = el)} onPaged={() => setPaged((n) => n + 1)} gutter={56} />
+            <DocPane name={draft.name} role="Draft" layout={draft.layout} items={items} scrollRef={(el) => (desk.current = el)} onPaged={() => setPaged((n) => n + 1)} gutter={56} comments={{ paragraphs, onEdit: onComments }} />
           </div>
         </section>
       </div>
     </div>
+  );
+}
+
+/** A phone's way to the clauses (owner, 2026-12-22): the outline as a menu from the bottom bar (BarMenu). */
+function ClauseMenu({ outline, current, onGo }: { outline: { index: number; label: string }[]; current: number | null; onGo: (index: number) => void }) {
+  return (
+    <BarMenu icon={<ListOrdered size={16} strokeWidth={1.7} aria-hidden="true" />} label="Clauses" count={outline.length} className="read-clause-menu">
+      {(close) =>
+        outline.map((c) => (
+          <button
+            key={c.index}
+            type="button"
+            className={c.index === current ? 'select-option on' : 'select-option'}
+            onClick={() => {
+              onGo(c.index);
+              close();
+            }}
+          >
+            <span className="select-option-text">{c.label}</span>
+            {c.index === current && <Check className="select-option-check" size={14} strokeWidth={2} aria-hidden="true" />}
+          </button>
+        ))
+      }
+    </BarMenu>
   );
 }

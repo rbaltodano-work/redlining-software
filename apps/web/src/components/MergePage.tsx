@@ -2,7 +2,7 @@
 // client's, say) combined into one. Pick the draft both were made from and the two markups; each one's changes are
 // kept, edits to different words of one clause are both kept, and where both changed the same words, or one took out
 // a clause the other edited, the reader chooses. The result opens in the editor as the next draft.
-import { diffWords, mergeDrafts, type Paragraph } from '@redline/diff-core';
+import { diffWords, gatherComments, mergeDrafts, type Paragraph } from '@redline/diff-core';
 import { ArrowLeft, Check, GitMerge, PenLine } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { Project, ProjectDraft } from '../model.ts';
@@ -64,7 +64,7 @@ export function MergePage({
       const chosen = c === 'ours' ? p.conflict.ours : c === 'theirs' ? p.conflict.theirs : c === 'base' ? p.conflict.base : null;
       if (chosen) out.push(chosen);
     });
-    onOpen(later.id, out);
+    onOpen(later.id, gatherComments(out, [later, later === ours ? theirs : ours].flatMap((d) => (d ? [d.doc.paragraphs] : []))));
   }
 
   const picker = (label: string, value: number, set: (id: number) => void) => (

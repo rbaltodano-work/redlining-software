@@ -3,6 +3,7 @@
 // taken out comes back where it was, one edited has its earlier words). A paragraph moved is one change in two places:
 // pushing back either end puts it back where it was.
 
+import { carryComments } from './comments.ts';
 import type { Block, DocumentText, Paragraph } from './index.ts';
 
 /**
@@ -36,5 +37,6 @@ export function respondTo(blocks: Block[], original: DocumentText, revised: Docu
         break;
     }
   });
-  return out;
+  // The later draft's comments come along, on the words as they now stand.
+  return carryComments(revised.paragraphs, out).paragraphs;
 }

@@ -24,12 +24,14 @@ export interface Version {
   block?: number;
 }
 
-/** Where each of a round's revised paragraphs is in its comparison. */
+const byRevised = new WeakMap<Redline, Map<number, number>>();
+/** Where each of a round's revised paragraphs is in its comparison. Worked out once for each comparison: following every
+ * paragraph of a long draft back asks for it thousands of times. */
 const blocksByRevised = (r: Redline) => {
-  const m = new Map<number, number>();
-  r.blocks.forEach((b, i) => {
-    if (b.kind !== 'delete') m.set(b.revisedIndex, i);
-  });
+  let m = byRevised.get(r);
+  if (m) return m;
+  byRevised.set(r, (m = new Map()));
+  for (const [i, b] of r.blocks.entries()) if (b.kind !== 'delete') m.set(b.revisedIndex, i);
   return m;
 };
 

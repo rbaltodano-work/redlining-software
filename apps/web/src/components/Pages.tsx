@@ -8,9 +8,12 @@
 // size and scaled down as a whole (transform), so the lines wrap exactly as measured.
 
 import type { DocFont, PageSetup, ParagraphSpacing } from '@redline/docx';
-import type { Align } from '@redline/diff-core';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { usePhone } from '../breakpoints.ts';
+import type { Align, Paragraph } from '@redline/diff-core';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useNarrow, usePhone } from '../breakpoints.ts';
+import { CommentLayer, FROM_PAGE, hasComments, railRoom, type EditComments, type Pending } from './Comments.tsx';
+import { PAD_Y, foundShape, type Line } from './foundShape.ts';
+import type { Unit } from './pageText.ts';
 
 export interface DocLayout {
   font: DocFont;
@@ -124,9 +127,10 @@ export function paginate(geo: Geo[], height: number): PageRange[] {
   return pages;
 }
 
-function Para({ item, style }: { item: DocItem; style?: CSSProperties }) {
+/** `top`: where it is on its page (px); none where it lies in the run of the text. Drawn again only if it changes. */
+const Para = memo(function Para({ item, top }: { item: DocItem; top?: number }) {
   return (
-    <p className={item.changed ? 'doc-p changed' : 'doc-p'} data-block={item.block} style={item.align ? { ...style, textAlign: item.align } : style}>
+    <p className={item.changed ? 'doc-p changed' : 'doc-p'} data-block={item.block} style={{ ...(top !== undefined && { top }), ...(item.align && { textAlign: item.align }) }}>
       {item.number !== null && (
         <span className="doc-num" aria-hidden="true">
           <i>{item.number}</i>
@@ -135,7 +139,15 @@ function Para({ item, style }: { item: DocItem; style?: CSSProperties }) {
       <span className="doc-text">{item.content}</span>
     </p>
   );
-}
+});
+
+/** Laid out the same as before. */
+const sameGeo = (a: Geo[], b: Geo[]) =>
+  a.length === b.length &&
+  a.every((g, i) => {
+    const h = b[i]!;
+    return g.top === h.top && g.bottom === h.bottom && g.lines.length === h.lines.length && g.lines.every((l, j) => l.top === h.lines[j]!.top && l.bottom === h.lines[j]!.bottom);
+  });
 
 /**
  * On a phone the draft isn't drawn as pages: an A4 page shrunk to a phone's width leaves its text about a third of its
@@ -147,7 +159,8 @@ function FlowDocument({ items, layout, onPaged }: { items: DocItem[]; layout: Do
   const vars = useMemo(() => docVars(layout), [layout]);
   const onPagedRef = useRef(onPaged);
   onPagedRef.current = onPaged;
-  useEffect(() => {
+  // Before paint, as PagedDocument's below.
+  useLayoutEffect(() => {
     onPagedRef.current?.(1);
   }, [items, vars]);
   return (
@@ -165,7 +178,7 @@ function FlowDocument({ items, layout, onPaged }: { items: DocItem[]; layout: Do
   );
 }
 
-export function PagedDocument({
+export const PagedDocument = memo(function PagedDocument({
   items,
   layout,
   scale,
@@ -191,7 +204,9 @@ export function PagedDocument({
       const column = measureRef.current;
       if (!live || !column) return;
       const geo = measure(column);
-      setLaid({ geo, pages: paginate(geo, textH) });
+      const pages = paginate(geo, textH);
+      // Measured again and nothing moved: the pages stand as they are.
+      setLaid((was) => (was && sameGeo(was.geo, geo) && was.pages.length === pages.length && was.pages.every((p, i) => p.start === pages[i]!.start && p.end === pages[i]!.end) ? was : { geo, pages }));
     };
     run();
     // Measure again once the document's font has loaded: line breaks depend on it.
@@ -203,7 +218,8 @@ export function PagedDocument({
 
   const onPagedRef = useRef(onPaged);
   onPagedRef.current = onPaged;
-  useEffect(() => {
+  // Before paint, so a view opened where the reader was is scrolled there on its first frame.
+  useLayoutEffect(() => {
     if (laid) onPagedRef.current?.(laid.pages.length);
   }, [laid, scale]);
 
@@ -224,7 +240,7 @@ export function PagedDocument({
               {items.map((item, i) => {
                 const g = laid.geo[i];
                 if (!g || g.top >= page.end - 0.5 || g.bottom <= page.start + 0.5) return null;
-                return <Para key={item.block} item={item} style={{ top: g.top - page.start }} />;
+                return <Para key={item.block} item={item} top={g.top - page.start} />;
               })}
             </div>
           </div>
@@ -232,6 +248,46 @@ export function PagedDocument({
       ))}
     </div>
   );
+});
+
+/** The comments of the draft on a pane's pages. */
+export interface PageComments {
+  paragraphs: Paragraph[];
+  /** Each block's paragraph in that draft, for those that have one; the same number when not given. */
+  paragraphOf?: Map<number, number>;
+  onEdit: EditComments;
+  /** The pages are at the left of the desk, not in its middle (side by side). */
+  start?: boolean;
+}
+
+/**
+ * Cards coming beside the pages, or going, move and resize them: what was at the reader's eye stays there. `gap` lies between
+ * pages, whatever their size. The panes' own scroller only: with the cards under the page nothing moves.
+ */
+export function useRailShift(desk: HTMLElement | null, pad: number, scale: number, pageH: number, gap: number) {
+  const was = useRef({ pad, scale, scroll: 0 });
+  useEffect(() => {
+    if (!desk) return;
+    const note = () => (was.current.scroll = desk.scrollTop);
+    note();
+    desk.addEventListener('scroll', note, { passive: true });
+    return () => desk.removeEventListener('scroll', note);
+  }, [desk]);
+  useLayoutEffect(() => {
+    // In the middle of the screen, over the page (the draft compared with, Write's tools): in the middle of the page still.
+    desk?.closest<HTMLElement>('.review-docs')?.style.setProperty('--rail-pad', `${pad}px`);
+    const { pad: pad0, scale: scale0, scroll } = was.current;
+    was.current = { pad, scale, scroll };
+    if (!desk || pad === pad0 || scale === scale0 || scale0 <= 0 || scale <= 0 || scroll <= 0) return;
+    const top = parseFloat(getComputedStyle(desk).paddingTop) || 0;
+    const eye = desk.clientHeight * 0.3;
+    const y = Math.max(0, scroll + eye - top);
+    const before = pageH * scale0 + gap;
+    const after = pageH * scale + gap;
+    const page = Math.floor(y / before);
+    desk.scrollTop = top + page * after + (y - page * before) * (scale / scale0) - eye;
+    was.current.scroll = desk.scrollTop;
+  }, [desk, pad, scale, pageH, gap]);
 }
 
 /** Title bar plus a scrolling desk with the document's pages, scaled to fit the desk's width. */
@@ -245,6 +301,7 @@ export function DocPane({
   onScroll,
   under,
   gutter = 12,
+  comments,
 }: {
   name: string;
   role: string;
@@ -257,6 +314,8 @@ export function DocPane({
   under?: ReactNode;
   /** Room each side of the pages, for their shadow (and the turned page beneath). */
   gutter?: number;
+  /** The draft's comments, beside its pages. */
+  comments?: PageComments;
 }) {
   const [desk, setDesk] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
@@ -269,9 +328,13 @@ export function DocPane({
     setDesk(el);
     scrollRefRef.current(el);
   }, []);
+  const [version, setVersion] = useState(0);
   const paged = useCallback(() => {
+    setVersion((n) => n + 1);
     onPagedRef.current?.();
   }, []);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const narrow = useNarrow();
 
   useLayoutEffect(() => {
     if (!desk) return;
@@ -283,7 +346,20 @@ export function DocPane({
 
   const pageW = layout.page.widthPt * PX_PER_PT;
   const pageH = layout.page.heightPt * PX_PER_PT;
-  const scale = width > 0 ? Math.min(1, (width - gutter * 2) / pageW) : 0;
+  const rail = !narrow && comments !== undefined && (pending !== null || hasComments(comments.paragraphs));
+  const { pad, scale } = railRoom(width, pageW, gutter, rail && (comments.start ? 'start' : 'centre'));
+  // Its right edge, from the desk's left one.
+  const pageRight = (comments?.start ? gutter : (width - pad - pageW * scale) / 2) + pageW * scale;
+  useRailShift(desk, pad, scale, pageH, 20);
+
+  const paragraphOf = comments?.paragraphOf;
+  const units = (): Unit[] =>
+    [...(desk?.querySelectorAll<HTMLElement>('.doc-page .doc-p[data-block]') ?? [])].flatMap((p) => {
+      const block = Number(p.dataset.block);
+      const paragraph = paragraphOf ? paragraphOf.get(block) : block;
+      const el = p.querySelector('.doc-text');
+      return paragraph === undefined || !el ? [] : [{ paragraph, el }];
+    });
 
   return (
     <section className="doc-pane" aria-label={`${role}: ${name}`}>
@@ -291,6 +367,7 @@ export function DocPane({
         className="doc-desk"
         ref={deskRef}
         onScroll={onScroll}
+        style={pad ? { paddingRight: pad } : undefined}
       >
         {phone ? (
           // No page beneath on a phone: it is drawn page-sized, and the sheet here isn't a page.
@@ -298,12 +375,24 @@ export function DocPane({
         ) : (
           <>
             {scale > 0 && under && (
-              <div className="stack-under" style={{ width: pageW * scale, height: pageH * scale, left: `calc(50% - ${(pageW * scale) / 2}px)` }}>
+              <div className="stack-under" style={{ width: pageW * scale, height: pageH * scale, left: `calc(50% - ${(pageW * scale + pad) / 2}px)` }}>
                 {under}
               </div>
             )}
             {scale > 0 && <PagedDocument items={items} layout={layout} scale={scale} onPaged={paged} />}
           </>
+        )}
+        {comments && (
+          <CommentLayer
+            desk={desk}
+            paragraphs={comments.paragraphs}
+            units={units}
+            version={version}
+            left={pageRight + FROM_PAGE}
+            pending={pending}
+            onPending={setPending}
+            onEdit={comments.onEdit}
+          />
         )}
       </div>
     </section>
@@ -334,4 +423,94 @@ export function markCurrent(root: ParentNode, block: number | null) {
   for (const el of root.querySelectorAll('.doc-p.current')) el.classList.remove('current');
   if (block === null) return;
   for (const el of root.querySelectorAll(`.doc-page .doc-p[data-block="${block}"]`)) el.classList.add('current');
+}
+
+/** Where a block is drawn, from its first line to its last, over every page it spans (the desk's scroll coordinates, as blockTops). */
+function blockSpan(desk: HTMLElement, block: number): { top: number; bottom: number } | null {
+  const paged = desk.querySelector<HTMLElement>('.paged');
+  if (!paged) return null;
+  const scale = Number(paged.dataset.scale) || 1;
+  let span: { top: number; bottom: number } | null = null;
+  for (const el of paged.querySelectorAll<HTMLElement>(`.doc-page .doc-p[data-block="${block}"]`)) {
+    const body = el.offsetParent as HTMLElement | null; // .page-body
+    const slot = el.closest<HTMLElement>('.page-slot');
+    if (!body || !slot) continue;
+    const at = (y: number) => paged.offsetTop + slot.offsetTop + (body.offsetTop + y) * scale;
+    const top = at(Math.max(0, el.offsetTop));
+    const bottom = at(Math.min(body.offsetHeight, el.offsetTop + el.offsetHeight));
+    span = span ? { top: Math.min(span.top, top), bottom: Math.max(span.bottom, bottom) } : { top, bottom };
+  }
+  return span;
+}
+
+/** The lines of a paragraph drawn on a page, each as wide as its words, in the paragraph's own unscaled pixels. */
+function wordLines(p: HTMLElement): Line[] {
+  const box = p.getBoundingClientRect();
+  const scale = box.width / p.offsetWidth || 1;
+  const range = document.createRange();
+  range.selectNodeContents(p.querySelector('.doc-text') ?? p);
+  const lines: Line[] = [];
+  const rects = Array.from(range.getClientRects()).filter((r) => r.height > 0 && r.width > 0);
+  for (const r of rects.sort((a, b) => a.top - b.top)) {
+    const l = { left: (r.left - box.left) / scale, right: (r.right - box.left) / scale, top: (r.top - box.top) / scale, bottom: (r.bottom - box.top) / scale };
+    const last = lines.at(-1);
+    // On the same line if its middle is: tall lines set close can overlap a little.
+    if (last && (l.top + l.bottom) / 2 < last.bottom) {
+      lines[lines.length - 1] = { left: Math.min(last.left, l.left), right: Math.max(last.right, l.right), top: Math.min(last.top, l.top), bottom: Math.max(last.bottom, l.bottom) };
+    } else lines.push(l);
+  }
+  return lines;
+}
+
+/** The least room over a passage opened at (px). */
+const FOUND_TOP = 32;
+
+/**
+ * Opens a desk at the paragraph the reader came for: in the middle, or as near as the draft's ends let it. One too tall to
+ * fit starts near the top instead, so it is read from its first line. Lit, unless it has been already (`light`).
+ */
+export function openAtFound(desk: HTMLElement, block: number, light = true) {
+  const span = blockSpan(desk, block);
+  if (!span) return;
+  desk.scrollTo({ top: span.top - Math.max(FOUND_TOP, (desk.clientHeight - (span.bottom - span.top)) / 2), behavior: 'instant' });
+  if (light) markFound(desk, block);
+}
+
+/**
+ * Lights the paragraph the reader came for, on every page it spans: gold, fading away (app.css `.found`). A page's text
+ * area clips at its margins, so the gold is fitted to it: where the paragraph goes on to another page it is drawn round
+ * the lines on this one; where it is the first or last thing on the page, the clip makes room for its edge. One paragraph
+ * is lit at a time. `sought`: gone to within the draft, so the gold fades in where the reader can already see it.
+ */
+export function markFound(root: ParentNode, block: number, sought = false) {
+  for (const el of root.querySelectorAll<HTMLElement>('.doc-p.found')) unmarkFound(el);
+  for (const el of root.querySelectorAll<HTMLElement>(`.doc-page .doc-p[data-block="${block}"]`)) {
+    const body = el.parentElement!;
+    // The part of the paragraph on this page, from its own top.
+    const from = -el.offsetTop;
+    const to = from + body.offsetHeight;
+    const cutAbove = from > 1;
+    const cutBelow = to < el.offsetHeight - 1;
+    const lines = wordLines(el).filter((l) => (l.top + l.bottom) / 2 > from && (l.top + l.bottom) / 2 < to);
+    if (lines.length === 0) continue;
+    el.style.setProperty('--found-shape', `path("${foundShape(lines, cutAbove ? from : undefined, cutBelow ? to : undefined)}")`);
+    if (!cutAbove && !el.previousElementSibling) body.style.setProperty('--over-top', `${-PAD_Y}px`);
+    if (!cutBelow && !el.nextElementSibling) body.style.setProperty('--over-bottom', `${-PAD_Y}px`);
+    // Measured afresh, so one lit again starts from the beginning.
+    void el.offsetWidth;
+    el.classList.add('found');
+    el.classList.toggle('sought', sought);
+    // By name: its number's entrance, inside it, ends first and bubbles up here.
+    el.addEventListener('animationend', function done(e) {
+      if (e.animationName !== 'found-fade') return;
+      unmarkFound(el);
+      el.removeEventListener('animationend', done);
+    });
+  }
+}
+
+function unmarkFound(el: HTMLElement) {
+  el.classList.remove('found', 'sought');
+  el.style.removeProperty('--found-shape');
+  for (const v of ['--over-top', '--over-bottom']) el.parentElement?.style.removeProperty(v);
 }

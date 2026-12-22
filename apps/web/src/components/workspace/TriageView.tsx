@@ -13,17 +13,19 @@
 // Each card is a decision on the other side's change: accepted, or pushed back with our position. Sorting is not
 // reading: a change accepted here stays unticked in Compare. Every card sorted, the deck's place holds the issues list
 // (IssuesList.tsx): the changes pushed back with our position on each, to copy, and the response draft to write from it.
-import { triageChanges, type Block, type ChangeSummary, type Signal, type TriageItem } from '@redline/diff-core';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, Flag, Undo2 } from 'lucide-react';
+import { triageChanges, type Block, type ChangeSummary, type TriageItem } from '@redline/diff-core';
+import { ArrowLeft, ArrowRight, Check, Flag, Undo2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ProjectDraft, Run, TriageMark } from '../../model.ts';
-import { ChangeRow, KIND_COLOR, KIND_LABEL, NOISE_LABEL } from '../Changes.tsx';
+import { ChangeRow, NOISE_LABEL } from '../Changes.tsx';
+import { PageSheet } from '../DraftPage.tsx';
 import { docVars } from '../Pages.tsx';
-import { BlockText, SideText } from '../RedlineView.tsx';
 import { useLeave, type Anchor, type LensRef } from '../SidePanel.tsx';
 import { formatCount, plural } from '../ui.tsx';
+import { ChangeCard, Peek, cssMs, still } from './ChangeCard.tsx';
 import { IssuesList, type Issue } from './IssuesList.tsx';
+import { useFlown } from './zoom.ts';
 
 type Mark = TriageMark['mark'];
 /** Where a card can be dropped: a column, or back on the deck. */
@@ -38,8 +40,6 @@ const UNDER = 2;
 const FOLLOW = 0.2;
 /** How much of the pointer's up-and-down the card follows. */
 const LIFT = 0.8;
-
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function TriageView({
   run,
@@ -118,6 +118,8 @@ export function TriageView({
   };
   notesWere.current = new Map(flagged.flatMap((c) => (markOf(c)?.note ? [[c.id, markOf(c)!.note!] as const] : [])));
 
+  // Come to from the chooser, the draft's page flies in and lands over the title: no entrance of its own then.
+  const flown = useFlown();
   const root = useRef<HTMLDivElement>(null);
   const deckRef = useRef<HTMLDivElement>(null);
   // The side a card is heading for, and whether it is far enough to drop there.
@@ -508,6 +510,14 @@ export function TriageView({
         {columnOf('fine', fine)}
 
         <section className={`tri-center${zoneClass('deck')}`} data-zone="deck" aria-label="Changes to sort" aria-live="polite">
+          {/* The draft's first page, small and tilted: where the chooser's page lands, and flies back from (zoom.ts). */}
+          <span
+            className={flown ? 'tri-page vt flown' : 'tri-page vt'}
+            style={{ aspectRatio: String(revised.layout.page.widthPt / revised.layout.page.heightPt), '--vt': `d-${revised.id}` } as CSSProperties}
+            aria-hidden="true"
+          >
+            <PageSheet draft={revised} />
+          </span>
           {/* Every card sorted, the deck's space closes and the issues list comes up in its place. */}
           <header className="tri-head">
             <h1 className="tri-title">{revised.name}</h1>
@@ -645,7 +655,7 @@ export function TriageView({
       </div>
       {ghost && <Ghost row={<CardRow card={ghost.card} seen={seen} onOpen={() => {}} />} start={ghost} pointer={pointer} />}
       {shownPeek && (
-        <Peek key="peek" row={shownPeek.row} side={shownPeek.side} style={vars} closing={!peekShown} onClosed={() => setPeekGone(null)}>
+        <Peek key="peek" row={shownPeek.row} side={shownPeek.side === 'fine' ? 'right' : 'left'} style={vars} closing={!peekShown} onClosed={() => setPeekGone(null)}>
           {shownPeek.card.type === 'change' ? (
             <ChangeCard item={shownPeek.card.item} blocks={run.redline.blocks} context={false} onContext={() => {}} />
           ) : (
@@ -687,145 +697,6 @@ function Ghost({ row, start, pointer }: { row: ReactNode; start: { x: number; y:
   );
 }
 
-/** How wide a card brought up beside a column is, at most; and the least room beside it worth putting it there. */
-const PEEK_W = 440;
-const PEEK_MIN = 300;
-
-/** A card in a column, brought up beside it as its row is hovered: toward the deck, level with the row (kept on the
- *  screen). With no room to the side (the columns under the deck), it comes up over the row instead. */
-function Peek({ row, side, style, closing, onClosed, children }: {
-  row: HTMLElement;
-  side: Mark;
-  style: CSSProperties;
-  /** Closing: it stays where it is, shrinking a little as it fades, as a pop-up does, then goes (onClosed). */
-  closing: boolean;
-  onClosed: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLElement>(null);
-  const placed = useRef(false);
-  // Gone when its closing ends; by the clock too, in case that end never comes (a page in the background).
-  const closed = useRef(onClosed);
-  closed.current = onClosed;
-  useEffect(() => {
-    if (!closing) return;
-    const t = window.setTimeout(() => closed.current(), cssMs('--t-popup', 200) + 80);
-    return () => window.clearTimeout(t);
-  }, [closing]);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || closing) return;
-    // Level with the row, but a set distance from the column's edge: a long row can run past its column, and the card
-    // keeps to the column, not to where the row's text ends.
-    const r = row.getBoundingClientRect();
-    const col = (row.closest('.tri-col') ?? row).getBoundingClientRect();
-    const gap = 18;
-    const edge = 16;
-    const room = side === 'fine' ? window.innerWidth - col.right - gap - edge : col.left - gap - edge;
-    const beside = room >= PEEK_MIN;
-    const w = Math.min(PEEK_W, beside ? room : window.innerWidth - edge * 2);
-    el.style.width = `${w}px`;
-    const h = el.offsetHeight;
-    let left: number;
-    let top: number;
-    if (beside) {
-      left = side === 'fine' ? col.right + gap : col.left - gap - w;
-      top = r.top + r.height / 2 - h / 2;
-    } else {
-      left = (window.innerWidth - w) / 2;
-      top = r.top - gap - h >= edge ? r.top - gap - h : r.bottom + gap;
-    }
-    top = Math.max(edge, Math.min(top, window.innerHeight - h - edge));
-    // It grows from (and shrinks back toward) the column's side, level with the row.
-    el.style.transformOrigin = beside ? `${side === 'fine' ? '0%' : '100%'} ${Math.round(r.top + r.height / 2 - top)}px` : '';
-    // Placed where it first comes up, then glides from row to row.
-    if (!placed.current) el.style.transition = 'none';
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    if (!placed.current) {
-      void el.offsetHeight;
-      el.style.transition = '';
-      placed.current = true;
-    }
-  });
-  return createPortal(
-    <article
-      ref={ref}
-      className={`tri-card tri-peek ${side}${closing ? ' leaving' : ''}`}
-      style={{ ...style, '--depth': 0 } as CSSProperties}
-      aria-hidden="true"
-      inert
-      onAnimationEnd={(e) => closing && e.target === e.currentTarget && onClosed()}
-    >
-      {children}
-    </article>,
-    document.body,
-  );
-}
-
-/** One change: where, its kind, what it touches, and the paragraph marked up; the clauses either side on request. */
-function ChangeCard({ item, blocks, context, onContext }: { item: TriageItem; blocks: Block[]; context: boolean; onContext: () => void }) {
-  const s = item.summary;
-  const block = blocks[s.block]!;
-  const near = (step: number) => {
-    for (let i = s.block + step; i >= 0 && i < blocks.length; i += step) {
-      const b = blocks[i]!;
-      if (b.kind !== 'delete') return b;
-    }
-    return null;
-  };
-  // Always there, folded shut until asked for, so they open and close rather than appear (workspace.css .tri-near-fold).
-  const before = near(-1);
-  const after = near(1);
-  const nearFold = (b: Block) => (
-    <div className={context ? 'fold tri-near-fold' : 'fold out tri-near-fold'} aria-hidden={!context || undefined} inert={!context}>
-      <div className="fold-inner">
-        <p className="tri-near">
-          <SideText block={b} side="revised" />
-        </p>
-      </div>
-    </div>
-  );
-  return (
-    <>
-      <header className="tri-card-head">
-        <span className="change-kind" style={{ '--c': s.moved ? 'var(--t-purple-dot)' : KIND_COLOR[s.kind] } as CSSProperties} aria-hidden="true" />
-        <h3 className="tri-card-title">{s.clause ?? `Paragraph ${formatCount(s.paragraph)}`}</h3>
-        <span className="mini-tag">{s.moved ? (s.kind === 'insert' ? 'Moved here' : 'Moved away') : KIND_LABEL[s.kind]}</span>
-      </header>
-      {item.signals.length > 0 && (
-        <ul className="tri-signals" aria-label="What it touches">
-          {item.signals.map((g, i) => (
-            <li key={i} className={`tri-signal ${g.kind}${g.kind === 'definition' && g.change === 'removed' ? ' warn' : ''}`}>
-              {signalText(g)}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="tri-text">
-        {before && nearFold(before)}
-        <p className="tri-para">
-          {s.moved ? (
-            <>
-              <span className="tri-moved-note">
-                {s.kind === 'insert' ? `From paragraph ${formatCount(s.moved.paragraph)} of the earlier draft` : `To paragraph ${formatCount(s.moved.paragraph)} of the later draft`}
-              </span>
-              <SideText block={block} side={s.kind === 'insert' ? 'revised' : 'original'} />
-            </>
-          ) : (
-            <BlockText block={block} />
-          )}
-        </p>
-        {after && nearFold(after)}
-      </div>
-      <button className="text-btn tri-context" onClick={onContext} aria-expanded={context}>
-        <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
-        {context ? 'Hide the clauses around it' : 'Show the clauses around it'}
-      </button>
-    </>
-  );
-}
-
 /** Every edit that changed no words, on one card, to pass together. */
 function QuietCard({ summaries }: { summaries: ChangeSummary[] }) {
   return (
@@ -848,27 +719,6 @@ function QuietCard({ summaries }: { summaries: ChangeSummary[] }) {
   );
 }
 
-function signalText(g: Signal): ReactNode {
-  switch (g.kind) {
-    case 'definition': {
-      const uses = g.uses === 0 ? 'used nowhere else' : `used in ${plural(g.uses, 'other paragraph')}`;
-      if (g.change === 'removed') return <>No longer defines “{g.term}”, {g.uses ? `still ${uses}` : uses}</>;
-      if (g.change === 'changed') return <>Changes what “{g.term}” means, {uses}</>;
-      return <>Defines “{g.term}”, {uses}</>;
-    }
-    case 'term':
-      return <>Brings in “{g.term}”{g.definedIn ? <>, defined in {g.definedIn}</> : null}</>;
-    case 'money':
-      return 'Money';
-    case 'time':
-      return 'Time or dates';
-    case 'risk':
-      return 'Liability or risk';
-    case 'modal':
-      return <>“{g.from}” becomes “{g.to}”</>;
-  }
-}
-
 const cardTitle = (c: Card) => (c.type === 'change' ? (c.item.summary.clause ?? `Paragraph ${formatCount(c.item.summary.paragraph)}`) : `${plural(c.summaries.length, 'edit that changes', 'edits that change')} no words`);
 
 /** A card as a row of Compare's list of changes: the same row, with the edits that change no words as one. */
@@ -885,9 +735,4 @@ function CardRow({ card, seen, onOpen }: { card: Card; seen: Set<number>; onOpen
 function textAfter(b: Block): string {
   if (b.kind === 'modify') return b.segments.filter((g) => g.kind !== 'delete').map((g) => g.text).join('');
   return b.text;
-}
-
-function cssMs(token: string, fallback: number): number {
-  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token));
-  return Number.isFinite(v) ? v : fallback;
 }

@@ -2,8 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { restoreSidebar } from './components/sidebarWidth.ts';
+import { checkMachine } from './components/workspace/effects.ts';
+import { watchThumbs } from './components/workspace/thumbBlur.ts';
 import { restoreSettings } from './settings.ts';
-// Design system v3.6.0 (copies; don't edit here: change ~/.claude/design-system and sync). Font first, then the
+// Design system v3.8.1 (copies; don't edit here: change ~/.claude/design-system and sync). Font first, then the
 // system's tokens and components, then this app's own styles.
 import '@fontsource-variable/inter';
 // Headings are Libre Baskerville (Redline only, app.css "headings").
@@ -13,6 +15,7 @@ import '@fontsource/libre-baskerville/700.css'; // the pages' draft tags (Figma,
 import './styles/tokens.css';
 import './styles/components.css';
 import './styles/scrollbars.js';
+import './styles/segmented.js';
 import './styles/app.css';
 import './styles/workspace.css';
 import './styles/issues.css';
@@ -23,6 +26,10 @@ import './styles/phone.css';
 restoreSidebar();
 // The chosen theme and document setting, likewise.
 restoreSettings();
+// A machine too slow for them does without the blurs.
+checkMachine();
+// Page thumbnails smear as they move, whatever moves them.
+watchThumbs();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

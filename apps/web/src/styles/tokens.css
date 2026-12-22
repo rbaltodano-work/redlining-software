@@ -5,19 +5,19 @@
    Reference app: easement-map (rbaltodano-work), Palatinate theme.
 
    Light: flat cream (#fdf9ee) everywhere, ink #100f18 for text, headings and filled controls, warm cream bands and
-   lines. Dark: flat #100f18 with navy surfaces (Alucard Night #000051), light grey text, Palatinate Blue (#173ded)
-   for filled controls. A light blue marks menu icons; one green (#03d26f) means good / done. Light by default; dark
+   lines. Dark: neutral charcoal (#151515 page, #1d1d1d cards), no blue in the greys, near-white text, Palatinate Blue
+   (#173ded) for filled controls. A light blue marks menu icons; one green (#03d26f) means good / done. Light by default; dark
    follows the OS unless the page sets data-theme="light" or "dark" on <html>. */
 
 /* The palette, by name. Use the semantic tokens below in app code; these are here so a new token is always built
    from one of them (DESIGN.md §2). */
 :root {
-  --pal-black: #100f18;      /* Palatinate black: dark ground, light ink */
-  --pal-night: #000051;      /* Alucard Night: dark surfaces */
-  --pal-navy: #34349a;       /* lighter navy: dark rail current place, data */
+  --pal-black: #100f18;      /* Palatinate black: light-mode ink */
+  --pal-night: #000051;      /* Alucard Night: data only (dark surfaces until 3.8.1) */
+  --pal-navy: #34349a;       /* lighter navy: data */
   --pal-blue: #173ded;       /* Palatinate Blue: dark accent, focus, the first data colour */
   --pal-periwinkle: #8ea2f7; /* menu icons (dark), data */
-  --pal-grey: #dcdee2;       /* Grey Placidity: dark ink */
+  --pal-grey: #dcdee2;       /* Grey Placidity: neutral data */
   --pal-baby-grey: #bababa;  /* neutral data */
   --pal-cream: #fdf9ee;      /* light ground */
   --pal-green: #03d26f;      /* good / done / highlight */
@@ -83,28 +83,28 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --canvas: #100f18; --card: #100f18; --surface: #18172a; --surface-2: #000051;
-    --line: #1f1e33; --line-2: #1a1a66;
-    --ink: #dcdee2; --ink-2: #c4c7ce; --text: #d3d5da; --dim: #9a9cb3; --faint: #5f6187;
-    --bar: #1a1a66; --bar-2: #2a2a7a; --bar-3: #3c3c88; --track: #18172a;
-    --on-ink: #100f18; --focus: #5c78ff;
+    --canvas: #151515; --card: #1d1d1d; --surface: #242424; --surface-2: #2c2c2c;
+    --line: #2b2b2b; --line-2: #3b3b3b;
+    --ink: #eeeeee; --ink-2: #cfcfcf; --text: #eeeeee; --dim: #a9a9a9; --faint: #8e8e8e;
+    --bar: #3b3b3b; --bar-2: #4a4a4a; --bar-3: #5a5a5a; --track: #2c2c2c;
+    --on-ink: #151515; --focus: #5c78ff;
     --accent: #173ded; --accent-hover: #3a5cff; --on-accent: #ffffff;
-    --rail-active: #34349a; --on-rail-active: #ffffff;
-    --seg-track: #1b1a2e; --seg-on: #2d2c48;   /* muted, not navy */
+    --rail-active: #2c2c2c; --on-rail-active: #ffffff;
+    --seg-track: #2c2c2c; --seg-on: #3b3b3b;
     --menu-icon: #8ea2f7; --menu-icon-on: #b9c6fb;
     --meter: #3a5cff; --badge: #e5364b;
     --ok: #03d26f;   --ok-bg: rgba(3, 210, 111, 0.12);
     --warn: #e0b462; --warn-bg: rgba(224, 180, 98, 0.12);
     --err: #ec8d78;  --err-bg: rgba(236, 141, 120, 0.12);
-    --info: #9a9cb3; --info-bg: rgba(220, 222, 226, 0.07);
-    --t-gray-bg: rgba(220, 222, 226, 0.07);   --t-gray-fg: #b4b6c2;   --t-gray-dot: #6b6d88;
+    --info: #a9a9a9; --info-bg: rgba(255, 255, 255, 0.07);
+    --t-gray-bg: rgba(255, 255, 255, 0.08);   --t-gray-fg: #d4d4d8;   --t-gray-dot: #a1a1aa;
     --t-green-bg: rgba(3, 210, 111, 0.16);    --t-green-fg: #5ee8a3;  --t-green-dot: #03d26f;
     --t-blue-bg: rgba(23, 61, 237, 0.28);     --t-blue-fg: #a9b8ff;   --t-blue-dot: #3a5cff;
     --t-purple-bg: rgba(142, 162, 247, 0.14); --t-purple-fg: #cbd4fc; --t-purple-dot: #8ea2f7;
     --t-orange-bg: rgba(238, 138, 60, 0.16);  --t-orange-fg: #f7b585; --t-orange-dot: #f49a52;
     --t-red-bg: rgba(229, 72, 77, 0.16);      --t-red-fg: #ffa0a0;    --t-red-dot: #f0646a;
     --data-1: #173ded; --data-2: #8ea2f7; --data-3: #34349a; --data-4: #9a9a9a; --data-none: #868e96;
-    --data-hover: #03d26f; --data-select: #dcdee2;
+    --data-hover: #03d26f; --data-select: #eeeeee;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 32px rgba(0, 0, 0, 0.35);
@@ -115,28 +115,28 @@
 /* The same dark values, chosen explicitly (keep in step with the block above). */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #100f18; --card: #100f18; --surface: #18172a; --surface-2: #000051;
-  --line: #1f1e33; --line-2: #1a1a66;
-  --ink: #dcdee2; --ink-2: #c4c7ce; --text: #d3d5da; --dim: #9a9cb3; --faint: #5f6187;
-  --bar: #1a1a66; --bar-2: #2a2a7a; --bar-3: #3c3c88; --track: #18172a;
-  --on-ink: #100f18; --focus: #5c78ff;
+  --canvas: #151515; --card: #1d1d1d; --surface: #242424; --surface-2: #2c2c2c;
+  --line: #2b2b2b; --line-2: #3b3b3b;
+  --ink: #eeeeee; --ink-2: #cfcfcf; --text: #eeeeee; --dim: #a9a9a9; --faint: #8e8e8e;
+  --bar: #3b3b3b; --bar-2: #4a4a4a; --bar-3: #5a5a5a; --track: #2c2c2c;
+  --on-ink: #151515; --focus: #5c78ff;
   --accent: #173ded; --accent-hover: #3a5cff; --on-accent: #ffffff;
-  --rail-active: #34349a; --on-rail-active: #ffffff;
-  --seg-track: #1b1a2e; --seg-on: #2d2c48;
+  --rail-active: #2c2c2c; --on-rail-active: #ffffff;
+  --seg-track: #2c2c2c; --seg-on: #3b3b3b;
   --menu-icon: #8ea2f7; --menu-icon-on: #b9c6fb;
   --meter: #3a5cff; --badge: #e5364b;
   --ok: #03d26f;   --ok-bg: rgba(3, 210, 111, 0.12);
   --warn: #e0b462; --warn-bg: rgba(224, 180, 98, 0.12);
   --err: #ec8d78;  --err-bg: rgba(236, 141, 120, 0.12);
-  --info: #9a9cb3; --info-bg: rgba(220, 222, 226, 0.07);
-  --t-gray-bg: rgba(220, 222, 226, 0.07);   --t-gray-fg: #b4b6c2;   --t-gray-dot: #6b6d88;
+  --info: #a9a9a9; --info-bg: rgba(255, 255, 255, 0.07);
+  --t-gray-bg: rgba(255, 255, 255, 0.08);   --t-gray-fg: #d4d4d8;   --t-gray-dot: #a1a1aa;
   --t-green-bg: rgba(3, 210, 111, 0.16);    --t-green-fg: #5ee8a3;  --t-green-dot: #03d26f;
   --t-blue-bg: rgba(23, 61, 237, 0.28);     --t-blue-fg: #a9b8ff;   --t-blue-dot: #3a5cff;
   --t-purple-bg: rgba(142, 162, 247, 0.14); --t-purple-fg: #cbd4fc; --t-purple-dot: #8ea2f7;
   --t-orange-bg: rgba(238, 138, 60, 0.16);  --t-orange-fg: #f7b585; --t-orange-dot: #f49a52;
   --t-red-bg: rgba(229, 72, 77, 0.16);      --t-red-fg: #ffa0a0;    --t-red-dot: #f0646a;
   --data-1: #173ded; --data-2: #8ea2f7; --data-3: #34349a; --data-4: #9a9a9a; --data-none: #868e96;
-  --data-hover: #03d26f; --data-select: #dcdee2;
+  --data-hover: #03d26f; --data-select: #eeeeee;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-float: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 32px rgba(0, 0, 0, 0.35);

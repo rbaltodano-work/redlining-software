@@ -31,6 +31,8 @@ export type DraftSide = 'ours' | 'theirs';
 /** A draft in a project. */
 export interface ProjectDraft extends Draft {
   id: number;
+  /** What the reviewer calls it, typed over "Draft 2" on the chooser; none while it goes by its number. */
+  label?: string;
   /** When it was added, to order drafts that share a date. */
   addedAt: string;
   /** Who sent it, once the reviewer has said: for whose wording each clause is (ProjectDetails' Who Wrote What). */

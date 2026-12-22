@@ -3,6 +3,8 @@
 
 /* Nothing navigates at the left any more: the bar at the top does. */
 :root { --nav-w: 0px; --ws-bar-h: 52px; }
+/* A project's drafts in a pile, on the Shelf and beside the Record: the latest page's width. */
+:root { --pile-w: 176px; }
 
 .ws { position: fixed; inset: 0; display: grid; grid-template-rows: var(--ws-bar-h) minmax(0, 1fr); background: var(--canvas); color: var(--text); }
 .ws > .screen, .ws > .page, .ws > .ws-shelf, .ws > .ws-table { position: relative; inset: auto; grid-row: 2 / -1; min-height: 0; min-width: 0; }
@@ -43,6 +45,9 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .ws-lens { display: flex; align-items: center; gap: 10px; }
 .ws-lens-switch.unfolding { overflow: clip; }
 .ws-lens-switch.unfolding > button { flex: none; min-width: 0; }
+/* The lenses move by `translate` as it folds, so the chosen one carries its own rectangle rather than the sliding one. */
+.ws-lens-switch.unfolding > .segment-thumb { display: none; }
+.ws-lens-switch.unfolding > button.on[aria-checked="true"] { background: var(--seg-on); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); transition: none; }
 .ws-lens-switch button { min-width: 96px; }
 .ws-lens-switch button:disabled { opacity: 0.38; cursor: default; }
 .ws-lens-switch button:disabled:hover { color: inherit; }
@@ -91,12 +96,29 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 :root.ws-zoom .vt { view-transition-name: var(--vt); }
 /* A page zoom.ts has left out of this zoom goes with the view it is on. */
 :root.ws-zoom .vt[data-vt-still] { view-transition-name: none; }
-:root.ws-zoom .ws-stage.page-flies .viewer > .doc-pane:last-child .measure + .page-slot > .doc-page { view-transition-name: var(--vt-subject); }
+/* The first page, or the one in view if zoom.ts frontPage marked it. */
+:root.ws-zoom .ws-stage.page-flies .viewer > .doc-pane:last-child:not([data-vt-paged]) .measure + .page-slot > .doc-page,
+:root.ws-zoom .ws-stage.page-flies .doc-page[data-vt-front] { view-transition-name: var(--vt-subject); }
 :root.ws-zoom::view-transition-group(*) { animation-duration: var(--t-flight); animation-timing-function: var(--ease); }
 :root.ws-zoom::view-transition-old(root), :root.ws-zoom::view-transition-new(root) { animation-duration: var(--t-page); }
 /* A page changes shape on the way (a thumbnail to a whole page): the old and new looks each fill the moving box. */
 :root.ws-zoom::view-transition-old(*), :root.ws-zoom::view-transition-new(*) { height: 100%; width: 100%; object-fit: fill; }
 :root.ws-zoom::view-transition-old(root), :root.ws-zoom::view-transition-new(root) { object-fit: none; }
+/* Zooming out, the view under the flight can be used already: zoom.ts (passPointer) marks what the mouse is over
+   `data-hover`, as the browser gives nothing `:hover` until the flight is done, and says when it can be clicked. */
+:root.ws-zoom-over { cursor: pointer; }
+/* Write's sheet (DraftEditor) is as tall as the draft: it flies at its own shape, as wide as the moving box and cropped
+   by it, so a thumbnail opens downwards into it. The box draws the shadow, as the crop takes the pages' own. What lies
+   over the sheet (the dock) stays over it. */
+:root.ws-zoom .ws-stage .editor-sheet { view-transition-name: var(--vt-subject); view-transition-class: sheet; }
+:root.ws-zoom .vt[data-vt-sheet] { view-transition-class: sheet; }
+:root.ws-zoom::view-transition-group(*.sheet) { overflow: clip; border-radius: 5px; background: #fff; box-shadow: var(--shadow); }
+/* The paper under both looks, solid while they cross; the app's own dark when documents take the dark theme. */
+:root.ws-zoom[data-doc-theme="app"][data-theme="dark"]::view-transition-group(*.sheet) { background: var(--card); }
+@media (prefers-color-scheme: dark) { :root.ws-zoom[data-doc-theme="app"]:not([data-theme="light"])::view-transition-group(*.sheet) { background: var(--card); } }
+:root.ws-zoom::view-transition-old(*.sheet), :root.ws-zoom::view-transition-new(*.sheet) { height: auto; }
+:root.ws-zoom .ws-stage .editor-dock-wrap { view-transition-name: ws-write-dock; }
+.review.editor.flown .editor-sheet { animation: none; }
 /* A view arrived at by zoom is marked `.flown` for as long as it is up (zoom.ts useFlown): what landed by flight
    doesn't play its own entrance under the flight, or again once it has landed. */
 .ws-table.flown :is(.tb-draft, .tb-gap), .ws-shelf.flown .shelf-project,
@@ -107,7 +129,7 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .shelf-head { animation: rise var(--t) var(--ease) backwards; }
 .shelf-head h1 { margin: 0 0 12px; color: var(--ink); font: 400 clamp(34px, 4vw, 52px)/1.08 var(--serif); letter-spacing: -0.02em; }
 .shelf-head p { margin: 0; max-width: 540px; color: var(--dim); font-size: 15px; line-height: 1.6; }
-.shelf-grid { --pile-w: 176px; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--pile-w) + 44px), 1fr)); gap: 56px 32px; align-items: start; margin-top: 44px; }
+.shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--pile-w) + 44px), 1fr)); gap: 56px 32px; align-items: start; margin-top: 44px; }
 .shelf-grid.empty { --pile-w: 240px; grid-template-columns: minmax(0, 300px); }
 .shelf-project { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
   text-align: left; cursor: pointer; animation: rise var(--t) var(--ease) calc(var(--i, 0) * 60ms + 80ms) backwards; }
@@ -115,15 +137,15 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 /* Stepped to with the arrow keys (Shelf.tsx `data-keyed`), a project looks pointed at instead of ringed. */
 .shelf-grid[data-keyed] .shelf-project:focus-visible { outline: none; }
 .shelf-pile { position: relative; display: block; width: var(--pile-w); margin: 14px 0 16px; transition: scale var(--t-move) var(--ease); }
-.shelf-project:is(:hover, :focus-visible) .shelf-pile { scale: 1.05; }
+.shelf-project:is(:hover, [data-hover], :focus-visible) .shelf-pile { scale: 1.05; }
 .shelf-sheet, .shelf-top { position: absolute; inset: 0; display: block; border-radius: 4px; background: #fff; transform-origin: 0 100%;
   transition: rotate var(--t-move) var(--ease), translate var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); }
 .shelf-sheet { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 1px 2px rgba(0, 0, 0, 0.05); rotate: calc(var(--n) * 2deg); translate: calc(var(--n) * 4px) calc(var(--n) * -2px); }
 /* The sheets under the second, hidden by it: no shadow of their own, so a long project's pile isn't darker beneath. */
 .shelf-sheet.buried { box-shadow: none; }
 .shelf-top { overflow: hidden; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 6px 24px rgb(var(--shade) / calc(0.1 * var(--shade-k))); }
-:is(.shelf-project:hover, .shelf-grid[data-keyed] .shelf-project:focus-visible) .shelf-sheet { rotate: calc(var(--n) * 3.6deg); translate: calc(var(--n) * 8px) calc(var(--n) * -3px); }
-:is(.shelf-project:hover, .shelf-grid[data-keyed] .shelf-project:focus-visible) .shelf-top { translate: 0 -5px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 14px 36px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
+:is(.shelf-project:is(:hover, [data-hover]), .shelf-grid[data-keyed] .shelf-project:focus-visible) .shelf-sheet { rotate: calc(var(--n) * 3.6deg); translate: calc(var(--n) * 8px) calc(var(--n) * -3px); }
+:is(.shelf-project:is(:hover, [data-hover]), .shelf-grid[data-keyed] .shelf-project:focus-visible) .shelf-top { translate: 0 -5px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 14px 36px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
 .shelf-top .page-sheet .doc-p { animation: none; }
 /* Pages drawn inside buttons keep the document's own alignment. */
 .shelf-top, .tb-page { text-align: left; }
@@ -174,16 +196,22 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .tb-row-wrap.more-start.more-end .tb-row { mask-image: linear-gradient(to right, transparent, #000 64px, #000 calc(100% - 64px), transparent); }
 .tb-row > :first-child { margin-left: auto; }
 .tb-row > :last-child { margin-right: auto; }
-.tb-draft { flex: none; display: flex; flex-direction: column; gap: 12px; animation: tb-page-in var(--t) var(--ease) calc(var(--i, 0) * 70ms + 60ms) backwards; }
+.tb-draft { flex: none; display: flex; flex-direction: column; animation: tb-page-in var(--t) var(--ease) calc(var(--i, 0) * 70ms + 60ms) backwards; }
 @keyframes tb-page-in { from { opacity: 0; translate: 0 14px; scale: 1.03; } }
 .tb-page { position: relative; display: block; height: var(--tb-h); padding: 0; border: 0; border-radius: 4px; background: #fff; overflow: hidden; cursor: pointer;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 8px 28px rgb(var(--shade) / calc(0.09 * var(--shade-k)));
   transition: translate var(--t-move) var(--ease), scale var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); }
-button.tb-page:is(:hover, :focus-visible) { translate: 0 -6px; scale: 1.05; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 34%, #fff), 0 18px 44px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
+button.tb-page:is(:hover, [data-hover], :focus-visible) { translate: 0 -6px; scale: 1.05; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 34%, #fff), 0 18px 44px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
 button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 /* Reached with ← or → (Table.tsx `data-keyed`), the page looks pointed at instead of ringed. */
 .tb-row-wrap[data-keyed] button.tb-page:focus-visible { outline: none; }
-.tb-caption { display: flex; flex-direction: column; gap: 3px; width: 0; min-width: 100%; }
+.tb-caption { width: 0; min-width: 100%; padding-top: 12px; }
+/* A page's number, name and date. They go as the fold goes over to the Record and the pages leave for the pile (`data-bare`,
+   Pile.tsx), the way a page brought out of the pile loses its name (.rc-caption): shrinking in place into a blur, all at once.
+   Coming back each grows in as its page comes down on the row: `--label-wait` is until the first is half-way. */
+.tb-label { display: flex; flex-direction: column; gap: 3px; width: fit-content; max-width: 100%;
+  transition: opacity var(--t-page) var(--ease), filter var(--t-page) var(--ease), scale var(--t-page) var(--ease); transition-delay: calc(var(--label-wait, 0ms) + min(var(--i, 0) * 35ms, 240ms)); }
+.tb-row[data-bare] .tb-label { opacity: 0; filter: blur(8px); scale: 0.75; transition-delay: 0ms; }
 .tb-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ink); font-size: 13.5px; font-weight: 500; }
 .tb-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-number { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--tag-sage); color: #122a00;
@@ -239,7 +267,7 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
   transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
 .tb-slot:hover { border-color: var(--slot-line-hover, var(--faint)); }
 .tb-slot-cta { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 14px; font-size: 12.5px; line-height: 1.4; text-align: center; }
-.tb-next-actions { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.tb-next-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .tb-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 18px; margin: 20px 0 0; padding: 0 24px; color: var(--dim); font-size: 12.5px;
   animation: fade var(--t) var(--ease) 500ms backwards; }
 .tb-key { display: inline-flex; align-items: center; gap: 6px; }
@@ -250,105 +278,148 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tb-key.moved::before { background: var(--t-purple-dot); }
 .tb-legend-note { flex: 0 0 100%; text-align: center; color: var(--faint); }
 
-/* The Record: the history tools, one at a time, in the reading column. */
-/* Past the fold: faded, blurred and scaled in with the scrolling from its top centre (useScrollGate's reveal), close
-   under the first screen and resting a little down from the top. A screen tall at least, so it can always come up. */
-.tb-record { transform-origin: 50% 0; will-change: translate, scale, opacity, filter; box-sizing: border-box; max-width: 1040px; min-height: 100%;
-  margin: 24px auto 0; padding: 0 clamp(24px, 5vw, 72px) 96px; scroll-margin-top: 36px; }
-/* Its parts rise in once the fold is crossed (movement only: the section's own fade brings them in); until then
-   every entrance inside is held back. */
-.tb-record > * { will-change: translate; animation: lift var(--t) var(--ease) backwards; }
-.tb-record > :nth-child(2) { animation-delay: 60ms; }
+/* The Record: each clause at first and now (Record.tsx). One table, in ink and grey: type, space and hairlines and nothing
+   else. Beside it the project's name, where it is over the row, and its drafts in a pile. */
+/* Past the fold, close under the first screen and resting a little down from the top. A screen tall at least, so it can
+   always come up. */
+.tb-record { --rest: 36px; box-sizing: border-box; display: grid; grid-template-columns: clamp(240px, 21vw, 600px) minmax(0, 1fr); column-gap: clamp(40px, 4.5vw, 120px); align-items: start;
+  min-height: 100%; margin-top: 24px; padding: 0 clamp(24px, 5vw, 72px) 96px; scroll-margin-top: var(--rest); }
+/* The table and the name are faded, blurred and scaled in with the scrolling (useScrollGate's reveal), and the pile as it
+   leaves: all about one point, the middle of the screen's foot, which the reveal sets as their transform-origin. */
+.rc-main { will-change: scale, opacity, filter; min-width: 0; max-width: 2200px; container-type: inline-size; }
+/* Its parts rise in once the fold is crossed (movement only: the reveal's own fade brings them in); until then every
+   entrance inside is held back. */
+.rc-main > * { will-change: translate; animation: lift var(--t) var(--ease) backwards; }
+.rc-main > :nth-child(2) { animation-delay: 60ms; }
+/* Come back to with Esc, it is just there. */
+.tb-record.resumed .rc-main > *, .rc-wording.there > .clause-history { animation: none; }
+/* As tall as the window leaves it, and staying there while the table scrolls. */
+.rc-side { position: sticky; top: var(--rest); z-index: 1; display: flex; flex-direction: column; gap: 28px; height: calc(100dvh - var(--ws-bar-h) - 2 * var(--rest)); container-type: inline-size; }
+.rc-side > .tb-title { flex: none; margin: 0; will-change: scale, opacity, filter; font-size: min(clamp(34px, 4.4vw, 60px), 15cqi); overflow-wrap: anywhere; }
+/* The pile is the Shelf's, at its size; smaller only where a low window leaves it less. */
+.rc-pile-room { flex: 1 1 0; min-height: 0; container-type: size; }
+.rc-pile { position: relative; width: min(var(--pile-w), (100cqh - 24px) * var(--ratio)); margin-top: 12px; aspect-ratio: var(--ratio); }
+/* A sheet, about its bottom left corner; how it lies is in Pile.tsx too (LIE), which flies it. */
+.rc-page { position: absolute; left: 0; bottom: 0; width: 100%; overflow: hidden; border-radius: 4px; background: #fff; text-align: left; transform-origin: 0 100%;
+  rotate: calc(var(--n) * 2deg); translate: calc(var(--n) * 4px) calc(var(--n) * -2px); will-change: translate, rotate, scale;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 8px 28px rgb(var(--shade) / calc(0.09 * var(--shade-k))); }
+.rc-pile:not([data-flying]) .rc-page.buried { box-shadow: none; }
+.rc-page .page-sheet .doc-p { animation: none; }
+.rc-pile[data-flying] { pointer-events: none; }
+/* Pointed at a clause's wording in one draft, that draft's sheet comes out from its place in the pile to stand level with it, and goes
+   home after (reach.ts says where). It leaves from under the sheets over it, and never comes between the pointer and the
+   table. Quicker than a page flying from screen to screen (owner, 2026-12-22): it answers the pointer. */
+.rc-pile[data-reaching]:not([data-flying]) { pointer-events: none; }
+.rc-pile[data-reaching]:not([data-flying]) .rc-page { transition: translate var(--t-page) var(--ease), rotate var(--t-page) var(--ease), box-shadow var(--t-page) var(--ease); }
+.rc-pile:not([data-flying]) .rc-page[data-out] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 18px 50px rgb(var(--shade) / calc(0.18 * var(--shade-k))); }
+/* The page's number and name, as on the timeline. It moves with its page; half-way there it grows in under it, clearing from
+   a blur, and it is gone again before the page has got far on its way home. */
+.rc-caption { position: absolute; left: 0; top: 100%; width: 100%; padding-top: 12px; }
+.rc-pile[data-reaching]:not([data-flying]) .rc-caption { transition: translate var(--t-page) var(--ease); }
+.rc-caption > .tb-name { width: fit-content; max-width: 100%; opacity: 0; filter: blur(8px); scale: 0.75; transition: opacity var(--t-out) var(--ease), filter var(--t-out) var(--ease), scale var(--t-out) var(--ease); }
+.rc-caption[data-out] > .tb-name { opacity: 1; filter: none; scale: 1; transition-duration: var(--t-page); transition-delay: 160ms; }
+/* The pages are in one place at a time: on the row, or here. Gone from the row, one doesn't lift under the pointer. */
+.rc-pile:not([data-here]) .rc-page { opacity: 0; }
+.tb-row[data-away] .tb-draft[data-draft] > .tb-page { opacity: 0; translate: none; scale: none; transition: none; }
+@media (max-width: 960px) {
+  /* No room beside the table: the name, and the pile at its right, over it. */
+  .tb-record { grid-template-columns: minmax(0, 1fr); row-gap: 32px; }
+  .rc-side { position: relative; top: auto; flex-direction: row; justify-content: space-between; align-items: flex-start; height: auto; }
+  .rc-side > .tb-title { flex: 1 1 0; min-width: 0; font-size: min(clamp(34px, 4.4vw, 60px), 9cqi); }
+  .rc-pile-room { flex: none; width: calc(var(--pile-w) + 24px); container-type: normal; }
+  .rc-pile { width: var(--pile-w); margin-top: 4px; }
+}
 .tb-record:not(.revealed) * { animation: none; }
-.tb-record-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 32px; margin-bottom: 20px; }
-.tb-record-head h2 { margin: 0; color: var(--ink); font: 400 28px/1.15 var(--serif); letter-spacing: -0.015em; }
-
-/* The Record as one page (Record.tsx): where things stand under the heading, the search box beside it, then its parts
-   one under another, each rising in a little after the one before. */
+.tb-record-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 20px 48px; margin-bottom: 40px; }
+.tb-record-head h3 { margin: 0; color: var(--ink); font: 400 26px/1.25 var(--serif); letter-spacing: -0.01em; text-wrap: balance; }
+.tb-record-head .btn { min-height: 40px; padding-inline: 18px; }
 .rc-head-text { flex: 1 1 420px; min-width: 0; }
-.rc-standing { max-width: 640px; margin: 8px 0 0; color: var(--dim); font-size: 14.5px; line-height: 1.55; }
-.rc-standing .mini-tag { margin: 0 0 0 6px; }
-.rc-standing-due { color: var(--ink-2); font-weight: 500; }
-.rc-search { flex: 0 1 300px; min-width: 220px; }
+.rc-standing { max-width: 820px; margin: 8px 0 0; color: var(--dim); font-size: 15px; line-height: 1.6; text-wrap: pretty; }
+
+/* The views at the left and the search at the right, on one hairline. */
+.rc-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--line-2); }
+.rc-views { flex: 0 1 auto; min-width: 0; margin: 0 0 -1px -12px; border-bottom: 0; }
+.rc-count { color: var(--dim); font-weight: 400; font-variant-numeric: tabular-nums; }
+.rc-search { flex: none; display: flex; align-items: center; gap: 8px; width: 240px; height: 38px; color: var(--dim); }
+/* The kit boxes every input; in a quiet search it has no box (as its own .search does it). */
+.rc-search input { flex: 1; min-width: 0; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+.rc-search input::placeholder { color: var(--dim); opacity: 1; }
 .rc-search input::-webkit-search-cancel-button { display: none; }
-.rc-search-clear { display: grid; place-items: center; width: 22px; height: 22px; margin-right: -6px; padding: 0; border: 0; border-radius: 50%; background: none;
-  color: var(--dim); cursor: pointer; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
-.rc-search-clear:hover { background: var(--surface-2); color: var(--ink); }
-.rc-search-clear:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.rc-body { display: flex; flex-direction: column; gap: 16px; }
-.rc-body > * { animation: lift var(--t) var(--ease) backwards; }
-.rc-body > :nth-child(2) { animation-delay: 60ms; }
-.rc-body > :nth-child(3) { animation-delay: 120ms; }
-.rc-body > :nth-child(n + 4) { animation-delay: 180ms; }
-.rc-waiting { margin: 0; padding: 28px 20px; border: 1px dashed var(--line-2); border-radius: var(--r-card); color: var(--dim); font-size: 13.5px; line-height: 1.55; }
+.rc-search:focus-within { color: var(--ink); box-shadow: 0 2px 0 -1px var(--focus); }
+.rc-search-clear { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--dim); cursor: pointer; }
+.rc-search-clear:hover { color: var(--ink); }
+.rc-search-clear:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+/* What the search finds stands where the table was, on the page itself. */
+.rc-body > .details-card { margin-top: 24px; border: 0; background: none; box-shadow: none; }
+.rc-body > .details-card :is(.card-head, .card-body) { padding-inline: 0; }
+/* In the table's own terms: the counts as figures without their bars, put in and taken out as words. */
+.rc-body :is(.history-counts, .history-list, .details-empty) { padding-inline: 0; }
+.rc-body .history-count-bar { display: none; }
+.rc-body .history-row { padding-inline: 0; }
+.rc-body .history-row .tag { padding: 0; background: none; color: var(--dim); font-weight: 400; }
 
-/* Open Points: the history rows, with our position under the change, set off by a rule like a quotation. Resolved
-   points are quieter. */
-.rc-points .history-row { grid-template-columns: 112px minmax(0, 1fr) auto; }
-.rc-position { margin-top: 2px; padding-left: 10px; border-left: 2px solid var(--line-2); color: var(--ink-2); font-size: 13px; line-height: 1.5; white-space: pre-line; }
-.rc-resolved .history-main { opacity: 0.62; }
-.rc-resolved .history-row:hover .history-main { opacity: 1; }
-
-/* Terms Over Time: a figure a line, what it was in each draft running left to right to what it is now. */
-.rc-terms { margin: 0; padding: 0 20px 12px; list-style: none; }
-.rc-terms > li { display: grid; grid-template-columns: 16px minmax(140px, 240px) minmax(0, 1fr); gap: 10px 14px; align-items: center; padding: 10px 0; }
-.rc-terms > li + li { border-top: 1px solid var(--line); }
-.rc-term-icon { color: var(--dim); }
-.rc-term-what { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 13.5px; }
-.rc-term-lead { color: var(--dim); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rc-chain { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 2px; margin: 0; padding: 0; list-style: none; }
-.rc-chain > li { display: inline-flex; align-items: center; gap: 2px; }
-.rc-chain-arrow { flex: none; margin: 0 2px; color: var(--faint); }
-.rc-step { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: none;
-  font: inherit; text-align: left; color: var(--text); }
-button.rc-step { cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
-button.rc-step:hover { background: var(--surface); }
-button.rc-step:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.rc-value { font-size: 13.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rc-value-at { color: var(--faint); font-size: 11.5px; white-space: nowrap; }
-.rc-chain > li:not(.now) .rc-value { color: var(--dim); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--dim) 45%, transparent); }
-.rc-chain > li.now .rc-value { color: var(--ink); font-weight: 600; }
-
-/* Clauses by Round: a row a clause, a column a round (headed by the later draft's number and side), a square where the
-   round changed the clause, in the change colours; hollow where it changed no words. */
-.rc-grid-wrap { padding: 0 20px 4px; overflow-x: auto; }
-.rc-grid { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-.rc-grid th, .rc-grid td { padding: 6px 0; border-bottom: 1px solid var(--line); font-weight: 400; text-align: left; vertical-align: middle; }
-.rc-grid thead th { padding-top: 0; border-bottom-color: var(--line-2); color: var(--dim); font-size: 12px; font-weight: 500; }
-.rc-grid tbody tr:last-child > * { border-bottom: 0; }
-.rc-grid-clause { width: 1%; max-width: 260px; padding-right: 16px !important; white-space: nowrap; }
-.rc-grid-clause .details-clause { display: block; max-width: 260px; }
-.rc-grid-round { width: 40px; min-width: 40px; text-align: center !important; }
-.rc-grid thead .rc-grid-round { line-height: 1.15; }
-.rc-round-n { display: block; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.rc-round-side { display: block; min-height: 1.15em; color: var(--faint); font-size: 10.5px; font-weight: 500; }
-.rc-round-side.ours { color: var(--t-green-fg); }
-.rc-round-side.theirs { color: var(--t-orange-fg); }
-.rc-grid-touches { padding-left: 16px !important; }
-.rc-cell { display: inline-block; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: var(--c); vertical-align: middle; }
-button.rc-cell { cursor: pointer; transition: scale var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
-button.rc-cell:hover { scale: 1.18; box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); }
-button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.rc-cell.quiet { background: none; box-shadow: inset 0 0 0 1.5px var(--c); }
-.rc-cell.none { width: 4px; height: 4px; border-radius: 50%; background: var(--line-2); }
-.rc-touch { display: inline-flex; margin: 1px 4px 1px 0; padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--dim); font-size: 11.5px; white-space: nowrap; }
-.rc-touch.money, .rc-touch.time { background: var(--t-blue-bg); color: var(--t-blue-fg); }
-.rc-touch.risk, .rc-touch.obligation, .rc-touch.definition { background: var(--t-orange-bg); color: var(--t-orange-fg); }
-.rc-grid-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 20px 14px; }
-.rc-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; color: var(--dim); font-size: 12px; }
-.rc-key li { display: inline-flex; align-items: center; gap: 6px; }
-.rc-key li::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
-.rc-key li.quiet::before { background: none; box-shadow: inset 0 0 0 1.5px var(--dim); }
+/* The table. The names, then the first draft's words and the latest's side by side, then the drafts. */
+.rc-line { position: relative; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2.3fr) minmax(0, 2.3fr) 132px; gap: 6px 40px; padding: 15px 28px 15px 0; color: var(--dim); font-size: 13.5px; line-height: 1.6; }
+.rc-clause { border-bottom: 1px solid var(--line); }
+.rc-line.opens { cursor: pointer; }
+.rc-heads { white-space: nowrap; padding-block: 14px 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.rc-heads b { margin-right: 6px; color: var(--ink); font-weight: 500; }
+.rc-name { position: relative; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.rc-name button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; text-decoration: underline transparent; text-underline-offset: 4px;
+  transition: text-decoration-color var(--t-fast) var(--ease); }
+.rc-line.opens:hover .rc-name button { text-decoration-color: var(--dim); }
+.rc-name button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+/* Not yet read: a dot in the margin, and the draft's number in ink. */
+.rc-name.unread::before { content: ""; position: absolute; left: -14px; top: 0.8em; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--ink); }
+/* The document's own words are in its serif, what changed in ink and the rest grey; ours about it are in the sans. */
+.rc-words { min-width: 0; font-family: var(--serif); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; text-wrap: pretty; }
+.rc-when { display: none; font: 12.5px/1.6 var(--sans); }
+.rc-edit { display: block; max-width: 76ch; }
+.rc-edit + .rc-edit { margin-top: 8px; }
+.rc-edit b { color: var(--ink); font-weight: 400; }
+.rc-instead { display: block; font: 13.5px/1.6 var(--sans); }
+.rc-edit + .rc-instead { margin-top: 6px; }
+.rc-drafts { display: flex; flex-wrap: wrap; align-content: flex-start; margin: -3px 0 0 -8px; }
+.rc-drafts button { min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--dim); font: 13.5px/1 var(--sans); font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.rc-drafts button.unread { color: var(--ink); font-weight: 600; }
+.rc-drafts button:hover { background: var(--surface-2); color: var(--ink); }
+.rc-drafts button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.rc-chevron { position: absolute; right: 0; top: 19px; color: var(--faint); transition: rotate var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.rc-chevron.open { rotate: 180deg; }
+.rc-line.opens:hover .rc-chevron { color: var(--ink); }
+/* A point of ours, under the wording it is about. */
+.rc-points { grid-column: 2 / -1; display: grid; gap: 2px; color: var(--text); }
+.rc-point { max-width: 100ch; }
+.rc-point .text-btn { font-size: inherit; }
+/* The clause's wording in every draft, folded under its line and in line with the words over it. */
+.rc-wording { max-width: 860px; margin-left: calc(max(150px, (100cqi - 280px) / 5.6) + 40px); padding: 4px 0 24px; }
+.rc-none, .rc-foot { margin: 0; padding-top: 16px; color: var(--dim); font-size: 13.5px; }
+.rc-foot { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+@container (max-width: 1100px) {
+  .rc-line { grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) minmax(0, 2fr) 92px; column-gap: 28px; }
+  .rc-wording { margin-left: calc(max(120px, (100cqi - 204px) / 5) + 28px); }
+}
+/* Too narrow for the two side by side: the clause and its drafts on a line, what it said, then what it says. */
+@container (max-width: 760px) {
+  .rc-heads { display: none; }
+  .rc-when { display: block; }
+  .rc-line { grid-template-columns: minmax(0, 1fr) auto; }
+  .rc-words, .rc-points { grid-column: 1 / -1; }
+  .rc-drafts { grid-area: 1 / 2; }
+  .rc-wording { margin-left: 0; }
+}
 
 /* ------------------------------------------------------------------ the Desk: the page */
 /* The stage keeps the review's own layout (app.css): the panel, then the drafts. Less clear room above the page than
    Review had alone: the bar already frames it. */
-.ws-stage .review { --desk-top: 40px; --desk-bottom: 56px; }
-/* Compare's draft compared against floats over the top of the drafts, in a taller clear room above the page, and stays
-   there as the page scrolls under it (owner, 2026-12-18: off the bar, onto the page). */
-.ws-stage .review.with-against { --desk-top: 60px; }
-/* Centred on the page: half the page desk's 10px scrollbar gutter (tokens.css) left of the drafts' middle. */
-.docs-against { position: absolute; top: 14px; left: calc(50% - 5px); z-index: 4; translate: -50% 0; display: flex; }
+.ws-stage .review { --desk-top: 60px; --desk-bottom: 56px; }
+/* The same in Read, Compare and Write (the height Compare's picker needs), so the page doesn't move between them. */
+.ws-stage .editor-desk { padding-top: var(--desk-top); }
+/* Compare's draft compared against floats over the top of the drafts, in the clear room above the page, and stays there
+   as the page scrolls under it (owner, 2026-12-18: off the bar, onto the page).
+   Centred on the page: half the page desk's 10px scrollbar gutter (tokens.css) left of the drafts' middle. */
+.docs-against { position: absolute; top: 14px; left: calc(50% - 5px - var(--rail-pad, 0px) / 2); z-index: 4; translate: -50% 0; display: flex; }
 .docs-against .ws-against { box-shadow: var(--shadow-float); }
 .ws-stage .changes-panel { padding-block: 20px 16px; }
 @media (max-width: 1000px) {
@@ -406,6 +477,11 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tri-layout::before { left: 0; background: linear-gradient(to right, var(--canvas), transparent); }
 .tri-layout::after { right: 0; background: linear-gradient(to left, var(--canvas), transparent); }
 
+/* The draft's first page over its name, tilted 2deg anticlockwise (owner, 2026-12-22): the chooser's page shrinks into it.
+   Sized by the window's height, so the deck keeps its room in a short one. */
+.tri-page { flex: none; position: relative; display: block; height: clamp(56px, 13vh, 128px); margin: 4px 0 14px; border-radius: 3px; background: #fff; overflow: hidden; text-align: left; rotate: -2deg;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 6px 24px rgb(var(--shade) / calc(0.1 * var(--shade-k))); animation: rise var(--t-page) var(--ease) backwards; }
+.tri-page.flown, .tri-page .page-sheet .doc-p { animation: none; }
 .tri-head { flex: none; width: min(var(--tri-strip, 380px), 100%); text-align: center; padding: 4px 0 0; animation: rise var(--t-page) var(--ease) backwards; }
 .tri-title { margin: 0; color: var(--ink); font: 400 clamp(24px, 2.4vw, 32px)/1.15 var(--serif); letter-spacing: -0.015em; overflow-wrap: anywhere; }
 .tri-sub { margin: 6px 0 0; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -581,6 +657,13 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
    from the column's side, level with the row (TriageView sets the origin). */
 .tri-card.tri-peek.leaving { animation: settle-back var(--t-popup) var(--ease) reverse forwards; }
 .tri-peek .tri-context { display: none; }
+/* Its title looks the size of its paragraph (owner, 2026-12-22): Libre Baskerville is drawn large for its size, so it
+   is set at 0.88 of it. The deck's cards keep the large one. */
+.tri-peek .tri-card-title { font-size: calc(var(--doc-size) * 0.88); line-height: 1.35; letter-spacing: 0; }
+/* Compare's, for a section with several changes: a paragraph each, a hairline between, with more room than one has. */
+.tri-peek .tri-text.several { gap: 12px; max-height: 64vh; }
+.tri-text.several > .tri-para + .tri-para { padding-top: 12px; border-top: 1px solid var(--line); }
+.tri-peek-more { margin: 0; color: var(--dim); font-size: 13px; }
 .tri-peek-note { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13px; font-style: italic; line-height: 1.5; overflow-wrap: anywhere; }
 
 /* Everything sorted. */
@@ -604,6 +687,19 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
   .tri-card { padding: 20px 18px 16px; min-height: 300px; }
   .tri-btn { min-width: 0; }
 }
+/* Three columns, all in the window's height: a clause's text gets the room left once the draft's page, the name, the
+   card's controls and the progress have theirs (and scrolls past that), so the deck never covers the progress. A short
+   window (a laptop's) has a smaller page, a tighter card and only the keys under the progress. */
+@media (min-width: 1000.02px) {
+  .tri-deck .tri-text { max-height: clamp(72px, 100vh - 780px, 40vh); }
+}
+@media (min-width: 1000.02px) and (max-height: 900px) {
+  .tri-page { height: 72px; margin: 0 0 10px; }
+  .tri-deck .tri-card { gap: 10px; min-height: 0; padding: 18px 26px 14px; }
+  .tri-deck .tri-card-foot { padding-top: 10px; }
+  .tri-deck .tri-text { max-height: clamp(72px, 100vh - 650px, 40vh); }
+  .tri-help.dim { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .tri-card, .tri-card.out, .tri-card.back, .tri-list > li, .tri-list > li > .tri-row { animation: none; transition: none; }
 }
@@ -619,16 +715,24 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .choose-track { display: flex; min-height: 100%; will-change: translate; }
 .choose-slide { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 520px);
   justify-content: center; align-items: center; gap: clamp(32px, 6vw, 96px); padding: clamp(24px, 5vh, 56px) var(--choose-gutter) clamp(64px, 9vh, 88px); }
-.choose-main { display: flex; flex-direction: column; min-width: 0; animation: rise var(--t-popup) var(--ease) backwards; }
-.choose-eyebrow { margin: 0 0 10px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
-.choose-title { margin: 0; color: var(--ink); font: 400 clamp(30px, 3.4vw, 46px)/1.08 var(--serif); letter-spacing: -0.02em; overflow-wrap: anywhere; }
-.choose-since { margin: 12px 0 0; color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+/* All that is said of a draft comes up as one, fading in, coming clear and growing to size, and the ways in follow
+   inside it, a hair apart, barely growing and with no blur of their own (owner, 2026-12-22). It waits a moment, so it isn't lost under the view's own
+   crossfade as the page flies in. The fade is quicker than the growing, or it is full size before it can be seen. */
+.choose-main, .choose-list > li { animation: fade var(--t-popup) var(--ease) var(--at) backwards, choose-in var(--t-move) var(--ease) var(--at) backwards; }
+@keyframes choose-in { from { scale: var(--from); filter: var(--haze); } }
+.choose-main { --at: 120ms; --from: 0.95; --haze: blur(8px); display: flex; flex-direction: column; min-width: 0; }
+.choose-eyebrow { margin: 0 0 6px; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* "Draft 2" is the biggest thing on a draft, so it can be told at a glance as the drafts slide past; a click types over
+   it (Chooser.tsx). The document's own name is under it, small, in the text face (owner, 2026-12-22). */
+.choose-title { margin: 0; color: var(--ink); font: 400 clamp(44px, 4.4vw, 60px)/1.1 var(--serif); font-variant-numeric: lining-nums; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.choose-file { margin: 10px 0 0; color: var(--ink); font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.choose-since { margin: 6px 0 0; color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
 .choose-since .added, .choose-since .removed { font: 500 13.5px/1.3 var(--mono); }
 .choose-since .added { color: var(--t-green-fg); }
 .choose-since .removed { color: var(--t-red-fg); }
 .choose-label { margin-top: 32px; margin-bottom: 10px; }
 .choose-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 4px; border-radius: 16px; background: var(--surface); list-style: none; }
-.choose-list > li { animation: change-row-in var(--t-popup) var(--ease) calc(40ms + var(--i, 0) * 30ms) backwards; }
+.choose-list > li { --at: calc(200ms + var(--i, 0) * 40ms); --from: 0.98; --haze: none; }
 .choose-option { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 0; border-radius: 12px;
   background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
   transition: background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
@@ -661,11 +765,11 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 :root.ws-zoom.ws-zoom-quick::view-transition-old(root), :root.ws-zoom.ws-zoom-quick::view-transition-new(root) { animation-duration: var(--t-popup); }
 /* Between the Table and the chooser the page moves like an iPhone app opening and closing (owner, 2026-12-18): a
    critically damped spring, quick off the mark and a long settle, in place of --ease. zoom.ts `appCurve` is the same
-   curve for what scripts move with it (the Table's row); change one, change both. */
+   curve for what scripts move with it (the Table's row); change one, change both. So it does from the Record into Compare or Read. */
 :root.ws-zoom.ws-zoom-app::view-transition-group(*) { animation-timing-function: linear(0, 0.0139, 0.0495, 0.0994, 0.1582, 0.2216, 0.2867, 0.3512, 0.4137, 0.473, 0.5287, 0.5803, 0.6277, 0.6709, 0.71, 0.7453, 0.7769, 0.8052, 0.8303, 0.8525, 0.8722, 0.8896, 0.9048, 0.9182, 0.93, 0.9402, 0.9492, 0.957, 0.9638, 0.9697, 0.9748, 0.9793, 0.9831, 0.9865, 0.9894, 0.9918, 0.994, 0.9958, 0.9974, 0.9988, 1); }
 /* Opening a project, its pages spread from the pile into the Table's row, and closing it they gather back
    (owner, 2026-12-18): on --ease, quicker than the usual flight, 350ms rather than --t-flight (owner's number; no
-   token sits there). zoom.ts marks such a zoom `.ws-zoom-spread` and starts the pages 70ms apart, oldest first. */
+   token sits there). zoom.ts marks such a zoom `.ws-zoom-spread` and starts the pages 35ms apart, oldest first. */
 :root.ws-zoom.ws-zoom-spread::view-transition-group(*) { animation-duration: 350ms; animation-timing-function: var(--ease); }
 /* Picking a page on the Table, everything but that page (the rest of the row included: zoom.ts leaves the other pages
    out of the flight, `data-vt-still`) shrinks to 90% and blurs as it fades, behind the page growing into the chooser;
@@ -676,8 +780,28 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 :root.ws-zoom:is(.ws-zoom-open, .ws-zoom-close)::view-transition-new(root) { animation-duration: var(--t-flight); }
 :root.ws-zoom.ws-zoom-open::view-transition-old(root) { animation-name: ws-zoom-leave; }
 :root.ws-zoom.ws-zoom-close::view-transition-new(root) { animation-name: ws-zoom-return; }
-@keyframes ws-zoom-leave { to { opacity: 0; scale: 0.9; filter: blur(24px); } }
-@keyframes ws-zoom-return { from { opacity: 0; scale: 0.9; filter: blur(24px); } }
+/* A draft opened in Compare or Read from the Record (zoom.ts besideFront). The page's shadow is drawn here, behind its two pictures: it
+   takes over as the old one goes, and fades and draws in until the page lies on the desk. The pages above and below it
+   slide in from the top and bottom of the screen in step with it, under it, and everything goes under the bar. */
+:root.ws-zoom.ws-zoom-lands .doc-page[data-vt-front] { view-transition-class: lands; }
+/* Their own hairline edge is drawn heavier in a moving picture than on the desk, and would change the moment they land: they go
+   without it on the way, and it fades in once they are there. */
+.review:not(.editor) .doc-page { transition: box-shadow var(--t-fast) var(--ease); }
+:root.ws-zoom.ws-zoom-lands .doc-page:is([data-vt-front], [data-vt-beside]) { box-shadow: none; transition: none; }
+:root.ws-zoom.ws-zoom-lands::view-transition-image-pair(*.lands) { border-radius: 6px; animation: ws-shadow-out var(--t-flight) linear both; }
+@keyframes ws-shadow-out { 0% { box-shadow: none; } 25% { box-shadow: var(--vt-shadow, none); animation-timing-function: var(--ease); } 100% { box-shadow: none; } }
+:root.ws-zoom.ws-zoom-lands::view-transition-group(*.lands) { z-index: 1; }
+/* Compare's draft compared against floats over the pages here too, as it does once they have landed. */
+:root.ws-zoom.ws-zoom-lands .docs-against { view-transition-name: ws-against; }
+:root.ws-zoom.ws-zoom-lands::view-transition-group(ws-against) { z-index: 1; }
+:root.ws-zoom.ws-zoom-lands::view-transition-group(ws-bar) { z-index: 2; }
+:root.ws-zoom.ws-zoom-lands::view-transition-group(*.above) { animation-name: ws-from-top; animation-fill-mode: both; }
+:root.ws-zoom.ws-zoom-lands::view-transition-group(*.below) { animation-name: ws-from-bottom; animation-fill-mode: both; }
+:root.ws-zoom.ws-zoom-lands::view-transition-new(*.above), :root.ws-zoom.ws-zoom-lands::view-transition-new(*.below) { animation: none; }
+@keyframes ws-from-top { from { translate: 0 calc(-1 * var(--vt-above, 0px)); } }
+@keyframes ws-from-bottom { from { translate: 0 var(--vt-below, 0px); } }
+@keyframes ws-zoom-leave { to { opacity: 0; scale: 0.9; filter: blur(var(--zoom-blur, 24px)); } }
+@keyframes ws-zoom-return { from { opacity: 0; scale: 0.9; filter: blur(var(--zoom-blur, 24px)); } }
 /* The arrows either side: big, bare, with stems. Each is a strip the full height of the chooser and as wide as the
    draft's margin (--choose-gutter, the slide's side padding), so anywhere beside the draft steps to the next; the mark
    sits where it always has. Pointed at (or focused from the keyboard), each names the draft it goes to beside it, on
@@ -700,7 +824,9 @@ button.rc-cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .choose-arrow.next .choose-arrow-name { right: calc(100% + 4px); --from: 8px; align-items: flex-end; text-align: right; }
 .choose-arrow:is(:hover, :focus-visible) .choose-arrow-name { opacity: 1; translate: 0 -50%; }
 .choose-arrow-when { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
-.choose-arrow-title { color: var(--ink); font: 400 18px/1.2 var(--serif); }
+/* A name typed for a draft can be long: it wraps in the room between the arrow and the drafts, three lines at most. */
+.choose-arrow-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere;
+  max-width: clamp(104px, (100vw - 1176px) / 2 - 96px, 260px); color: var(--ink); font: 400 18px/1.2 var(--serif); }
 /* The dots along the foot, one per draft; the one in front a longer bar. Pointed at, a dot's draft shows on the dark card
    trailing the pointer (Chooser.tsx DotTip, app.css .timeline-tip). */
 .choose-dots { position: absolute; left: 50%; bottom: clamp(16px, 3vh, 28px); z-index: 2; display: flex; align-items: center; translate: -50% 0;
