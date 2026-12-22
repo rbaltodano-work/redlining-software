@@ -6,6 +6,7 @@
 // that fly"). Straight there without the API or under reduce-motion.
 
 import { flushSync } from 'react-dom';
+import { clearThumbs, followFlight } from './workspace/thumbBlur.ts';
 
 /**
  * Runs `update`, the state change that switches views, with the draft pages flying between them. `update` is told
@@ -19,7 +20,10 @@ export function flyPages(update: (flying: boolean) => void): Promise<void> | nul
   }
   const root = document.documentElement;
   root.classList.add('page-flight');
+  clearThumbs();
   // Rendered at once: the pages scale and paginate in layout effects, so the new view is complete for its capture.
   const t = document.startViewTransition(() => flushSync(() => update(true)));
+  // They smear as they go, as every page that flies does.
+  t.ready.then(() => followFlight(t), () => {});
   return t.finished.finally(() => root.classList.remove('page-flight'));
 }

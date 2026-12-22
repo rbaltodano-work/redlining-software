@@ -8,10 +8,12 @@ export interface Settings {
   theme: Theme;
   /** Off: documents stay white paper with black ink in dark mode too. */
   docDark: boolean;
+  /** The name on the viewer's comments; empty until the first one asks for it. */
+  author: string;
 }
 
 const KEY = 'redline.settings.v1';
-const DEFAULTS: Settings = { theme: 'system', docDark: false };
+const DEFAULTS: Settings = { theme: 'system', docDark: false, author: '' };
 
 function read(): Settings {
   try {
@@ -19,6 +21,7 @@ function read(): Settings {
     return {
       theme: v?.theme === 'light' || v?.theme === 'dark' ? v.theme : 'system',
       docDark: v?.docDark === true,
+      author: typeof v?.author === 'string' ? v.author : '',
     };
   } catch {
     return DEFAULTS;
@@ -48,6 +51,7 @@ export function useSettings() {
     } catch {
       // Blocked storage: the choice holds until the tab closes.
     }
+    if (next.theme === settings.theme && next.docDark === settings.docDark) return;
     const root = document.documentElement;
     root.classList.add('theme-fade');
     apply(next);

@@ -32,6 +32,10 @@ export interface Anchor {
   index: number;
   text: string;
   offset: number;
+  /** The desk was scrolled to its very top: the next one opens at its top too, whatever it adds or leaves out below. */
+  top?: boolean;
+  /** Come for this paragraph in particular (a clause opened from the Record): it opens in the middle of the desk, lit. */
+  found?: boolean;
 }
 
 /** How far apart the panel's sections leave, one after another (app.css .review.leaving). */
@@ -64,6 +68,9 @@ export function useLeave(): [boolean, (then: () => void) => void] {
 
 /** Where a desk's reader is: a third of the way down, as Review's focus line. */
 export const READING_LINE = 0.3;
+
+/** Whether a desk is scrolled to its very top (Anchor's `top`). */
+export const atTop = (desk: HTMLElement) => desk.scrollTop <= 1;
 
 /** The paragraph an anchor names among `texts`: the one with its text nearest its index, else the one at its index. */
 export function findAnchor(texts: string[], anchor: Anchor): number {

@@ -1,22 +1,25 @@
-// A project's Review tab. The list of changes stays on the left, one at a time. On the right, the drafts: stacked, the
-// revised draft marked up and lying on top of the original (its corner showing), or side by side. The primary button
-// is always the next step: "Next change" while there are changes left, then "Add next draft". Clicking the corner of
-// the page beneath lays the two drafts side by side, beside the list; Escape stacks them again. The top page is left
-// to reading and selecting text. J and K step through from anywhere.
-import { summarizeChanges, type Block } from '@redline/diff-core';
-import { ChevronUp, FilePlus, PenLine } from 'lucide-react';
+// A project's Review tab. The changed sections are listed on the left (SectionList.tsx), one change open at a time. On
+// the right, the drafts: stacked, the revised draft marked up and lying on top of the original (its corner showing), or side
+// by side. The primary button is always the next step: "Next change" while there are changes left, then "Add next
+// draft". Clicking the corner of the page beneath lays the two drafts side by side, beside the list; Escape stacks them
+// again. The top page is left to reading and selecting text. J and K step through from anywhere.
+import { changesBySection, type Block } from '@redline/diff-core';
+import { ChevronUp, FilePlus, ListChecks, PenLine } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import type { DocView, Run } from '../model.ts';
-import { ALL_KINDS, ChangeItem, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
-import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor, type LensRef } from './SidePanel.tsx';
+import { PanelHead, READING_LINE, atTop, findAnchor, useLeave, type Anchor, type LensRef } from './SidePanel.tsx';
 import { Notice, formatCount, plural } from './ui.tsx';
 import { PageSheet } from './DraftPage.tsx';
+import type { EditComments } from './Comments.tsx';
 import { ExportMenu } from './ExportMenu.tsx';
+import { SectionRow, sectionWords } from './SectionList.tsx';
 import { SideBySideView, StackView, type Focus } from './Viewers.tsx';
 import { blockTops } from './Pages.tsx';
 import { RevealContext, revealDelay, type Reveal } from './RedlineView.tsx';
+import { ChangePeeks } from './workspace/ChangePeek.tsx';
 import { useFlown } from './workspace/zoom.ts';
-import { isPhone, showPageOnPhone } from '../breakpoints.ts';
+import { isPhone, showPageOnPhone, usePhone } from '../breakpoints.ts';
+import { BarMenu } from './BarMenu.tsx';
 
 /** The changes' entrance: after the pages are in, one change every STEP ms (closer together for many, so all are in
  * within SPAN), each drawn in on the page as its row appears in the list. */
@@ -39,6 +42,7 @@ export function ReviewPage({
   numbers,
   arriving = false,
   picker,
+  onComments,
 }: {
   run: Run;
   docView: DocView;
@@ -66,17 +70,17 @@ export function ReviewPage({
   arriving?: boolean;
   /** On the Desk: the draft compared against, which can be changed, shown above the page. */
   picker?: ReactNode;
+  /** Changes the revised draft's comments. */
+  onComments: EditComments;
 }) {
   const { redline, original, revised } = run;
-  const summaries = useMemo(() => summarizeChanges(redline), [redline]);
+  const sections = useMemo(() => changesBySection(redline), [redline]);
+  const summaries = useMemo(() => sections.flatMap((s) => s.changes), [sections]);
+  // The section with the most words changed sets the length of a full bar.
+  const most = useMemo(() => Math.max(0, ...sections.map((s) => sectionWords(s.changes)).map((n) => n.added + n.removed)), [sections]);
   const seen = useMemo(() => new Set(run.seen), [run.seen]);
   // Flagged in Triage, to read properly here.
   const flags = useMemo(() => new Map((run.triage ?? []).filter((m) => m.mark === 'flag').map((m) => [m.block, m])), [run.triage]);
-  const [shown, setShown] = useState<Record<Kind, boolean>>(ALL_KINDS);
-  // Edits that changed no words (spacing, quotes, a clause number, formatting), hidden from the list when asked.
-  const [noiseHidden, setNoiseHidden] = useState(false);
-  const isShown = (s: (typeof summaries)[number]) => shown[s.kind] && !(noiseHidden && s.noise);
-  const visible = summaries.filter(isShown);
   // Opened by the pages flying in (from Compare): the changes start drawing a little later.
   const zoomed = useFlown();
   const [flown] = useState(arriving || zoomed);
@@ -107,10 +111,12 @@ export function ReviewPage({
       ),
     [redline],
   );
+  const paragraphOf = useMemo(() => new Map(paragraphs.map((p) => [p.block, p.index])), [paragraphs]);
+  const comments = { paragraphs: run.revised.doc.paragraphs, paragraphOf, onEdit: onComments };
   const [focus, setFocus] = useState<Focus | null>(() => {
     if (handoff && paragraphs.length > 0) {
       const p = paragraphs[findAnchor(paragraphs.map((q) => q.text), handoff)]!;
-      return { block: p.block, nonce: 0, instant: true, offset: handoff.offset };
+      return { block: p.block, nonce: 0, instant: true, offset: handoff.offset, top: handoff.top, found: handoff.found };
     }
     return run.at === null ? null : { block: run.at, nonce: 0 };
   });
@@ -140,11 +146,11 @@ export function ReviewPage({
     setFocus((f) => ({ block, nonce: (f?.nonce ?? 0) + 1 }));
   }, [arriving]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const index = visible.findIndex((s) => s.block === run.at);
-  const firstUnseen = visible.find((s) => !seen.has(s.block));
+  const index = summaries.findIndex((s) => s.block === run.at);
+  const firstUnseen = summaries.find((s) => !seen.has(s.block));
   // After the last change in the list, "next" goes back to the first one not yet seen.
-  const nextChange = index >= 0 && index < visible.length - 1 ? visible[index + 1] : index < 0 ? visible[0] : firstUnseen;
-  const prevChange = index > 0 ? visible[index - 1] : undefined;
+  const nextChange = index >= 0 && index < summaries.length - 1 ? summaries[index + 1] : index < 0 ? summaries[0] : firstUnseen;
+  const prevChange = index > 0 ? summaries[index - 1] : undefined;
 
   // The paragraph at the reading line of the revised draft's desk, for the editor to open at.
   const docsRef = useRef<HTMLElement>(null);
@@ -160,7 +166,7 @@ export function ReviewPage({
       if (!at || top <= line) at = { p, top };
       if (top > line) break;
     }
-    return at && { index: at.p.index, text: at.p.text, offset: at.top - desk.scrollTop };
+    return at && { index: at.p.index, text: at.p.text, offset: at.top - desk.scrollTop, top: atTop(desk) };
   }
   // To Edit: the panel's sections and the floating button leave first, then the editor comes in where the reader is.
   const [leaving, leave] = useLeave();
@@ -226,7 +232,28 @@ export function ReviewPage({
     listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [run.at]);
 
-  const position = index >= 0 ? `${formatCount(index + 1)} of ${formatCount(visible.length)}` : plural(visible.length, 'change');
+  const position = index >= 0 ? `${formatCount(index + 1)} of ${formatCount(summaries.length)}` : plural(summaries.length, 'change');
+  // On a phone the changes are a menu from the bottom bar (BarMenu), with the ring and the place in them at its top,
+  // rather than a list to scroll past above the page (owner, 2026-12-22).
+  const phone = usePhone();
+  const where = (
+    <>
+      {summaries.length > 0 && index >= 0 && <ProgressRing value={(index + 1) / summaries.length} />}
+      {summaries.length > 0 && <span aria-label={index >= 0 ? `Change ${position}` : undefined}>{position}</span>}
+    </>
+  );
+  const list = (onOpen: (block: number) => void, ref?: typeof listRef) => (
+    <ol className="changes-list side-list sec-list" ref={ref} aria-label="Changed sections">
+      {sections.map((s) => {
+        const first = s.changes[0]!.block;
+        return (
+          <RevealItem key={first} reveal={reveal} at={reveal.delays.get(redline.blocks[first]!) ?? 0}>
+            <SectionRow section={s} blocks={redline.blocks} most={most} current={run.at} seen={seen} flags={flags} onOpen={onOpen} />
+          </RevealItem>
+        );
+      })}
+    </ol>
+  );
 
   return (
     <div className={['review', flewIn && 'flown', quiet && 'quiet', leaving && 'leaving', picker && 'with-against'].filter(Boolean).join(' ')}>
@@ -236,25 +263,20 @@ export function ReviewPage({
             back={back}
             title={<h1 className="side-title">{revised.name}</h1>}
             sub={
-              numbers ? (
-                <>Compared with Draft {formatCount(numbers.original)}</>
-              ) : (
-                <>Compared with {original.name}</>
-              )
+              <>
+                {summaries.length > 0 && (
+                  <span className="side-total">
+                    <span className="added">+{formatCount(redline.stats.wordsInserted)}</span>
+                    <span className="removed">−{formatCount(redline.stats.wordsDeleted)}</span> words
+                  </span>
+                )}
+                <span>Compared with {numbers ? `Draft ${formatCount(numbers.original)}` : original.name}</span>
+              </>
             }
             actions={<ExportMenu run={run} />}
             mode={leaving ? 'edit' : 'review'}
             onMode={lens ? undefined : (m) => m === 'edit' && newDraft()}
           />
-          {summaries.length > 0 && (
-            <section className="side-section">
-              <KindFilter summaries={summaries} shown={shown} onShown={setShown} noise={{ hidden: noiseHidden, onHidden: setNoiseHidden }} />
-            </section>
-          )}
-          <h2 className="side-label side-label-list">
-            Changes <span className="side-count">{formatCount(summaries.length)}</span>
-          </h2>
-
           {summaries.length === 0 ? (
             <div className="changes-empty">
               <Notice kind="ok" lead="No differences.">
@@ -262,24 +284,33 @@ export function ReviewPage({
               </Notice>
             </div>
           ) : (
-            <>
-              <ol className={visible.length === 0 ? 'changes-list side-list empty' : 'changes-list side-list'} ref={listRef}>
-                {summaries.map((s) => (
-                  <RevealItem key={s.block} reveal={reveal} at={reveal.delays.get(redline.blocks[s.block]!) ?? 0} hidden={!isShown(s)}>
-                    <ChangeRow s={s} current={s.block === run.at} seen={seen.has(s.block)} flag={flags.get(s.block)} onOpen={() => openHere(s.block)} />
-                  </RevealItem>
-                ))}
-              </ol>
-              {visible.length === 0 && <p className="changes-empty filtered dim">No changes of the kinds selected.</p>}
-            </>
+            !phone && (
+              <ChangePeeks run={run} flags={flags} off={leaving}>
+                {list(openHere, listRef)}
+              </ChangePeeks>
+            )
           )}
 
           <div className="changes-foot side-foot">
             <div className="changes-nav">
-              <span className="changes-pos">
-                {summaries.length > 0 && index >= 0 && <ProgressRing value={(index + 1) / visible.length} />}
-                {summaries.length > 0 && <span aria-label={index >= 0 ? `Change ${position}` : undefined}>{position}</span>}
-              </span>
+              {phone && summaries.length > 0 ? (
+                <BarMenu
+                  icon={<ListChecks size={16} strokeWidth={1.7} aria-hidden="true" />}
+                  label="Changes"
+                  count={summaries.length}
+                  head={<span className="changes-pos">{where}</span>}
+                  className="review-change-menu"
+                >
+                  {(close) =>
+                    list((block) => {
+                      openHere(block);
+                      close();
+                    })
+                  }
+                </BarMenu>
+              ) : (
+                <span className="changes-pos">{where}</span>
+              )}
               {summaries.length > 0 && (
                 <button
                   className="icon-btn"
@@ -291,14 +322,14 @@ export function ReviewPage({
                   <ChevronUp size={16} strokeWidth={1.7} aria-hidden="true" />
                 </button>
               )}
-              {summaries.length === 0 || (allReviewed && index === visible.length - 1) ? (
+              {summaries.length === 0 || (allReviewed && index === summaries.length - 1) ? (
                 <button className="btn primary" onClick={onCompareNext}>
                   <FilePlus size={15} strokeWidth={1.7} aria-hidden="true" />
                   Add next draft
                 </button>
               ) : (
                 <button className="btn primary" onClick={go.current.next} disabled={!nextChange}>
-                  {index === visible.length - 1 ? 'Next unreviewed' : 'Next change'}
+                  {index === summaries.length - 1 ? 'Next unreviewed' : 'Next change'}
                   <kbd aria-hidden="true">J</kbd>
                 </button>
               )}
@@ -316,6 +347,7 @@ export function ReviewPage({
               focus={arriving ? null : focus}
               current={run.at}
               onPick={(b) => open(b, false)}
+              comments={comments}
             />
           ) : (
             <StackView
@@ -325,6 +357,7 @@ export function ReviewPage({
               focus={arriving ? null : focus}
               current={run.at}
               onPick={(b) => open(b, false)}
+              comments={comments}
             />
           )}
           {/* Over the top of the page, staying there as the page scrolls under it. */}
@@ -345,15 +378,10 @@ export function ReviewPage({
 
 /** A row of the list, sliding 8px in from the left `at` ms after Review opened (app.css change-row-in). The delay is
  * set once, when the row appears: rewritten on a later render, it would count from the animation's start and bring
- * every row still waiting in at once. A row a filter hides stays, folded away (ChangeItem); one shown again in a list
- * that reopens is past its time and appears at once. */
-function RevealItem({ reveal, at, hidden, children }: { reveal: Reveal; at: number; hidden: boolean; children: ReactNode }) {
+ * every row still waiting in at once. */
+function RevealItem({ reveal, at, children }: { reveal: Reveal; at: number; children: ReactNode }) {
   const [delay] = useState(() => revealDelay(reveal, at));
-  return (
-    <ChangeItem hidden={hidden} style={{ animationDelay: delay }}>
-      {children}
-    </ChangeItem>
-  );
+  return <li style={{ animationDelay: delay }}>{children}</li>;
 }
 
 /** How far through the list: a small ring that fills clockwise from the top. */

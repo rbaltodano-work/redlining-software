@@ -276,7 +276,7 @@ export const ProjectDetails = memo(function ProjectDetails({
 
       <ReopenedPoints project={project} docs={docs} redlines={redlines} onOpen={openRound} />
       <SearchDrafts project={project} docs={docs} redlines={redlines} onOpen={openRound} />
-      <WhoWroteWhat project={project} docs={docs} redlines={redlines} onOpen={openRound} onRestore={onRestore} />
+      <WhoWroteWhat project={project} docs={docs} redlines={redlines} onRestore={onRestore} />
       <DraftSides project={project} onSetDraft={onSetDraft} />
     </>
   );

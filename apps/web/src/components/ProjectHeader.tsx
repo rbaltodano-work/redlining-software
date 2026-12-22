@@ -8,8 +8,22 @@ export type ProjectTab = 'home' | 'review';
 /**
  * The project's name, in Title Case, typed into in place: a click puts the caret in the heading itself, with no box
  * around it. Enter or leaving it saves (in Title Case); Escape puts it back. Empty, it reads "New Project".
+ * The chooser names a draft with it too: `fallback` is then the name it goes back to when emptied.
  */
-export function EditableName({ name, onRename }: { name: string; onRename: (name: string) => void }) {
+export function EditableName({
+  name,
+  onRename,
+  label = 'Project name',
+  fallback = '',
+  onKeyLeave,
+}: {
+  name: string;
+  onRename: (name: string) => void;
+  label?: string;
+  fallback?: string;
+  /** Left with Enter or Escape, rather than by clicking away. */
+  onKeyLeave?: () => void;
+}) {
   const ref = useRef<HTMLSpanElement>(null);
   const shown = titleCase(name);
   // The text is the element's own while it's typed into; from outside, it's set only when not focused.
@@ -20,7 +34,7 @@ export function EditableName({ name, onRename }: { name: string; onRename: (name
   function commit() {
     const el = ref.current;
     if (!el) return;
-    const v = titleCase((el.textContent ?? '').replace(/\s+/g, ' ').trim());
+    const v = titleCase((el.textContent ?? '').replace(/\s+/g, ' ').trim()) || fallback;
     show(el, v);
     if (v !== shown) onRename(v);
   }
@@ -31,8 +45,8 @@ export function EditableName({ name, onRename }: { name: string; onRename: (name
       contentEditable="plaintext-only"
       suppressContentEditableWarning
       role="textbox"
-      aria-label="Project name"
-      data-placeholder="New Project"
+      aria-label={label}
+      data-placeholder={fallback || 'New Project'}
       spellCheck={false}
       onInput={(e) => mark(e.currentTarget)}
       onBlur={commit}
@@ -40,9 +54,11 @@ export function EditableName({ name, onRename }: { name: string; onRename: (name
         if (e.key === 'Enter') {
           e.preventDefault();
           leave(e.currentTarget);
+          onKeyLeave?.();
         } else if (e.key === 'Escape') {
           show(e.currentTarget, shown);
           leave(e.currentTarget);
+          onKeyLeave?.();
         }
       }}
     />

@@ -35,6 +35,17 @@ export function showPageOnPhone(page: Element | null | undefined) {
   if (Math.abs(top - screen.scrollTop) > 1) screen.scrollTo({ top, behavior: still ? 'auto' : 'smooth' });
 }
 
+/** Up to here the panel is above the page and there is no room beside it. */
+const narrowList = typeof window === 'undefined' ? null : window.matchMedia('(max-width: 1000px)');
+const subscribeNarrow = (then: () => void) => {
+  narrowList?.addEventListener('change', then);
+  return () => narrowList?.removeEventListener('change', then);
+};
+/** Whether the window is a tablet's width or less now, following it as it changes. */
+export function useNarrow(): boolean {
+  return useSyncExternalStore(subscribeNarrow, () => narrowList?.matches ?? false, () => false);
+}
+
 /** Whether the window is phone-width now; follows it as it changes (a phone turned, a window resized). */
 export function usePhone(): boolean {
   return useSyncExternalStore(subscribe, () => phoneList?.matches ?? false, () => false);

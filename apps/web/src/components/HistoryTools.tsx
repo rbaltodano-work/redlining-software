@@ -16,7 +16,7 @@ import {
   type Version,
 } from '@redline/diff-core';
 import { ArrowRight, ChevronDown, Flag, RotateCcw, Search } from 'lucide-react';
-import { useDeferredValue, useMemo, useState, type CSSProperties } from 'react';
+import { useDeferredValue, useMemo, useState, type CSSProperties, type MouseEvent } from 'react';
 import { MILESTONES, formatDay, sideLabel, type DraftSide, type Project, type ProjectDraft } from '../model.ts';
 import { shortName } from './TimelinePage.tsx';
 import { Segmented, formatCount, plural } from './ui.tsx';
@@ -32,12 +32,18 @@ interface HistoryProps {
 
 const useNames = (project: Project) => (d: ProjectDraft | undefined) => (d ? shortName(d.name, project.name) : '');
 
-/** "Draft 3 (Them)": a draft's name, with its side once known. */
-function DraftRef({ draft, name }: { draft: ProjectDraft | undefined; name: string }) {
+/** "Draft 3 (Them)": a draft's name, with its side once known. With `onOpenAt`, the name opens it. */
+function DraftRef({ draft, name, onOpenAt }: { draft: ProjectDraft | undefined; name: string; onOpenAt?: () => void }) {
   const side = sideLabel(draft?.side);
   return (
     <span className="history-draft">
-      {name}
+      {onOpenAt ? (
+        <button type="button" className="history-read" onClick={onOpenAt}>
+          {name}
+        </button>
+      ) : (
+        name
+      )}
       {side && <span className={`side-tag ${draft!.side}`}>{side}</span>}
     </span>
   );
@@ -320,9 +326,8 @@ export function WhoWroteWhat({
   project,
   docs,
   redlines,
-  onOpen,
   onRestore,
-}: HistoryProps & {
+}: Omit<HistoryProps, 'onOpen'> & {
   /** Opens the editor on the latest draft with one paragraph's wording put back as an earlier draft had it. */
   onRestore: (paragraph: number, text: string) => void;
 }) {
@@ -407,7 +412,7 @@ export function WhoWroteWhat({
                 <span className="blame-edits">{p.edits > 0 ? plural(p.edits, 'round') : ''}</span>
                 <ChevronDown className="blame-chevron" size={15} strokeWidth={1.7} aria-hidden="true" />
               </button>
-              {isOpen && <ClauseHistory project={project} docs={docs} redlines={redlines} paragraph={p.paragraph} onOpen={onOpen} onRestore={onRestore} />}
+              {isOpen && <ClauseHistory project={project} docs={docs} redlines={redlines} paragraph={p.paragraph} onRestore={onRestore} />}
             </li>
           );
         })}
@@ -432,16 +437,20 @@ const CHANGE_LABEL: Record<Version['change'], string> = {
   same: 'Unchanged',
 };
 
+/** Opens a draft at one of its paragraphs: its index, its text, and its change since the draft before, if it has one. */
+export type OpenDraftAt = (draft: ProjectDraft, at: { index: number; text: string; block?: number }) => void;
+
 /** One clause in every draft it is in, oldest first: each change marked against the draft before. Runs of drafts that
- * left it alone are one line. Any wording other than the latest's can be put back. */
-function ClauseHistory({
+ * left it alone are one line. Any wording other than the latest's can be put back. With `onOpenAt`, each opens its draft
+ * there, and on the Record brings its page out of the pile while pointed at (`data-draft-ref`, workspace/reach.ts). */
+export function ClauseHistory({
   project,
   docs,
   redlines,
   paragraph,
-  onOpen,
+  onOpenAt,
   onRestore,
-}: HistoryProps & { paragraph: number; onRestore: (paragraph: number, text: string) => void }) {
+}: Omit<HistoryProps, 'onOpen'> & { paragraph: number; onOpenAt?: OpenDraftAt; onRestore: (paragraph: number, text: string) => void }) {
   const name = useNames(project);
   const versions = useMemo(() => paragraphHistory(docs, redlines, paragraph), [docs, redlines, paragraph]);
   const now = versions.at(-1)?.text ?? '';
@@ -456,23 +465,23 @@ function ClauseHistory({
     <ol className="clause-history" aria-label="This clause in every draft">
       {groups.map(({ v, prev, same }) => {
         const d = project.drafts[v.draft];
+        const read = onOpenAt && d && (() => onOpenAt(d, { index: v.paragraph, text: v.text, block: v.block }));
+        // All of it opens the draft, for the pointer; its name is the button. Words being selected don't.
+        const press = (e: MouseEvent) => {
+          if (!(e.target as Element).closest('button') && !window.getSelection()?.toString()) read?.();
+        };
         const latest = v.draft === docs.length - 1 || same.some((s) => s.draft === docs.length - 1);
         return (
-          <li key={v.draft} className={`clause-version ${v.change}`} style={{ '--n': v.draft } as CSSProperties}>
+          <li key={v.draft} className={`clause-version ${v.change}${read ? ' opens' : ''}`} data-draft-ref={read && d.id} onClick={press} style={{ '--n': v.draft } as CSSProperties}>
             <div className="clause-version-head">
               <span className="clause-version-dot" aria-hidden="true" />
-              <DraftRef draft={d} name={name(d)} />
+              <DraftRef draft={d} name={name(d)} onOpenAt={read} />
               <span className="history-meta">
                 {d && formatDay(d.date.iso)} · {CHANGE_LABEL[v.change]}
                 {same.length > 0 && `, then unchanged in ${same.map((s) => name(project.drafts[s.draft])).join(', ')}`}
               </span>
               {d?.milestone && <span className="mini-tag">{d.milestone}</span>}
               <span className="clause-version-actions">
-                {v.block !== undefined && (
-                  <button className="text-btn" onClick={() => onOpen(v.draft - 1, v.block!)}>
-                    Open in Review
-                  </button>
-                )}
                 {latest ? (
                   <span className="mini-tag">Now</span>
                 ) : (

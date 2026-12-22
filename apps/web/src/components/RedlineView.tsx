@@ -74,7 +74,7 @@ function useStart(reveal: Reveal | null, block: Block, part: string) {
 /** Text with character formatting, as spans (app.css "fmt"): bold, italic and underline as classes; a run's own font
  * and size inline; its colour as --run-color (class "c"), which inserted and deleted text leave for the redline's. */
 type Part = { text: string; runs?: TextRun[] };
-const fmtClass = (r: TextRun) => [r.bold && 'b', r.italic && 'i', r.underline && 'u', r.color && 'c'].filter(Boolean).join(' ');
+const fmtClass = (r: TextRun) => [r.bold && 'b', r.italic && 'i', r.underline && 'u', r.strike && 's', r.color && 'c'].filter(Boolean).join(' ');
 export function runStyle(r: TextRun): CSSProperties | undefined {
   if (!r.font && !r.sizePt && !r.color) return undefined;
   return {
@@ -122,13 +122,15 @@ function Mark({ kind, part, block, partKey }: { kind: 'insert' | 'delete'; part:
   const [ref, start] = useStart(animated ? reveal : null, block, partKey);
   const { text } = part;
   const [, lead, core, trail] = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
-  if (!core) return <>{text}</>;
+  // Spaces taken out are drawn as plain ones, but are no part of the draft (pageText.ts).
+  const gap = (s: string | undefined) => (s && kind === 'delete' ? <span data-gone="">{s}</span> : s);
+  if (!core) return <>{gap(text)}</>;
   const coreRuns = sliceRuns(runsOf(part), lead!.length, lead!.length + core.length);
   const inner = <Styled part={{ text: core, runs: part.runs && coreRuns }} />;
   if (!animated) {
     const cls = moved ? 'moved' : undefined;
     const mark: ReactNode = kind === 'insert' ? <ins className={cls}>{inner}</ins> : <del className={cls}>{inner}</del>;
-    return <>{lead}{mark}{trail}</>;
+    return <>{gap(lead)}{mark}{gap(trail)}</>;
   }
   // Words, each in its run's formatting, numbered for their turn to come in.
   let w = 0;
@@ -155,7 +157,7 @@ function Mark({ kind, part, block, partKey }: { kind: 'insert' | 'delete'; part:
     ) : (
       <del ref={ref} className={className} style={style}>{inner}</del>
     );
-  return <>{lead}{mark}{trail}</>;
+  return <>{gap(lead)}{mark}{gap(trail)}</>;
 }
 
 /** Inline: both drafts in one text. */

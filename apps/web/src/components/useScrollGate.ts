@@ -8,6 +8,8 @@
 // with the same reveal) and stops; crossing back takes a new scroll from that top. Going back lands where the first
 // section rests: its foot at the bottom of the scroller (its top, when it fits).
 import { useEffect, useRef, type RefObject } from 'react';
+import { isLite, keptUp, struggled } from './workspace/effects.ts';
+import { frameCheck } from './workspace/frameCheck.ts';
 
 /**
  * The feel:
@@ -33,6 +35,13 @@ const GATE = {
   bounceStiffness: 250, bounceDamping: 1, bounceMax: 6000, coast: 0.35, flingMin: 160,
 } as const;
 
+/** How far out: fully, a part is at this share of its size and blurred this much (px). */
+export const VEIL = { scale: 0.75, blur: 24 };
+/** What the reveal has the parts it brings in look like just now, as style values ('' where there is nothing to it). */
+export interface Look { opacity: string; filter: string; scale: string }
+/** Where a part scales about, as its transform-origin: the middle of the screen's foot, the same point for every part. */
+export type Aim = (part: HTMLElement) => string;
+
 export function useScrollGate(
   scroller: RefObject<HTMLElement | null>,
   first: RefObject<HTMLElement | null>,
@@ -41,8 +50,14 @@ export function useScrollGate(
   /** Back on the first screen (a glide up has landed): the next section can play its entrance again next time. */
   onReturn?: () => void,
   /** Every frame the reveal changes: how far over to the next section the page is (0 to 1, the push included), and
-   * the scroller's scrollTop, and where the page rests on the next section (its scrollTop there). */
-  onReveal?: (p: number, top: number, rest: number) => void,
+   * the scroller's scrollTop, where the page rests on the next section (its scrollTop there), and how the parts of it
+   * that come in with the reveal look and what they scale about, for one that does so only at times. */
+  onReveal?: (p: number, top: number, rest: number, look: Look, aim: Aim) => void,
+  /** The parts of the next section that come in with the reveal, where that isn't all of it. They scale as one, about
+   * the middle of the screen's foot; a whole section scales about its own transform-origin. */
+  veiled?: readonly RefObject<HTMLElement | null>[],
+  /** Going over, either way, as it sets off: whether to the next section, and the scrollTop it is gliding to. */
+  onTurn?: (down: boolean, to: number) => void,
 ) {
   const pass = useRef(onPass);
   pass.current = onPass;
@@ -50,9 +65,14 @@ export function useScrollGate(
   ret.current = onReturn;
   const revealed = useRef(onReveal);
   revealed.current = onReveal;
+  const veils = useRef(veiled);
+  veils.current = veiled;
+  const turned = useRef(onTurn);
+  turned.current = onTurn;
   const gliding = useRef(false);
   const glideRef = useRef<((to: number) => void) | null>(null);
   const backRef = useRef<(() => void) | null>(null);
+  const landRef = useRef<((past: number) => void) | null>(null);
   const restRef = useRef(0); // where the page rests on the next section
 
   useEffect(() => {
@@ -73,12 +93,32 @@ export function useScrollGate(
     // screen's foot at the bottom (its top, when it fits); `b`, the next section's top at the top.
     let a = 0;
     let b = 0;
+    let width = 0; // the scroller's own size
+    let height = 0;
     const measure = () => {
+      width = el.clientWidth;
+      height = el.clientHeight;
+      places.clear();
       const f = first.current;
       a = Math.max(0, (f ? f.offsetTop + f.offsetHeight : 0) - el.clientHeight);
       // Less the section's scroll-margin-top, so it can rest a little way down (clear of anything floating above).
       const n = next.current;
       b = n ? Math.max(a, n.offsetTop - (parseFloat(getComputedStyle(n).scrollMarginTop) || 0)) : 0;
+    };
+    // Where each part that scales lies in the scroller, without its transforms. Read once as the reveal sets off, not
+    // every frame, and not from deep in the next section, where a sticky part is further down than it will be.
+    const places = new Map<HTMLElement, { x: number; y: number }>();
+    const placeOf = (part: HTMLElement) => {
+      let at = places.get(part);
+      if (!at) {
+        at = { x: 0, y: 0 };
+        for (let p: Element | null = part; p instanceof HTMLElement && p !== el; p = p.offsetParent) {
+          at.x += p.offsetLeft;
+          at.y += p.offsetTop;
+        }
+        places.set(part, at);
+      }
+      return at;
     };
     measure();
     const sizes = new ResizeObserver(() => {
@@ -93,7 +133,7 @@ export function useScrollGate(
 
     // Styles are written only when they change: an unchanged write still costs the browser a restyle.
     const written = new WeakMap<HTMLElement, Record<string, string>>();
-    const put = (part: HTMLElement, prop: 'translate' | 'scale' | 'opacity' | 'filter', value: string) => {
+    const put = (part: HTMLElement, prop: 'translate' | 'scale' | 'opacity' | 'filter' | 'transformOrigin', value: string) => {
       let w = written.get(part);
       if (!w) written.set(part, (w = {}));
       if (w[prop] === value) return;
@@ -101,30 +141,31 @@ export function useScrollGate(
       part.style[prop] = value;
     };
 
+    /** What the reveal fades: the next section, or the parts of it named. */
+    const fading = () => (veils.current ?? [next]).flatMap((part) => part.current ?? []);
+
     // The blur is the one costly part of the reveal. If the machine can't keep up with it (frames keep running long
-    // while it's on), it's dropped for the rest of the visit: fade and scale alone are cheap on any machine.
-    let blurOn = true;
+    // while it's on), it's dropped until the page is next at rest: fade and scale alone are cheap on any machine. A
+    // machine known to be slow (effects.ts) never has it.
+    let blurOn = !isLite();
     let best = Infinity; // the shortest frame seen: the display's own pace
     let lastFrame = 0;
-    let long = 0;
-    let counted = 0;
     let blurring = false;
+    let check = frameCheck(keptUp);
     /** Called once per animation frame; `fresh` when the frame starts a run (no frame before it to time against). */
     const timeFrame = (now: number, fresh: boolean) => {
       const dt = now - lastFrame;
       lastFrame = now;
-      if (fresh || !blurOn || dt <= 0 || dt > 250) return;
-      best = Math.min(best, Math.max(4, dt));
-      if (!blurring) return;
-      counted++;
-      if (dt > best * 1.7) long++;
-      if (counted >= 24) {
-        if (long >= 6) {
-          blurOn = false;
-          if (next.current) put(next.current, 'filter', '');
-        }
-        counted = long = 0;
+      if (fresh && blurOn === isLite()) {
+        blurOn = !blurOn;
+        check = frameCheck(keptUp);
       }
+      if (fresh || !blurOn || dt <= 0) return;
+      best = Math.min(best, Math.max(4, dt));
+      if (!isLite() && !check.frame(dt, blurring)) return;
+      blurOn = false;
+      if (!isLite()) struggled();
+      for (const part of fading()) put(part, 'filter', '');
     };
 
     // The next section comes in with the scrolling: faded out, blurred 24px and at 75% while the first screen is up,
@@ -137,17 +178,33 @@ export function useScrollGate(
     // ahead at full resolution and the first frame of a push has nothing new to paint.
     let leaving: 'first' | 'next' = 'first';
     const reveal = (top: number) => {
-      const part = next.current;
-      if (!part) return;
+      if (!next.current) return;
       const along = b > a ? Math.min(1, Math.max(0, (top + x - a) / (b - a))) : 1;
       if (top >= b - 1) leaving = 'next';
       else if (top <= a + 1) leaving = 'first';
       const p = leaving === 'first' ? 1 - (1 - along) ** 3 : along ** 3;
       blurring = blurOn && p > 0 && p < 1;
-      put(part, 'opacity', p === 1 ? '' : String(Math.max(0.002, Math.round(p * 1000) / 1000)));
-      put(part, 'filter', p === 1 || !blurOn ? '' : `blur(${Math.round((1 - p) * 240) / 10}px)`);
-      put(part, 'scale', p === 1 || p === 0 ? '' : String(Math.round((0.75 + 0.25 * p) * 10000) / 10000));
-      revealed.current?.(along, top, b);
+      const look: Look = {
+        opacity: p === 1 ? '' : String(Math.max(0.002, Math.round(p * 1000) / 1000)),
+        filter: p === 1 || !blurOn ? '' : `blur(${Math.round((1 - p) * VEIL.blur * 10) / 10}px)`,
+        scale: p === 1 || p === 0 ? '' : String(Math.round((VEIL.scale + (1 - VEIL.scale) * p) * 10000) / 10000),
+      };
+      // The parts are separate elements, so each is given the same point on the screen to scale about: they shrink
+      // toward it together, as one page would, rather than each into its own corner. It stays put as the page moves.
+      if (look.scale === '') places.clear();
+      const aim: Aim = (part) => {
+        const at = placeOf(part);
+        return `${Math.round((width / 2 - at.x) * 10) / 10}px ${Math.round((height + top + x - at.y) * 10) / 10}px`;
+      };
+      const parts = fading();
+      const origins = veils.current && look.scale !== '' ? parts.map(aim) : null;
+      parts.forEach((part, i) => {
+        if (origins) put(part, 'transformOrigin', origins[i]!);
+        put(part, 'opacity', look.opacity);
+        put(part, 'filter', look.filter);
+        put(part, 'scale', look.scale);
+      });
+      revealed.current?.(along, top, b, look, aim);
     };
 
     // Moves the two sections themselves (not a custom property on the scroller, which would restyle everything in it).
@@ -218,6 +275,7 @@ export function useScrollGate(
     const glide = (to: number, speed = 0, coast = false) => {
       gliding.current = true;
       cancelGlide?.();
+      turned.current?.(to >= below(), to);
       let coasts = false;
       cancelGlide = glideTo(el, to, speed, coast, (c) => (coasts = coasting = c), (top, now, fresh) => {
         timeFrame(now, fresh);
@@ -474,10 +532,18 @@ export function useScrollGate(
     el.addEventListener('scroll', onScroll, { passive: true });
     glideRef.current = (to) => glide(to);
     backRef.current = () => glide(a);
+    landRef.current = (past) => {
+      measure();
+      restRef.current = b;
+      el.scrollTo({ top: b + past, behavior: 'instant' });
+      // The scroll event still to come finds it already there, and doesn't take it for a turn of the page.
+      prevTop = el.scrollTop;
+      reveal(prevTop);
+    };
     return () => {
       stop();
       sizes.disconnect();
-      glideRef.current = backRef.current = null;
+      glideRef.current = backRef.current = landRef.current = null;
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
@@ -498,6 +564,8 @@ export function useScrollGate(
     back: () => {
       if (!gliding.current) backRef.current?.();
     },
+    /** On the next section at once, `past` px down from its top: come back to as it was left, with nothing gliding. */
+    land: (past: number) => landRef.current?.(past),
   };
 }
 

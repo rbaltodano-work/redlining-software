@@ -7,19 +7,21 @@
 // The project's drafts sit side by side, one to a screen, and slide sideways on a spring (spring.ts). Big arrows either
 // side step to the draft before or after (pointed at, each names it, and the drafts lean 24px away to make room), and
 // dots along the foot, one per draft, go straight to one (pointed at, a card trailing the pointer names it). ← and →
-// step between drafts; ↑ and ↓ between the ways in. On a touch screen a swipe sideways carries the drafts with the
+// step between drafts, as Shift and the wheel or a sideways swipe on a trackpad do; ↑ and ↓ between the ways in. On a touch screen a swipe sideways carries the drafts with the
 // finger to the one before or after (on a phone it is the only way: the arrows go, phone.css).
 import { ArrowLeft, ArrowRight, BookOpen, GalleryVerticalEnd, GitCompareArrows, PenLine } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type WheelEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { changeCount, formatDay, formatSaved, type DraftInProgress, type ProjectDraft, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
+import { EditableName } from '../ProjectHeader.tsx';
 import type { Lens } from '../SidePanel.tsx';
 import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
 import type { Round } from './rounds.ts';
 import { motionBlur } from './motionBlur.ts';
 import { spring, type Spring } from './spring.ts';
+import { followThumbs } from './thumbBlur.ts';
 import { useFlown } from './zoom.ts';
 
 /** The way in suggested for a draft: from whether it has changes, and how far they have been sorted and read. */
@@ -46,14 +48,24 @@ export interface ChooserDraft {
   writing: DraftInProgress | null;
 }
 
+/** What a draft is called here: what the reviewer typed over it, or its number. */
+const labelOf = (d: ChooserDraft, number: number) => d.draft.label ?? `Draft ${formatCount(number)}`;
+
 /** How far the drafts lean away from an arrow pointed at, to make room for its name. */
 const LEAN = 24;
+/** Scrolled sideways: how far on a trackpad goes to the next draft... */
+const WHEEL_STEP = 60;
+/** ...how much more of the screen's width takes each one after it, in the same scroll... */
+const WHEEL_MORE = 0.4;
+/** ...and the pause (ms) that ends a scroll. */
+const WHEEL_PAUSE = 150;
 
 export function Chooser({
   drafts,
   index,
   onPick,
   onChoose,
+  onLabel,
 }: {
   /** Every draft of the project, oldest first. */
   drafts: ChooserDraft[];
@@ -62,6 +74,8 @@ export function Chooser({
   /** Bring another draft to the front. */
   onPick: (index: number) => void;
   onChoose: (lens: Lens) => void;
+  /** Call a draft something else; undefined, its number again. */
+  onLabel: (draftId: number, label: string | undefined) => void;
 }) {
   const flown = useFlown();
   const total = drafts.length;
@@ -84,17 +98,19 @@ export function Chooser({
     const slideWidth = () => track.current?.clientWidth || el.clientWidth;
     width.current = slideWidth();
     // Fast, they smear sideways (motionBlur.ts): only the drafts on screen, each a screen wide, so a long jump across
-    // the dots doesn't filter every one.
+    // the dots doesn't filter every one. That is their text; their pages smear as every thumbnail does (thumbBlur.ts).
     const blur = motionBlur();
     const s = spring(-index * width.current, (x, v) => {
       const t = track.current;
       if (!t) return;
       t.style.translate = `${x}px 0`;
       blur.frame();
+      if (v) followThumbs(t, 80);
       const w = width.current;
       for (let i = 0; i < t.children.length; i++) {
         const left = i * w + x;
-        blur.set(t.children[i]!, left < w && left + w > 0 ? v : 0);
+        const text = t.children[i]!.querySelector('.choose-main');
+        if (text) blur.set(text, left < w && left + w > 0 ? v : 0);
       }
     });
     ride.current = s;
@@ -125,6 +141,8 @@ export function Chooser({
     const el = main.current;
     if (!el) return;
     function onMove(e: PointerEvent) {
+      // Not while a draft's name is being typed.
+      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) return;
       const option = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.choose-option:not(:disabled)') : null;
       if (option && option !== document.activeElement) option.focus({ preventScroll: true });
     }
@@ -212,6 +230,60 @@ export function Chooser({
       el.removeEventListener('pointercancel', cancel);
     };
   }, []);
+  // Scrolled sideways, as the Table's row is: Shift and the wheel, or a trackpad swiped sideways. Each notch of a wheel
+  // goes one draft along. On a trackpad the drafts are drawn along with it until it has gone far enough for the next,
+  // and spring back if it stops short.
+  useEffect(() => {
+    const el = main.current;
+    if (!el) return;
+    let gone = 0; // px since the last draft stepped to, + towards the later ones
+    let need = WHEEL_STEP;
+    let notches = false; // a mouse wheel's scroll, told by how it starts: one big whole step
+    let last = -Infinity;
+    let settle = 0;
+    // Steps can come quicker than the screen is drawn: where the last one was sent from, and to.
+    let sent = { from: -1, to: -1 };
+    const home = () => -target.current.index * width.current + target.current.leaning;
+    const wheel = (e: globalThis.WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return;
+      // With Shift, Windows browsers can still report the wheel in deltaY.
+      const by = e.shiftKey ? e.deltaX || e.deltaY : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
+      if (!by) return;
+      e.preventDefault();
+      if (e.timeStamp - last > WHEEL_PAUSE) {
+        gone = 0;
+        need = WHEEL_STEP;
+        sent = { from: -1, to: -1 };
+        notches = e.deltaMode !== 0 || (Math.abs(by) >= 40 && Number.isInteger(by));
+      }
+      last = e.timeStamp;
+      if (Math.sign(by) !== Math.sign(gone)) gone = 0;
+      gone += by;
+      const { index: shown, total: n } = target.current;
+      const at = sent.from === shown ? sent.to : shown;
+      const to = at + Math.sign(by);
+      const end = to < 0 || to >= n;
+      window.clearTimeout(settle);
+      if (!end && (notches || Math.abs(gone) >= need)) {
+        gone = 0;
+        need = width.current * WHEEL_MORE;
+        sent = { from: shown, to };
+        pick.current(to);
+        return;
+      }
+      // Drawn along, less as it goes; at the first and last only a little.
+      if (at === shown) ride.current?.to(home() - Math.sign(gone) * Math.min(Math.abs(gone) * 0.5, end ? 24 : 60));
+      settle = window.setTimeout(() => {
+        gone = 0;
+        ride.current?.to(home());
+      }, WHEEL_PAUSE);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      window.clearTimeout(settle);
+      el.removeEventListener('wheel', wheel);
+    };
+  }, []);
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -245,7 +317,8 @@ export function Chooser({
   const before = drafts[index - 1];
   const after = drafts[index + 1];
   // The arrows run the full height of either side, over the draft's margins, so the wheel over them still scrolls it.
-  const onArrowWheel = (e: WheelEvent) => scroller.current?.scrollBy({ top: e.deltaY });
+  // Sideways, it steps between drafts instead (above).
+  const onArrowWheel = (e: WheelEvent) => !e.defaultPrevented && scroller.current?.scrollBy({ top: e.deltaY });
 
   return (
     <main className={flown ? 'ws-choose flown' : 'ws-choose'} ref={main}>
@@ -253,7 +326,7 @@ export function Chooser({
         <div className="choose-track" ref={track}>
           {drafts.map((d, i) => (
             <div className="choose-slide" key={d.draft.id} inert={i !== index}>
-              <Slide {...d} number={i + 1} total={total} front={i === index} onChoose={onChoose} />
+              <Slide {...d} number={i + 1} total={total} front={i === index} onChoose={onChoose} onLabel={(label) => onLabel(d.draft.id, label)} />
             </div>
           ))}
         </div>
@@ -262,7 +335,7 @@ export function Chooser({
       {before && (
         <button
           className="choose-arrow prev"
-          aria-label={`Draft before: ${before.draft.name}`}
+          aria-label={`Draft before: ${labelOf(before, index)}, ${before.draft.name}`}
           onClick={() => onPick(index - 1)}
           onPointerEnter={() => setHover('prev')}
           onPointerLeave={() => setHover(null)}
@@ -279,7 +352,7 @@ export function Chooser({
       {after && (
         <button
           className="choose-arrow next"
-          aria-label={`Draft after: ${after.draft.name}`}
+          aria-label={`Draft after: ${labelOf(after, index + 2)}, ${after.draft.name}`}
           onClick={() => onPick(index + 1)}
           onPointerEnter={() => setHover('next')}
           onPointerLeave={() => setHover(null)}
@@ -305,7 +378,7 @@ export function Chooser({
             <button
               key={d.draft.id}
               className="choose-dot"
-              aria-label={`Draft ${formatCount(i + 1)}: ${d.draft.name}`}
+              aria-label={`${labelOf(d, i + 1)}: ${d.draft.name}`}
               aria-current={i === index ? 'true' : undefined}
               onPointerEnter={(e) => {
                 pointer.current = { x: e.clientX, y: e.clientY };
@@ -326,7 +399,7 @@ export function Chooser({
 function ArrowName({ d, number }: { d: ChooserDraft; number: number }) {
   return (
     <span className="choose-arrow-name" aria-hidden="true">
-      <span className="choose-arrow-title">Draft {formatCount(number)}</span>
+      <span className="choose-arrow-title">{labelOf(d, number)}</span>
       <span className="choose-arrow-when">{formatDay(d.draft.date.iso)}</span>
     </span>
   );
@@ -372,7 +445,7 @@ function DotTip({
   return createPortal(
     <div className={leaving ? 'timeline-tip choose-dot-tip leaving' : 'timeline-tip choose-dot-tip'} ref={ref} aria-hidden="true">
       <span className="timeline-tip-date">
-        Draft {formatCount(number)} · {formatDay(d.draft.date.iso)}
+        {labelOf(d, number)} · {formatDay(d.draft.date.iso)}
       </span>
       <span className="choose-tip-name">{d.draft.name}</span>
     </div>,
@@ -382,6 +455,7 @@ function DotTip({
 
 /** One draft: what it is, what changed, the four ways in, and its first page. */
 function Slide({
+  onLabel,
   draft,
   number,
   total,
@@ -391,7 +465,7 @@ function Slide({
   writing,
   front,
   onChoose,
-}: ChooserDraft & { number: number; total: number; front: boolean; onChoose: (lens: Lens) => void }) {
+}: ChooserDraft & { number: number; total: number; front: boolean; onChoose: (lens: Lens) => void; onLabel: (label: string | undefined) => void }) {
   const suggested = suggestLens(round, run);
   const changes = round ? changeCount(round.redline) : 0;
   const sorted = run?.triage?.length ?? 0;
@@ -436,15 +510,26 @@ function Slide({
   ];
 
   const title = `choose-title-${draft.id}`;
+  const numbered = `Draft ${formatCount(number)}`;
+  const section = useRef<HTMLElement>(null);
   return (
     <>
-      <section className="choose-main" aria-labelledby={title}>
+      <section className="choose-main" aria-labelledby={title} ref={section}>
         <p className="choose-eyebrow">
-          Draft {formatCount(number)} of {formatCount(total)} · {formatDay(draft.date.iso)}
+          {formatCount(number)} of {formatCount(total)} · {formatDay(draft.date.iso)}
         </p>
+        {/* The biggest thing here, so a draft can be told at a glance as they slide past. A click types over it, as on
+            the project's name; emptied, it goes by its number again. */}
         <h1 className="choose-title" id={title}>
-          {draft.name}
+          <EditableName
+            name={draft.label ?? numbered}
+            label="Draft name"
+            fallback={numbered}
+            onRename={(v) => onLabel(v === numbered ? undefined : v)}
+            onKeyLeave={() => section.current?.querySelector<HTMLButtonElement>('.choose-option:not(:disabled)')?.focus({ preventScroll: true })}
+          />
         </h1>
+        <p className="choose-file">{draft.name}</p>
         <p className="choose-since">
           {round && stats ? (
             changes === 0 ? (

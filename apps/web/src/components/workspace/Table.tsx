@@ -9,7 +9,7 @@
 import { summarizeChanges, type ChangeSummary, type Paragraph } from '@redline/diff-core';
 import { ArrowDown, FlaskConical, GitMerge, ListChecks, PenLine, Upload } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { changeCount, formatDay, formatSaved, sideLabel, type Project, type ProjectDraft, type Run } from '../../model.ts';
+import { changeCount, formatDay, formatSaved, sideLabel, type DraftInProgress, type Project, type ProjectDraft, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
 import { EditableName } from '../ProjectHeader.tsx';
 import { EditableDescription, PageDots } from '../ProjectHome.tsx';
@@ -17,9 +17,13 @@ import { shortName } from '../TimelinePage.tsx';
 import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
 import { ease, useScrollGate } from '../useScrollGate.ts';
-import { TheRecord } from './Record.tsx';
+import { usePileFlight } from './Pile.tsx';
+import type { OpenDraftAt } from '../HistoryTools.tsx';
+import { useReach } from './reach.ts';
+import { TheRecord, type RecordPlace } from './Record.tsx';
 import { bandsOf, daysBetween, redlineOf, roundsOf, type Band, type Round } from './rounds.ts';
 import { GapTip } from './GapTip.tsx';
+import { followThumbs } from './thumbBlur.ts';
 import { appCurve, useFlown } from './zoom.ts';
 import { isPhone } from '../../breakpoints.ts';
 
@@ -30,6 +34,8 @@ const SHOW_RIBBONS = false;
 
 /** Where each project's row was scrolled to when it was left, so zooming back out of a draft finds it as it was. */
 const rowAt = new Map<number, number>();
+/** How each project's Record stood when the project was left, to go back to it with Esc. */
+const recordAt = new Map<number, RecordPlace>();
 
 /** How far the row must scroll for `el` to show whole, with a little room at the edge it comes in at (0 if it shows). */
 function intoView(row: HTMLElement, el: Element): number {
@@ -50,8 +56,10 @@ function ms(token: string, fallback: number): number {
 export function Table({
   project,
   from,
+  back = false,
   runs,
   onOpenDraft,
+  onOpenAt,
   onOpenPair,
   onWrite,
   onFiles,
@@ -64,9 +72,13 @@ export function Table({
   project: Project;
   /** The draft whose page is flying home to the row (zoomed out of it on the chooser or the Desk), if any. */
   from?: number | null;
+  /** Come back to with Esc: on the Record, as it was, if that is where it was left. Any other way opens on the drafts. */
+  back?: boolean;
   runs: Run[];
   /** A draft on the Desk: compared with the one before it, or read if it is the first. */
   onOpenDraft: (draft: ProjectDraft) => void;
+  /** A draft in Compare (the first in Read), at one of its paragraphs: from a clause's wording on the Record. */
+  onOpenAt: OpenDraftAt;
   /** Two drafts compared on the Desk, at one of the changes if `block` is given. */
   onOpenPair: (a: ProjectDraft, b: ProjectDraft, block?: number) => void;
   /** The next draft written here, from this draft (or carried on with, if one is under way from it). */
@@ -82,7 +94,7 @@ export function Table({
 }) {
   const { drafts } = project;
   const rounds = useMemo(() => roundsOf(project, runs), [project, runs]);
-  const name = (d: ProjectDraft) => shortName(d.name, project.name);
+  const name = (d: ProjectDraft) => d.label ?? shortName(d.name, project.name);
   const latest = drafts.at(-1);
   const first = drafts[0];
   const lastRound = rounds.at(-1);
@@ -91,6 +103,12 @@ export function Table({
   const picker = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const flown = useFlown();
+  // Written to as the Record is used (it draws nothing itself), and read only when the Table comes up.
+  const [place] = useState((): RecordPlace => {
+    const left = back ? recordAt.get(project.id) : undefined;
+    return left?.on ? left : { on: false, past: 0, view: 'all', query: '', table: '', all: false, open: null };
+  });
+  useEffect(() => void recordAt.set(project.id, place), [project.id, place]);
 
   // The row fits the window when it can: the pages take the height that lets every draft show at once, between a
   // floor (below which the row scrolls sideways instead, opening at its latest end) and what the window's height allows.
@@ -157,7 +175,8 @@ export function Table({
     const latestPage = isPhone() ? r.querySelector('.tb-draft.latest') : null;
     to(kept ?? (latestPage ? r.scrollLeft + intoView(r, latestPage) : r.scrollWidth));
     const page = home === null ? null : r.querySelector(`.tb-draft[data-draft="${home}"]`);
-    const by = page ? intoView(r, page) : 0;
+    // On the Record the page flies to the pile instead: the row stays as it was left.
+    const by = page && !place.on ? intoView(r, page) : 0;
     if (!by) return;
     const start = r.scrollLeft;
     if (!flown) return to(start + by);
@@ -234,31 +253,58 @@ export function Table({
   const record = useRef<HTMLElement>(null);
   const dots = useRef<HTMLDivElement>(null);
   const arrow = useRef<HTMLButtonElement>(null);
-  const [revealed, setRevealed] = useState(false);
+  const [revealed, setRevealed] = useState(place.on);
+  // Until the page goes back up to the drafts.
+  const [resumed, setResumed] = useState(place.on);
+  // As the fold goes over, the row's pages leave for the pile beside the Record, and come back when it goes back
+  // (Pile.tsx). The reveal is the rest of the Record's; the pile takes it on only as it leaves, until its pages fly.
+  const recordName = useRef<HTMLHeadingElement>(null);
+  const recordMain = useRef<HTMLDivElement>(null);
+  const pile = useRef<HTMLDivElement>(null);
+  const pages = usePileFlight(row, pile, scroller);
+  useReach(record, pile, scroller, revealed);
   const revealedRef = useRef(revealed);
   revealedRef.current = revealed;
   const fold = useScrollGate(
     scroller,
     firstScreen,
     record,
-    () => setRevealed(true),
-    () => setRevealed(false),
-    (p, top, rest) => {
+    () => {
+      place.on = true;
+      setRevealed(true);
+    },
+    () => {
+      place.on = false;
+      setRevealed(false);
+      setResumed(false);
+    },
+    (p, top, rest, look, aim) => {
+      if (p === 1) place.past = top - rest;
+      pages.follow(p, look, aim);
       if (arrow.current) arrow.current.style.opacity = p > 0 ? String(Math.max(0, 1 - p * 4)) : '';
       const d = dots.current;
       const el = scroller.current;
       if (!d || !el) return;
       // The Record's own scrolling: how much of it shows, and how far down it the page is.
-      const span = el.scrollHeight - rest;
-      const room = span - el.clientHeight;
+      const long = el.scrollHeight - rest;
+      const room = long - el.clientHeight;
       d.style.setProperty('--open', String(Math.round(p * 1000) / 1000));
-      d.style.setProperty('--size', String(span > 0 ? Math.min(1, el.clientHeight / span) : 1));
+      d.style.setProperty('--size', String(long > 0 ? Math.min(1, el.clientHeight / long) : 1));
       d.style.setProperty('--at', String(room > 0 ? Math.min(1, Math.max(0, (top - rest) / room)) : 0));
       d.dataset.page = p > 0.5 ? '2' : '1';
     },
+    [recordName, recordMain],
+    pages.fly,
   );
   const foldRef = useRef(fold);
   foldRef.current = fold;
+  // Come back to on the Record: there at once, the pages in the pile, before the view is drawn (once the row has its
+  // size, which says where the Record is). After the fold's own effect, which has to be up.
+  useEffect(() => {
+    if (!size || !place.on) return;
+    pages.settle();
+    foldRef.current.land(place.past);
+  }, [size === null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The keys. ← and → step along the pages (Home and End to the first and the latest), the first press landing on the
   // latest, where the row opens; the page stepped to is focused, so Enter opens it as a click would. A page reached
@@ -300,7 +346,9 @@ export function Table({
       page.focus({ preventScroll: true });
       // Into view along the row, with a little room either side; the screen itself stays put (the fold is the gate's).
       const by = intoView(r, page.closest('.tb-draft') ?? page);
-      if (by) r.scrollBy({ left: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      if (!by) return;
+      r.scrollBy({ left: by, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      followThumbs(r, 800, true);
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointermove', unkey);
@@ -387,7 +435,7 @@ export function Table({
                     {round && <Gap round={round} name={name} onOpenPair={onOpenPair} />}
                     <article className={d === latest ? 'tb-draft latest' : 'tb-draft'} data-draft={d.id} style={{ '--i': i } as CSSProperties}>
                       <button
-                        className="tb-page vt"
+                        className={revealed ? 'tb-page' : 'tb-page vt'}
                         style={{ aspectRatio: String(d.layout.page.widthPt / d.layout.page.heightPt), '--vt': `d-${d.id}` } as CSSProperties}
                         onClick={() => onOpenDraft(d)}
                         aria-label={`Open ${d.name}`}
@@ -395,15 +443,17 @@ export function Table({
                         <PageSheet draft={d} />
                       </button>
                       <footer className="tb-caption">
-                        <span className="tb-name">
-                          <span className="tb-number">{formatCount(i + 1)}</span>
-                          <span className="tb-name-text" title={d.name}>
-                            {name(d)}
+                        <div className="tb-label">
+                          <span className="tb-name">
+                            <span className="tb-number">{formatCount(i + 1)}</span>
+                            <span className="tb-name-text" title={d.name}>
+                              {name(d)}
+                            </span>
+                            {d.side && <span className={`side-tag ${d.side}`}>{sideLabel(d.side)}</span>}
                           </span>
-                          {d.side && <span className={`side-tag ${d.side}`}>{sideLabel(d.side)}</span>}
-                        </span>
-                        <span className="tb-date">{formatDay(d.date.iso)}</span>
-                        {d.milestone && <span className="tb-milestone">{d.milestone}</span>}
+                          <span className="tb-date">{formatDay(d.date.iso)}</span>
+                          {d.milestone && <span className="tb-milestone">{d.milestone}</span>}
+                        </div>
                       </footer>
                     </article>
                   </Fragment>
@@ -443,21 +493,23 @@ export function Table({
                         onClick={() => onWrite(w.baseId)}
                         aria-label={`Continue writing ${w.name}`}
                       >
-                        <PageSheet draft={{ ...base, name: w.name, doc: wipDoc(w.paragraphs) }} />
+                        <PageSheet draft={wipDraft(base, w)} />
                         <span className="tb-wip-tag">
                           <PenLine size={13} strokeWidth={1.8} aria-hidden="true" />
                           Being written
                         </span>
                       </button>
                       <footer className="tb-caption">
-                        <span className="tb-name">
-                          <span className="tb-name-text" title={w.name}>
-                            {shortName(w.name, project.name)}
+                        <div className="tb-label">
+                          <span className="tb-name">
+                            <span className="tb-name-text" title={w.name}>
+                              {shortName(w.name, project.name)}
+                            </span>
                           </span>
-                        </span>
-                        <span className="tb-date">
-                          From {name(base)} · saved {formatSaved(w.savedAt)}
-                        </span>
+                          <span className="tb-date">
+                            From {name(base)} · saved {formatSaved(w.savedAt)}
+                          </span>
+                        </div>
                       </footer>
                     </article>
                   </Fragment>
@@ -529,7 +581,20 @@ export function Table({
           </button>
         </div>
 
-        <TheRecord ref={record} revealed={revealed} project={project} runs={runs} rounds={rounds} onOpenPair={onOpenPair} onRestore={onRestore} />
+        <TheRecord
+          ref={record}
+          parts={{ name: recordName, main: recordMain, pile }}
+          revealed={revealed}
+          resumed={resumed}
+          place={place}
+          project={project}
+          runs={runs}
+          rounds={rounds}
+          onRename={onRename}
+          onOpenAt={onOpenAt}
+          onOpenPair={onOpenPair}
+          onRestore={onRestore}
+        />
       </div>
       <PageDots ref={dots} onFirst={fold.back} onNext={fold.pass} labels={['The drafts', 'The Record']} />
     </main>
@@ -547,6 +612,16 @@ function wipDoc(paragraphs: Paragraph[]) {
   let doc = wipDocs.get(paragraphs);
   if (!doc) wipDocs.set(paragraphs, (doc = { paragraphs }));
   return doc;
+}
+
+const wipDrafts = new WeakMap<DraftInProgress, ProjectDraft>();
+/** A draft in progress as its page shows it, the same object each time (so its page is drawn once). */
+function wipDraft(base: ProjectDraft, w: DraftInProgress): ProjectDraft {
+  const known = wipDrafts.get(w);
+  if (known && known.layout === base.layout) return known;
+  const draft = { ...base, name: w.name, doc: wipDoc(w.paragraphs) };
+  wipDrafts.set(w, draft);
+  return draft;
 }
 
 /** Between two drafts: the round's ribbons, and under them its figures, which open it (or, with the ribbons shelved, a

@@ -48,7 +48,8 @@ export async function load(): Promise<Saved> {
   }
 }
 
-export async function save(state: Saved): Promise<void> {
+/** Writes everything, and says whether it was kept: false when the browser has no storage here, or no room left. */
+export async function save(state: Saved): Promise<boolean> {
   const value = {
     projects: state.projects,
     runs: state.runs.map((r) => ({ ...r, comparedAt: r.comparedAt.toISOString(), notes: r.notes.map((n) => ({ text: n.text, at: n.at.toISOString() })) })),
@@ -60,9 +61,12 @@ export async function save(state: Saved): Promise<void> {
       tx.objectStore(STORE).put(value, KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+      // Out of room, the browser can call the write off as it finishes, with no error event before.
+      tx.onabort = () => reject(tx.error);
+    }).finally(() => db.close());
+    return true;
   } catch {
-    // Private windows and blocked storage: the work stays on screen, it just isn't kept.
+    // Private windows, blocked or full storage: the work stays on screen, and the app says it isn't kept.
+    return false;
   }
 }

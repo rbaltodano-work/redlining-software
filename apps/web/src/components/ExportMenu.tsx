@@ -1,13 +1,14 @@
-// Review's Export button: a menu to download the comparison as a PDF or a Word document with tracked changes, or
-// to email either. The files are made in the browser (exportRedline.ts). What happened is said in a line under the
+// Review's Export button: a menu to download the comparison as a PDF or a Word document with tracked changes, to
+// download the draft itself as a clean Word document, or to email the comparison. Read's button (DownloadDraft) has
+// the clean one alone. The files are made in the browser (exportRedline.ts). What happened is said in a line under the
 // button for a few seconds (the download's name, or that the email is waiting for its attachment).
-import { FileText, LoaderCircle, Mail, Share } from 'lucide-react';
+import { Download, FileText, LoaderCircle, Mail, Share } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { downloadFile, emailFile, exportFile, type ExportFormat } from '../exportRedline.ts';
-import type { Run } from '../model.ts';
+import { downloadFile, emailFile, exportClean, exportFile, type ExportFormat } from '../exportRedline.ts';
+import type { Draft, Run } from '../model.ts';
 
-type Action = { send: 'download' | 'email'; format: ExportFormat };
+type Action = { send: 'download' | 'email'; format: ExportFormat } | { send: 'download'; format: 'clean' };
 const key = (a: Action) => `${a.send}-${a.format}`;
 
 interface Status {
@@ -49,7 +50,7 @@ export function ExportMenu({ run }: { run: Run }) {
     setBusy(key(a));
     setStatus(null);
     try {
-      const file = await exportFile(run, a.format);
+      const file = a.format === 'clean' ? exportClean(run.revised) : await exportFile(run, a.format);
       if (a.send === 'download') {
         downloadFile(file);
         setStatus({ kind: 'ok', text: `Saved ${file.name} to your downloads.` });
@@ -86,17 +87,49 @@ export function ExportMenu({ run }: { run: Run }) {
   );
 }
 
+/** Read's button beside the draft's name: the draft as a clean Word document, there being nothing to compare. */
+export function DownloadDraft({ draft }: { draft: Draft }) {
+  const [status, setStatus] = useState<Status | null>(null);
+  useEffect(() => {
+    if (!status) return;
+    const t = setTimeout(() => setStatus(null), STATUS_MS);
+    return () => clearTimeout(t);
+  }, [status]);
+  function download() {
+    try {
+      const file = exportClean(draft);
+      downloadFile(file);
+      setStatus({ kind: 'ok', text: `Saved ${file.name} to your downloads.` });
+    } catch {
+      setStatus({ kind: 'err', text: 'The file couldn’t be made. Try again.' });
+    }
+  }
+  return (
+    <div className="export">
+      <button className="icon-btn export-trigger" aria-label="Download as a clean Word document" title="Download as a clean Word document" onClick={download}>
+        <Download size={16} strokeWidth={1.7} aria-hidden="true" />
+      </button>
+      <div className="export-status" role="status" aria-live="polite">
+        {status && <span className={status.kind === 'err' ? 'export-status-text err' : 'export-status-text'}>{status.text}</span>}
+      </div>
+    </div>
+  );
+}
+
 const ITEMS: { action: Action; label: string; note: string; icon: ReactNode }[] = [
   { action: { send: 'download', format: 'pdf' }, label: 'Download PDF', note: 'Marked up as on screen', icon: <FileText aria-hidden="true" /> },
   {
     action: { send: 'download', format: 'docx' },
     label: 'Download Word document',
-    note: 'Tracked changes to accept or reject',
+    note: 'Tracked changes to accept or reject, and comments',
     icon: <FileText aria-hidden="true" />,
   },
+  { action: { send: 'download', format: 'clean' }, label: 'Download clean Word document', note: 'This draft and its comments, no changes marked', icon: <FileText aria-hidden="true" /> },
   { action: { send: 'email', format: 'pdf' }, label: 'Email PDF', note: 'Send it from your mail app', icon: <Mail aria-hidden="true" /> },
   { action: { send: 'email', format: 'docx' }, label: 'Email Word document', note: 'Send it, tracked changes and all', icon: <Mail aria-hidden="true" /> },
 ];
+
+const EMAIL_FROM = ITEMS.findIndex((item) => item.action.send === 'email');
 
 function Menu({
   anchor,
@@ -195,7 +228,7 @@ function Menu({
             type="button"
             role="menuitem"
             // The email pair starts a new group, under a divider.
-            className={i === 2 ? 'select-option action' : 'select-option'}
+            className={i === EMAIL_FROM ? 'select-option action' : 'select-option'}
             aria-disabled={busy !== null && !working ? true : undefined}
             onPointerEnter={(e) => e.currentTarget.focus({ preventScroll: true })}
             onClick={() => onAct(item.action)}

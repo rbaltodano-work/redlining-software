@@ -3,7 +3,7 @@
 // (pageFlight.ts), so each is drawn exactly like a page there. Comparing drafts already in a project, a page is
 // chosen from the project's drafts instead (DraftMenu): clicking it opens the list.
 import { Check, FileText, Files, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDay, isProjectDraft, type Draft, type ProjectDraft, type Slot } from '../model.ts';
 import { PX_PER_PT, docVars } from './Pages.tsx';
@@ -12,8 +12,29 @@ import { plural } from './ui.tsx';
 
 /** A4, for a blank page. */
 const BLANK = { widthPt: 595.3, heightPt: 841.9 };
-/** Paragraphs drawn on the preview: more than fit a first page. */
+/** Paragraphs drawn on the preview at most. */
 const PREVIEW_PARAGRAPHS = 40;
+/** The narrowest a line of text runs, in widths of its font size for each character: about 0.45 in an ordinary font. */
+const NARROWEST = 0.28;
+
+/** The paragraphs that can show on a draft's first page. Every thumbnail is drawn whole, so those past its foot would be
+ * laid out for nothing, for every draft in a project. Reckoned from their length, on the low side: never one too few. */
+export function onFirstPage({ doc, layout }: Pick<Draft, 'doc' | 'layout'>) {
+  const { page, font, spacing } = layout;
+  const width = page.widthPt - page.marginPt.left - page.marginPt.right;
+  const height = page.heightPt - page.marginPt.top - page.marginPt.bottom;
+  const size = font.sizePt ?? 12;
+  const line = spacing.lineExactPt ?? size * (spacing.lineMultiple ?? 1);
+  let used = 0;
+  let n = 0;
+  for (const p of doc.paragraphs) {
+    if (used > height || n === PREVIEW_PARAGRAPHS) break;
+    const smallest = Math.min(size, ...(p.runs ?? []).map((r) => r.sizePt ?? size));
+    used += Math.max(1, Math.ceil((p.text.length * smallest * NARROWEST) / width)) * line + (spacing.afterPt ?? 0);
+    n++;
+  }
+  return doc.paragraphs.slice(0, n);
+}
 
 export const SLOT_LABEL: Record<Slot, { label: string; hint: string }> = {
   original: { label: 'Original', hint: 'The earlier version' },
@@ -173,14 +194,16 @@ export function DraftPage({
   );
 }
 
-/** The draft's first page at full size, scaled to the preview's width. */
-export function PageSheet({ draft }: { draft: Draft }) {
+/** The draft's first page at full size, scaled to the preview's width. Drawn again only for another draft, not each time
+ * the view it is on is: a project shows every draft's at once, some twice. */
+export const PageSheet = memo(function PageSheet({ draft }: { draft: Draft }) {
   const box = useRef<HTMLSpanElement>(null);
   const [scale, setScale] = useState(0);
   const { page } = draft.layout;
   const w = page.widthPt * PX_PER_PT;
   const h = page.heightPt * PX_PER_PT;
   const m = page.marginPt;
+  const shown = useMemo(() => onFirstPage(draft), [draft]);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -200,7 +223,7 @@ export function PageSheet({ draft }: { draft: Draft }) {
             className="page-sheet-body"
             style={{ top: m.top * PX_PER_PT, left: m.left * PX_PER_PT, right: m.right * PX_PER_PT, bottom: m.bottom * PX_PER_PT }}
           >
-            {draft.doc.paragraphs.slice(0, PREVIEW_PARAGRAPHS).map((p, i) => (
+            {shown.map((p, i) => (
               <span key={i} className="doc-p" style={{ '--i': Math.min(i, 14), textAlign: p.align } as CSSProperties}>
                 {p.text ? <Styled part={p} /> : ' '}
               </span>
@@ -210,7 +233,7 @@ export function PageSheet({ draft }: { draft: Draft }) {
       )}
     </span>
   );
-}
+});
 
 /** A page's choice of the project's drafts. */
 export interface DraftChoices {

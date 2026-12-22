@@ -8,9 +8,10 @@
 //      insertions or deletions.
 
 import { diffArrays } from 'diff';
-import { evenQuotes } from './text.ts';
+import type { PlacedComment } from './comments.ts';
+import { clauseLabel, countWords, evenQuotes, unlabelled } from './text.ts';
 
-export { evenQuotes };
+export { clauseLabel, evenQuotes };
 
 /** A stretch of a paragraph's text with one character formatting. Font, size and colour are left out where the
  * text is in the draft's own body font, size and colour. */
@@ -19,6 +20,8 @@ export interface TextRun {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** Struck through in the draft itself (not by the redline). */
+  strike?: boolean;
   /** Font family, as Word names it ("Arial"). */
   font?: string;
   /** Size in points. */
@@ -36,6 +39,8 @@ export interface Paragraph {
   runs?: TextRun[];
   /** Left out for left-aligned. */
   align?: Align;
+  /** Comments on it, as in Word's margin (comments.ts). No part of its wording. */
+  comments?: PlacedComment[];
 }
 
 export interface DocumentText {
@@ -106,13 +111,23 @@ export function compareDocuments(
   // Moved paragraphs are found first and kept out of the pairing, so none is taken for an edit of a neighbour.
   const moves = findMoves(parts, a, b);
   const flushGap = () => {
-    const out = pairGap(
-      pa,
-      pb,
-      gapDeleted.filter((i) => !moves.from.has(i)),
-      gapInserted.filter((i) => !moves.to.has(i)),
-      threshold,
-    );
+    // Paragraphs with only their number changed are pairs already, and what is between two of them is paired on its own:
+    // with a clause put in at the top of a long draft, every one after it is renumbered, and pairing them all against
+    // each other would take seconds.
+    const out: Block[] = [];
+    const deleted = gapDeleted.filter((i) => !moves.from.has(i));
+    const inserted = gapInserted.filter((i) => !moves.to.has(i));
+    let d = 0;
+    let n = 0;
+    for (let k = 0; k < deleted.length; k++) {
+      const j = moves.stay.get(deleted[k]!);
+      if (j === undefined) continue;
+      const m = inserted.indexOf(j, n);
+      out.push(...pairGap(pa, pb, deleted.slice(d, k), inserted.slice(n, m), threshold), ...pairGap(pa, pb, [deleted[k]!], [j], threshold));
+      d = k + 1;
+      n = m + 1;
+    }
+    out.push(...pairGap(pa, pb, deleted.slice(d), inserted.slice(n), threshold));
     for (const i of gapDeleted) if (moves.from.has(i)) place(out, { kind: 'delete', text: a[i] ?? '', ...withRuns(pa[i]), originalIndex: i });
     for (const i of gapInserted) if (moves.to.has(i)) place(out, { kind: 'insert', text: b[i] ?? '', ...withRuns(pb[i]), revisedIndex: i });
     blocks.push(...out);
@@ -157,10 +172,11 @@ const MOVE_MIN_WORDS = 4;
 /** A paragraph's words for spotting a move: its clause number left out (a moved clause is renumbered), and case,
  * quotes and spacing evened out. */
 function moveKey(text: string): string {
-  return normalize(evenQuotes(text).replace(/^\s*\d+[A-Za-z]?(?:\.\d+)*\.?\s+/, '')).toLowerCase();
+  return normalize(evenQuotes(unlabelled(text))).toLowerCase();
 }
 
-/** Paragraphs taken out in one place and put in at another with the same words: original index ↔ revised index. */
+/** Paragraphs taken out in one place and put in at another with the same words: original index ↔ revised index. Those
+ * that stayed in their place, with only their number changed, are in `stay`. */
 function findMoves(parts: { value: string[]; added?: boolean; removed?: boolean }[], a: string[], b: string[]) {
   // Each removed and added paragraph with the gap (between unchanged paragraphs) it is in.
   const removed: { i: number; gap: number }[] = [];
@@ -207,7 +223,7 @@ function findMoves(parts: { value: string[]; added?: boolean; removed?: boolean 
     from.set(m[0], m[1]);
     to.set(m[1], m[0]);
   }
-  return { from, to };
+  return { from, to, stay: new Map([...stay].map((m) => [m[0], m[1]] as const)) };
 }
 
 /** The longest run of pairs, in original order, whose revised indices also rise. */
@@ -387,10 +403,10 @@ export function diffParagraphs(original: Paragraph, revised: Paragraph): Segment
 
 // ---- character formatting
 
-/** A run's formatting as a short key, "" for none: "b", "i", "u" and their combinations, then the font ("\u0002f"),
+/** A run's formatting as a short key, "" for none: "b", "i", "u", "x" (struck) and their combinations, then the font ("\u0002f"),
  * size ("\u0002s") and colour ("\u0002c") when it has them. The PDF writer reads the same keys (`formatOf`). */
 export function formatKey(r: Omit<TextRun, 'text'>): string {
-  let k = (r.bold ? 'b' : '') + (r.italic ? 'i' : '') + (r.underline ? 'u' : '');
+  let k = (r.bold ? 'b' : '') + (r.italic ? 'i' : '') + (r.underline ? 'u' : '') + (r.strike ? 'x' : '');
   if (r.font) k += `\u0002f${r.font}`;
   if (r.sizePt) k += `\u0002s${r.sizePt}`;
   if (r.color) k += `\u0002c${r.color.toUpperCase()}`;
@@ -403,6 +419,7 @@ export function formatOf(k: string): Omit<TextRun, 'text'> {
     ...(flags.includes('b') && { bold: true }),
     ...(flags.includes('i') && { italic: true }),
     ...(flags.includes('u') && { underline: true }),
+    ...(flags.includes('x') && { strike: true }),
   };
   for (const part of rest) {
     const v = part.slice(1);
@@ -537,11 +554,21 @@ function words(text: string): string[] {
   return tokenize(text.toLowerCase()).filter((t) => /^[\p{L}\p{N}]/u.test(t));
 }
 
-function countWords(text: string): number {
-  return text.match(/\S+/g)?.length ?? 0;
-}
-
 export { summarizeChanges, clauseOf, noiseOf, type ChangeSummary, type Noise, type SummaryOptions } from './summary.ts';
+export { changesBySection, type ChangeSection, type SectionChange } from './sections.ts';
+export {
+  CommentKeeper,
+  addComment,
+  carryComments,
+  commentsIn,
+  editComment,
+  gatherComments,
+  newCommentId,
+  type Comment,
+  type CommentNote,
+  type LostComment,
+  type PlacedComment,
+} from './comments.ts';
 export { findBlanks, type TextSpot } from './checks.ts';
 export { paragraphHistory, provenance, reopenedPoints, searchHistory, type Provenance, type Reopened, type SearchHit, type SearchResult, type Version } from './history.ts';
 export { mergeDrafts, mergeWords, type MergedParagraph, type MergeResult } from './merge.ts';
@@ -549,3 +576,5 @@ export { triageChanges, definedTerms, definitionsIn, type Signal, type TriageIte
 export { respondTo } from './respond.ts';
 export { termsOverTime, type TermTrack, type TermValue } from './terms.ts';
 export { followUp, type FollowUp } from './follow.ts';
+export { clauseLedger, whatStuck, type DraftStanding, type Ledger, type LedgerCell, type LedgerLine, type LedgerRow } from './ledger.ts';
+export { sinceFirst, editsBetween, type NetChange, type NetEdit, type NetPart } from './net.ts';

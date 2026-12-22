@@ -42,6 +42,8 @@ each term moved from round to round.
   pushed-back changes taken back out.
 - **Write the next draft in place.** A formatting editor that shows what you have changed since the draft you started
   from as you type, and saves as you go.
+- **Comments, as in Word's margin.** The comments in a Word file show beside the page, level with their words. Answer,
+  resolve or add your own, and they go out in the Word files you export.
 - **A record of the negotiation.** Open points and what the next draft did with each, every amount, rate, period and
   date as it moved from draft to draft, which clauses each round touched, and a search across every draft.
 - **Export the other side can use.** A Word document with real tracked changes (accept or reject each one in Word) or
@@ -97,10 +99,11 @@ ready to **copy as text** or to turn into the **response draft**.
 
 ### Compare: the redline itself
 
-The draft on a real-size page in its own font and margins, every change marked in place, beside the list of changes.
-Filter by kind, step with **Next change** (J and K), and see which you have read. Changes pushed back in Triage carry a
-flag. Compare against any earlier draft from the **vs** button over the page. Export from the share button by the
-title. (It is the screenshot at the top of this page.)
+The draft on a real-size page in its own font and margins, every change marked in place, beside the sections that
+changed, each with bars for how much. Step with **Next change** (J and K), and see which you have read.
+Changes pushed back in Triage carry a flag. Compare against any earlier draft from the **vs** button over the page.
+Export from the share button by the title: the redline, or the later draft as a clean Word document (Read has a button
+for that too). Compare is the screenshot at the top of this page.
 
 ### Read: the clean draft
 
@@ -125,9 +128,11 @@ project as its newest draft, compared with the one it came from.
 
 ### The Record
 
-Below a project's drafts, the history of the negotiation on one page: where things stand, the **open points** from
-Triage and whether the next draft kept, changed or resolved each, **terms over time**, **clauses by round**, reopened
-points, who wrote what, and a search box over every draft.
+Below a project's drafts, one table: what each changed clause said in the **first draft**, what it says **now**, and which
+drafts changed it. It can be narrowed to the changes left **to read**, **our points** from Triage (and whether the next
+draft kept, changed or resolved each) or the clauses whose **figures** changed. A line unfolds into the clause's wording
+in every draft, and a search box looks through them all. The project's name and its drafts stand beside it: scroll
+down from the timeline and the pages come down into a pile there; scroll up and they go back to their places.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/record-dark.png">
@@ -142,10 +147,11 @@ Needs [Node.js](https://nodejs.org/) 24 or later.
 git clone https://github.com/rbaltodano-work/redlining-software.git
 cd redlining-software
 npm install
-npm run dev
+npm start
 ```
 
-Then open http://localhost:5174.
+Then open http://localhost:5174. `npm start` builds the app and serves that, which is the quickest to use; after changing the
+code, stop it (Ctrl+C), start it again and refresh the page.
 
 - **Start a project:** drop one or more `.docx` drafts on **New Project** (or click it to choose files). They are
   ordered by the date written in each draft, or failing that the file's date.
@@ -156,6 +162,7 @@ Then open http://localhost:5174.
 Other scripts, from the repository root:
 
 ```powershell
+npm run dev        # development server at the same address: slower, but shows code changes at once (stop npm start first)
 npm test           # engine, reader and export tests (Vitest)
 npm run typecheck  # every package
 npm run build      # production build of the web app, in apps/web/dist
@@ -226,11 +233,12 @@ for (const block of redline.blocks) {
 
 ## Known limits and plans
 
-**Not yet read from Word:** automatic list numbering (`1.`, `(a)`), headers, footers, footnotes and comments.
-Tracked changes already in a draft are read as if accepted.
+**Not yet read from Word:** tables' layout, indents, page breaks, headers, footers, footnotes, highlighting and small
+capitals. Tracked changes already in a draft are read as if accepted. Clause numbers made by Word are read as typed text, so
+the editor doesn't renumber them.
 
-**Not yet in the exports:** paragraph formatting, list numbering, headers and footers in the Word file; the draft's
-own fonts in the PDF, which uses the nearest standard face (Times, Helvetica or Courier).
+**Not yet in the exports:** indents, live list numbering, headers and footers in the Word files; comments in the PDF, nor
+the draft's own fonts: it uses the nearest standard face (Times, Helvetica or Courier).
 
 **Not yet built:** PDF drafts as input, deleting or reordering drafts, deleting a project.
 

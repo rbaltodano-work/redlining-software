@@ -1,7 +1,7 @@
 import { compareDocuments, type DocumentText } from '@redline/diff-core';
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { readDocx, writeRedlineDocx } from '../src/index.ts';
+import { readDocx, writeDocx, writeRedlineDocx } from '../src/index.ts';
 
 const doc = (...texts: string[]): DocumentText => ({ paragraphs: texts.map((text) => ({ text })) });
 const when = new Date('2026-03-15T09:30:12.345Z');
@@ -109,5 +109,30 @@ describe('writeRedlineDocx', () => {
     expect(body).toContain('<w:jc w:val="both"/>');
     expect(body).toContain('<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:b/><w:color w:val="C00000"/><w:sz w:val="28"/>');
     expect(readDocx(out).paragraphs).toEqual(after.paragraphs);
+  });
+});
+
+describe('writeDocx', () => {
+  const draft: DocumentText = {
+    paragraphs: [
+      { text: 'SERVICE AGREEMENT', align: 'center', runs: [{ text: 'SERVICE AGREEMENT', bold: true, sizePt: 16, color: '1F3864' }] },
+      { text: '1. Fees. $1,200 & costs\nper month.' },
+      { text: 'Signed:\t____', align: 'justify' },
+    ],
+  };
+  const page = { widthPt: 612, heightPt: 792, marginPt: { top: 54, right: 72, bottom: 54, left: 90 } };
+  const bytes = writeDocx(draft, { author: 'Redline', date: when, title: 'Services', page, font: { family: 'Georgia', sizePt: 11 }, spacing: { afterPt: 8 } });
+
+  it('reads back as the same draft, on the same page in the same font', () => {
+    const out = readDocx(bytes);
+    expect(out.paragraphs).toEqual(draft.paragraphs);
+    expect(out.page).toEqual(page);
+    expect(out.font).toEqual({ family: 'Georgia', sizePt: 11 });
+    expect(out.spacing.afterPt).toBe(8);
+  });
+
+  it('has nothing tracked in it', () => {
+    const xml = strFromU8(unzipSync(bytes)['word/document.xml']!);
+    expect(xml).not.toMatch(/<w:(ins|del|delText)\b/);
   });
 });

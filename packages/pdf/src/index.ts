@@ -210,6 +210,12 @@ function drawLines(
         const w = font.widthOfTextAtSize(trimmed, size) + gap * (trimmed.match(/\s+/g)?.length ?? 0);
         page.drawLine({ start: { x, y }, end: { x: x + w, y }, thickness: Math.max(0.5, size * 0.05), color });
       }
+      if (f.strike && run.kind !== 'delete') {
+        // Struck through in the draft itself, in the text's own colour.
+        const y = baseline + size * 0.27;
+        const w = font.widthOfTextAtSize(run.text.replace(/\s+$/, ''), size) + gap * (run.text.trimEnd().match(/\s+/g)?.length ?? 0);
+        page.drawLine({ start: { x, y }, end: { x: x + w, y }, thickness: Math.max(0.5, size * 0.05), color });
+      }
       if (run.kind === 'delete') {
         const y = baseline + size * 0.27;
         page.drawLine({ start: { x, y }, end: { x: x + run.width, y }, thickness: Math.max(0.6, size * 0.06), color: DEL_TEXT });
@@ -234,6 +240,7 @@ function drawKey(page: PDFPage, font: PDFFont, x: number, top: number, label: st
 const NEAR: Record<string, string> = {
   '‐': '-', '‑': '-', '‒': '-', '−': '-', '⁃': '-',
   ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ', ' ': ' ',
+  '▪': '•', '◦': '•',
   '′': "'", '″': '"', '→': '->', '←': '<-', '≤': '<=', '≥': '>=', '≠': '!=',
   '­': '', '​': '', '‌': '', '‍': '', '﻿': '', '\r': '',
 };

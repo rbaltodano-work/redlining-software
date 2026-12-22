@@ -4,7 +4,7 @@
 import type { Block } from '@redline/diff-core';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BlockText, SideText } from './RedlineView.tsx';
-import { DocPane, blockTops, markCurrent, type DocItem, type DocLayout } from './Pages.tsx';
+import { DocPane, blockTops, markCurrent, openAtFound, type DocItem, type DocLayout, type PageComments } from './Pages.tsx';
 
 export interface DraftView {
   name: string;
@@ -19,10 +19,17 @@ export interface Focus {
   instant?: boolean;
   /** Where the block's top goes, in px from the desk's top; a third of the way down when not given. */
   offset?: number;
+  /** The very top of the desk instead, wherever the block is (Anchor's `top`). */
+  top?: boolean;
+  /** Come for this block in particular (Anchor's `found`): in the middle of the desk, and lit the first time. */
+  found?: boolean;
 }
 
+/** Requests whose block has been lit: stacked again after side by side, it isn't lit again. */
+const lit = new WeakSet<Focus>();
+
 /** The desk scroll that puts a block at `y` where `focus` asks for it. */
-const focusTop = (desk: HTMLElement, y: number, focus: Focus) => y - (focus.offset ?? desk.clientHeight * FOCUS_LINE);
+const focusTop = (desk: HTMLElement, y: number, focus: Focus) => (focus.top ? 0 : y - (focus.offset ?? desk.clientHeight * FOCUS_LINE));
 const behaviorOf = (focus: Focus): ScrollBehavior => (focus.instant ? 'instant' : glide());
 
 /** A click on a changed paragraph picks that change. */
@@ -58,8 +65,11 @@ export function SideBySideView({
   focus,
   current,
   onPick,
+  comments,
 }: {
   blocks: Block[];
+  /** The revised draft's, beside its pages. */
+  comments?: PageComments;
   original: DraftView;
   revised: DraftView;
   focus: Focus | null;
@@ -134,7 +144,7 @@ export function SideBySideView({
   }, [focus, ready]);
 
   // Pages are redrawn when they repaginate, so the mark is set again then too.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (rootRef.current) markCurrent(rootRef.current, current);
   }, [current, paged]);
 
@@ -179,6 +189,7 @@ export function SideBySideView({
         scrollRef={(el) => (desks.current[1] = el)}
         onPaged={() => setPaged(([l, r]) => [l, r + 1])}
         onScroll={() => follow(1)}
+        comments={comments && { ...comments, start: true }}
       />
     </div>
   );
@@ -191,8 +202,11 @@ export function StackView({
   focus,
   current,
   onPick,
+  comments,
 }: {
   blocks: Block[];
+  /** The revised draft's, beside its pages. */
+  comments?: PageComments;
   revised: DraftView;
   /** The page beneath: the original's first page. */
   under: ReactNode;
@@ -220,9 +234,12 @@ export function StackView({
     const y = blockTops(d).get(focus.block);
     if (y === undefined) return;
     d.scrollTo({ top: focusTop(d, y, focus), behavior: behaviorOf(focus) });
+    if (!focus.found) return;
+    openAtFound(d, focus.block, !lit.has(focus));
+    lit.add(focus);
   }, [focus, paged > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (desk.current) markCurrent(desk.current, current);
   }, [current, paged]);
 
@@ -243,6 +260,7 @@ export function StackView({
         onPaged={() => setPaged((n) => n + 1)}
         under={under}
         gutter={56}
+        comments={comments}
       />
     </div>
   );

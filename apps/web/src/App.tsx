@@ -10,15 +10,18 @@
 // Write (changed into the next draft). There is no Compare page and no
 // upload step: a draft joins a project by being dropped on it, and is compared with the one before it from then on.
 // Projects are kept in this browser (store.ts).
-import { respondTo, type Paragraph } from '@redline/diff-core';
+import { carryComments, clauseLabel, newCommentId, respondTo, type Paragraph } from '@redline/diff-core';
 import { A4, DocxReadError, findDocumentDate, readDocx } from '@redline/docx';
 import { Upload } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import { flushSync } from 'react-dom';
+import type { EditComments } from './components/Comments.tsx';
 import { DraftEditor } from './components/DraftEditor.tsx';
 import { MergePage } from './components/MergePage.tsx';
 import type { DocLayout } from './components/Pages.tsx';
 import { ReviewPage } from './components/ReviewPage.tsx';
-import type { Anchor, Lens, LensHandle } from './components/SidePanel.tsx';
+import type { OpenDraftAt } from './components/HistoryTools.tsx';
+import { READING_LINE, type Anchor, type Lens, type LensHandle } from './components/SidePanel.tsx';
 import { flyPages } from './components/pageFlight.ts';
 import { SettingsPage } from './components/SettingsPage.tsx';
 import { shortName } from './components/TimelinePage.tsx';
@@ -73,6 +76,8 @@ interface WorkingDraft {
 }
 
 const toIso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+/** How often a save that failed is tried again. */
+const SAVE_RETRY = 5000;
 const nextId = (items: { id: number }[]) => items.reduce((m, x) => Math.max(m, x.id), 0) + 1;
 
 /** A draft's date: the one its text gives, else when Word last saved it, else the file's own date. */
@@ -103,6 +108,8 @@ export function App() {
   const [subjectId, setSubjectId] = useState<number | null>(null);
   const [baseline, setBaseline] = useState<number | 'prev'>('prev');
   const [lens, setLens] = useState<Lens>('compare');
+  // The lens being changed to while the one on screen leaves, so the switch moves to it at the press.
+  const [headed, setHeaded] = useState<Lens | null>(null);
   // Stacked or side by side, in Compare: the view last used, so the next comparison opens in it.
   const [docView, setDocView] = useState<DocView>(openingView);
   // While the stack's pages fly apart into side by side, or back (pageFlight.ts).
@@ -118,23 +125,71 @@ export function App() {
   const picker = useRef<HTMLInputElement>(null);
 
   // Kept in this browser: read once, then written a moment after each change.
+  const kept = useRef<Awaited<ReturnType<typeof load>> | null>(null);
   useEffect(() => {
     void load().then((s) => {
+      kept.current = s;
       setProjects(s.projects);
       setRuns(s.runs);
+      setStoredProjects(s.projects);
       setLoaded(true);
     });
   }, []);
-  const saveTimer = useRef(0);
+  // What the browser has confirmed it wrote, so "Saved" is only said of that; and whether the last write failed.
+  const [storedProjects, setStoredProjects] = useState<Project[] | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [failureSeen, setFailureSeen] = useState(false);
+  const attempt = useRef(0);
+  const store = useRef(async (state: Parameters<typeof save>[0]) => {
+    const n = ++attempt.current;
+    const ok = await save(state);
+    // A later write is under way: it has all of this one's work, and its answer is the one that counts.
+    if (n !== attempt.current) return;
+    setSaveFailed(!ok);
+    if (ok) {
+      setStoredProjects(state.projects);
+      setFailureSeen(false);
+    }
+  });
+  // What is still to be written. Everything is copied out to be saved, so it waits for a quiet moment.
+  const unsaved = useRef<Parameters<typeof save>[0] | null>(null);
   useEffect(() => {
-    if (!loaded) return;
-    clearTimeout(saveTimer.current);
+    // As it was loaded: nothing to write, and writing it could undo what another tab has saved since.
+    if (!loaded || (kept.current?.projects === projects && kept.current.runs === runs)) return;
+    kept.current = null;
+    unsaved.current = { projects, runs };
+    const write = () => {
+      if (unsaved.current) void store.current(unsaved.current);
+      unsaved.current = null;
+    };
     // With the tab hidden (perhaps closing), at once: the editor saves its draft then.
-    if (document.visibilityState === 'hidden') void save({ projects, runs });
-    else saveTimer.current = window.setTimeout(() => void save({ projects, runs }), 300);
+    if (document.visibilityState === 'hidden') return write();
+    let idle = 0;
+    const timer = window.setTimeout(() => {
+      if ('requestIdleCallback' in window) idle = window.requestIdleCallback(write, { timeout: 700 });
+      else write();
+    }, 300);
+    const onHide = () => document.visibilityState === 'hidden' && write();
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      clearTimeout(timer);
+      if (idle) window.cancelIdleCallback(idle);
+      document.removeEventListener('visibilitychange', onHide);
+    };
   }, [projects, runs, loaded]);
   const latestProjects = useRef(projects);
   latestProjects.current = projects;
+  // Not saved: tried again until it is, and the browser asks before the tab is closed.
+  useEffect(() => {
+    if (!saveFailed) return;
+    const again = window.setInterval(() => void store.current({ projects, runs }), SAVE_RETRY);
+    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', onLeave);
+    return () => {
+      clearInterval(again);
+      window.removeEventListener('beforeunload', onLeave);
+    };
+  }, [saveFailed, projects, runs]);
 
   // ------------------------------------------------------------------ the Desk's state, worked out
 
@@ -154,25 +209,34 @@ export function App() {
     setRuns((rs) => (rs.some((r) => r.originalId === against.id && r.revisedId === subject.id) ? rs : [...rs, newRun(nextId(rs), project.id, against, subject)]));
   }, [screen, lensNow, project, subject, against, run]);
 
+  // Kept until there is something to open with it: a pair compared for the first time is drawn a render later.
+  const waiting = screen === 'desk' && (lensNow === 'compare' || lensNow === 'triage') && !run;
   useEffect(() => {
-    if (handoff) setHandoff(null);
-  }, [screen, lens, subjectId, baseline]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (handoff && !waiting) setHandoff(null);
+  }, [screen, lens, subjectId, baseline, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A change of lens on the same draft slides the next lens in from the side the switch moved towards (lensSlide.ts);
-  // the one before slid out as it left (leaveLens). Not when the draft or the place changes: those have their own.
+  // To or from Triage on the same draft, the next lens slides in from the side the switch moved towards (lensSlide.ts);
+  // the one before slid out as it left (leaveLens). Not when the draft or the place changes: those have their own. Nor
+  // between Read, Compare and Write: the page stays, and only what changes on and around it plays (swapTools).
   const stage = useRef<HTMLElement>(null);
   const shown = useRef<{ screen: Screen; subject: number | null; lens: Lens } | null>(null);
   useLayoutEffect(() => {
     const was = shown.current;
     shown.current = { screen, subject: subject?.id ?? null, lens: lensNow };
     if (!was || screen !== 'desk' || was.screen !== 'desk' || was.subject !== (subject?.id ?? null) || was.lens === lensNow) return;
+    if (was.lens !== 'triage' && lensNow !== 'triage') return;
+    // Flown to (switchLens): the flight is its entrance.
+    if (document.documentElement.classList.contains('ws-zoom')) return;
     slideIn(stage.current?.firstElementChild, lensStep(was.lens, lensNow));
   }, [screen, subject?.id, lensNow]);
+  // Gone elsewhere before the change was through: the switch says what is on screen again.
+  useEffect(() => setHeaded(null), [screen, subject?.id, lensNow]);
 
   /** Leaves the lens on screen for `to`: it slides away as its own leaving plays, then `go` runs with where the reader
    * was (at once if there is no lens on screen). */
   function leaveLens(to: Lens, go: (where: Anchor | null) => void) {
     if (!lensRef.current) return go(null);
+    delete stage.current?.dataset.swap;
     slideOut(stage.current?.firstElementChild, lensStep(lensNow, to));
     lensRef.current.leave(go);
   }
@@ -208,6 +272,25 @@ export function App() {
     }, toChooser ? `d-${draft.id}` : undefined);
   }
 
+  /** From a clause's wording in one draft, on the Record: the draft's page, wherever it has got to on its way from the
+   * pile, grows into the draft in Compare, at that clause, which is lit gold and fades: the marks the entry showed, in
+   * the whole draft. Always stacked, so the one page grows into one page. The first draft, with nothing before it, opens
+   * in Read. */
+  function openAt(p: Project, draft: ProjectDraft, { block, ...at }: Parameters<OpenDraftAt>[1]) {
+    const before = p.drafts[p.drafts.indexOf(draft) - 1];
+    const compared = before !== undefined && block !== undefined;
+    zoom(() => {
+      if (compared) openChange(p, before, draft, block);
+      setHandoff({ ...at, offset: Math.round(window.innerHeight * READING_LINE), found: true });
+      setProjectId(p.id);
+      setSubjectId(draft.id);
+      setBaseline('prev');
+      setLens(compared ? 'compare' : 'read');
+      setDocView('stack');
+      setScreen('desk');
+    }, `d-${draft.id}`);
+  }
+
   /** Another draft in front on the chooser, against the one before it, as a draft opened from the Table is. */
   function pickOnChooser(draft: ProjectDraft) {
     setSubjectId(draft.id);
@@ -228,17 +311,19 @@ export function App() {
     });
   }
 
+  /** Marks a change as the one open, and read, in the comparison of two drafts, which is made here if it hasn't been. */
+  function openChange(p: Project, original: ProjectDraft, revised: ProjectDraft, block: number) {
+    setRuns((rs) => {
+      const list = rs.some((r) => r.originalId === original.id && r.revisedId === revised.id) ? rs : [...rs, newRun(nextId(rs), p.id, original, revised)];
+      return list.map((r) => (r.originalId === original.id && r.revisedId === revised.id ? { ...r, at: block, seen: r.seen.includes(block) ? r.seen : [...r.seen, block] } : r));
+    });
+  }
+
   /** Two drafts compared on the Desk, at one of the changes if `block` is given. */
   function openPair(p: Project, a: ProjectDraft, b: ProjectDraft, block?: number) {
     const [original, revised] = p.drafts.indexOf(a) <= p.drafts.indexOf(b) ? [a, b] : [b, a];
     zoom(() => {
-      if (block !== undefined) {
-        // At a change: the comparison is made here if it hasn't been, so the change can be marked as the one open.
-        setRuns((rs) => {
-          const list = rs.some((r) => r.originalId === original.id && r.revisedId === revised.id) ? rs : [...rs, newRun(nextId(rs), p.id, original, revised)];
-          return list.map((r) => (r.originalId === original.id && r.revisedId === revised.id ? { ...r, at: block, seen: r.seen.includes(block) ? r.seen : [...r.seen, block] } : r));
-        });
-      }
+      if (block !== undefined) openChange(p, original, revised, block);
       setProjectId(p.id);
       setSubjectId(revised.id);
       setBaseline(p.drafts[p.drafts.indexOf(revised) - 1] === original ? 'prev' : original.id);
@@ -269,14 +354,53 @@ export function App() {
     setLens('compare');
   }
 
-  /** Changes lens: what belongs to the lens on screen leaves first, then the next opens where the reader was. */
+  // The place the lens on screen was opened at (swapTools), and how far its page was scrolled then.
+  const held = useRef<{ view: Element; where: Anchor; scroll: number } | null>(null);
+  const deskScroll = () => [...(stage.current?.querySelectorAll('.doc-desk, .editor-desk') ?? [])].at(-1)?.scrollTop ?? 0;
+
+  /**
+   * Between Read, Compare and Write: the page stays where it is, and what differs (the panel, the marks on the page, the
+   * bar at its foot) goes out, then the other lens's comes in (app.css .review.leaving, .review.quiet). `go` opens the
+   * next lens where the reader was. Not scrolled since the last such change, that is the same place as then, so going
+   * back and forth never drifts (Write has no gaps between pages, so near one the paragraph at the reading line differs
+   * from lens to lens).
+   */
+  function swapTools(to: Lens, go: (where: Anchor | null) => void) {
+    const view = lensRef.current;
+    if (!view) return go(null);
+    // What Read and Compare both show (the paragraph numbers, the draft's name) doesn't blink between them.
+    if (stage.current) stage.current.dataset.swap = lensNow !== 'write' && to !== 'write' ? 'marks' : 'all';
+    view.leave((now) => {
+      const h = held.current;
+      const same = h && h.view === stage.current?.firstElementChild && Math.abs(deskScroll() - h.scroll) <= 1;
+      const where = same ? h.where : now;
+      // Drawn at once, so how far it is scrolled can be read.
+      flushSync(() => go(where));
+      const next = stage.current?.firstElementChild;
+      held.current = where && next ? { view: next, where, scroll: deskScroll() } : null;
+    });
+  }
+
+  /** Changes lens: what belongs to the lens on screen leaves first, then the next opens where the reader was. Between
+   * Read, Compare and Write the page itself stays put throughout (swapTools). */
   function switchLens(to: Lens) {
-    if (!project || !subject || to === lensNow) return;
+    // One change at a time: a lens on its way out ignores a second (SidePanel's useLeave).
+    if (!project || !subject || to === lensNow || headed) return;
     const go = (where: Anchor | null) => {
       setHandoff(where);
       if (to === 'write') startWriting(project, subject.id);
       setLens(to);
+      setHeaded(null);
     };
+    // Between Triage and Read or Write the page flies, as it does from the chooser: Triage's thumbnail grows into the
+    // page, and shrinks back over the title.
+    const other = lensNow === 'triage' ? to : to === 'triage' ? lensNow : null;
+    if (other === 'read' || other === 'write') {
+      const where = lensRef.current?.anchor() ?? null;
+      return zoom(() => go(where));
+    }
+    setHeaded(to);
+    if (!other) return swapTools(to, go);
     leaveLens(to, go);
   }
 
@@ -309,7 +433,7 @@ export function App() {
       setHandoff(null);
       setLens('write');
     };
-    leaveLens('write', go);
+    zoom(go);
   }
 
   /** From Triage to Compare, at a flagged change, to read it properly: opening it there counts as reading it. */
@@ -325,6 +449,7 @@ export function App() {
   /** Changes Compare's view: the stack's two top pages move apart into place side by side, and back. */
   function setView(v: DocView) {
     if (v === docView) return;
+    delete stage.current?.dataset.swap;
     const flight = flyPages((flying) => {
       setArriving(flying);
       setDocView(v);
@@ -421,7 +546,7 @@ export function App() {
       setLens('write');
       setScreen('desk');
     };
-    if (onDesk && subject?.id === baseId && lensRef.current) leaveLens('write', go);
+    if (onDesk && subject?.id === baseId) swapTools('write', go);
     else if (onDesk) go(null);
     else zoom(() => go(null));
   }
@@ -444,8 +569,8 @@ export function App() {
   }
 
   /**
-   * Puts back one paragraph's wording as an earlier draft had it (the Record's Who Wrote What): the editor on the
-   * latest draft (or the next draft already being written from it), with that paragraph changed, open at it.
+   * Puts back one paragraph's wording as an earlier draft had it (a clause opened on the Record): the editor on the latest
+   * draft (or the next draft already being written from it), with that paragraph changed, open at it.
    */
   function restoreWording(p: Project, paragraph: number, text: string) {
     const latest = p.drafts.at(-1);
@@ -460,11 +585,10 @@ export function App() {
     if (i === -1) i = Math.min(paragraph, current.length - 1);
     const old = current[i];
     // The clause keeps the number it has now: the wording comes back, not an old place in the draft.
-    const NUMBER = /^\s*\d+[A-Za-z]?(?:\.\d+)*\.?(?=\s)/;
-    const number = old?.text.match(NUMBER)?.[0];
-    const put = number && NUMBER.test(text) ? text.replace(NUMBER, number) : text;
+    const number = old && clauseLabel(old.text);
+    const put = number && clauseLabel(text) ? number + text.slice(clauseLabel(text).length) : text;
     const paragraphs = current.map((q, k) => (k === i ? { text: put, ...(old?.align && { align: old.align }) } : q));
-    writeWith(p, latest.id, paragraphs, { index: i, text: put, offset: 160 });
+    writeWith(p, latest.id, carryComments(current, paragraphs).paragraphs, { index: i, text: put, offset: 160 });
   }
 
   /** Keeps the editor's text as the project's draft in progress (replacing the one saved before). */
@@ -525,11 +649,26 @@ export function App() {
     );
   }
 
+  /** A draft's comments added to, answered, resolved or deleted. The comparisons it is in hold it too. */
+  function editComments(p: Project, draftId: number, edit: Parameters<EditComments>[0]) {
+    const was = latestProjects.current.find((x) => x.id === p.id)?.drafts.find((d) => d.id === draftId);
+    if (!was) return;
+    const { paragraphs } = was.doc;
+    const now: ProjectDraft = { ...was, doc: { ...was.doc, paragraphs: edit(paragraphs, newCommentId(paragraphs)) } };
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: x.drafts.map((d) => (d.id === draftId ? now : d)) } : x)));
+    setRuns((rs) =>
+      rs.map((r) => (r.projectId !== p.id ? r : r.revisedId === draftId ? { ...r, revised: now } : r.originalId === draftId ? { ...r, original: now } : r)),
+    );
+  }
+
   function setDraftDate(p: Project, draftId: number, iso: string) {
     setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: sortDrafts(x.drafts.map((d) => (d.id === draftId ? { ...d, date: { iso, source: 'edited' } } : d))) } : x)));
   }
 
   const renameProject = (p: Project, name: string) => setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, name } : x)));
+  /** What a draft is called; undefined, it goes by its number again. */
+  const labelDraft = (p: Project, draftId: number, label: string | undefined) =>
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: x.drafts.map((d) => (d.id === draftId ? { ...d, label } : d)) } : x)));
   const describeProject = (p: Project, description: string) => setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, description } : x)));
 
   /** Settings' Start Over: every project and comparison gone, and one new project holding only the first sample draft. */
@@ -559,6 +698,9 @@ export function App() {
     t.push(here);
   }, [screen, projectId, subjectId, baseline, lens]);
   const back = useRef(() => {});
+  // Going back, the Table comes up on the Record if it was left there. Read as it mounts, then cleared.
+  const returning = useRef(false);
+  useEffect(() => void (returning.current = false), [screen]);
   back.current = () => {
     const t = trail.current;
     const to = t.at(-2);
@@ -575,6 +717,7 @@ export function App() {
         setHandoff(null);
         if (to.screen === 'desk' && to.lens === 'write' && p && to.subjectId !== null) startWriting(p, to.subjectId);
       }
+      returning.current = true;
       setScreen(to.screen);
     };
     if (screen === 'settings') go();
@@ -653,7 +796,7 @@ export function App() {
 
   // ------------------------------------------------------------------ the screen
 
-  const name = (d: ProjectDraft) => (project ? titleCase(shortName(d.name, project.name)) : d.name);
+  const name = (d: ProjectDraft) => d.label ?? (project ? titleCase(shortName(d.name, project.name)) : d.name);
   const crumbs: Crumb[] = [{ label: 'Projects', onClick: screen === 'shelf' ? undefined : openShelf }];
   if (screen === 'settings') crumbs.push({ label: 'Settings' });
   else if (project && screen !== 'shelf') {
@@ -699,7 +842,7 @@ export function App() {
         middle={
           // Not on the chooser: its four ways in are the same lenses (owner, 2026-12-18).
           screen === 'desk' && project && subject ? (
-            <LensSwitch lens={lensNow} onLens={switchLens} project={project} subject={subject} />
+            <LensSwitch lens={headed ?? lensNow} onLens={switchLens} project={project} subject={subject} />
           ) : null
         }
       />
@@ -708,6 +851,14 @@ export function App() {
         <div className="ws-notice" onClick={() => setNotice(null)}>
           <Notice kind="err" lead="That didn’t work.">
             {notice}
+          </Notice>
+        </div>
+      )}
+
+      {saveFailed && !failureSeen && !notice && (
+        <div className="ws-notice" onClick={() => setFailureSeen(true)}>
+          <Notice kind="err" lead="Your latest changes aren’t saved.">
+            The browser’s storage is full or blocked. Keep this tab open: Redline keeps trying.
           </Notice>
         </div>
       )}
@@ -722,8 +873,10 @@ export function App() {
           project={project}
           // Zoomed out of a draft (the chooser or the Desk): its page flies home to the row, brought into view.
           from={shown.current && (shown.current.screen === 'choose' || shown.current.screen === 'desk') ? shown.current.subject : null}
+          back={returning.current}
           runs={runs}
           onOpenDraft={(d) => openDraft(project, d)}
+          onOpenAt={(d, at) => openAt(project, d, at)}
           onOpenPair={(a, b, block) => openPair(project, a, b, block)}
           onWrite={(baseId) => write(project, baseId)}
           onFiles={(files) => void addFiles(files, project)}
@@ -740,6 +893,7 @@ export function App() {
           index={at}
           onPick={(i) => drafts[i] && pickOnChooser(drafts[i])}
           onChoose={choose}
+          onLabel={(id, label) => labelDraft(project, id, label)}
         />
       ) : screen === 'desk' && project && subject ? (
         <>
@@ -755,6 +909,7 @@ export function App() {
                 name={editing.name}
                 initial={editing.paragraphs}
                 saved={project.inProgress?.find((w) => w.baseId === editing.baseId) ?? null}
+                storage={saveFailed ? 'failed' : storedProjects === projects ? 'saved' : 'saving'}
                 lens={lensRef}
                 handoff={handoff}
                 onRename={(n) => setWorking((w) => w && { ...w, name: n })}
@@ -764,9 +919,12 @@ export function App() {
                   setLens('compare');
                 }}
                 onDiscard={() => {
-                  setProjects((ps) => dropProgress(ps, project.id, editing.baseId));
-                  setWorking(null);
-                  setLens('compare');
+                  swapTools('compare', (where) => {
+                    setHandoff(where);
+                    setProjects((ps) => dropProgress(ps, project.id, editing.baseId));
+                    setWorking(null);
+                    setLens('compare');
+                  });
                 }}
                 onSave={(paragraphs) => saveProgress(project, editing, paragraphs)}
                 onFinish={(paragraphs) => finishWorking(project, editing, paragraphs)}
@@ -804,6 +962,7 @@ export function App() {
                   handoff={handoff}
                   lens={lensRef}
                   arriving={arriving}
+                  onComments={(edit) => editComments(project, subject.id, edit)}
                   picker={<AgainstPicker project={project} subject={subject} against={against} onAgainst={pickBaseline} />}
                 />
               )
@@ -822,6 +981,7 @@ export function App() {
                 onWrite={() => switchLens('write')}
                 onSetDate={(iso) => setDraftDate(project, subject.id, iso)}
                 onSetDraft={(info) => setDraftInfo(project, subject.id, info)}
+                onComments={(edit) => editComments(project, subject.id, edit)}
               />
             )}
           </main>

@@ -1,50 +1,85 @@
-// The Record: the project's history, past the fold under the row of drafts, read as one page rather than a tool at a
-// time (2026-12-18). Top to bottom, each part only once it has something to say:
-//   where things stand   a sentence: the drafts and days, who sent the latest, what is open and what is unread
-//   Open Points          the changes flagged in Triage, with our position on each, and what the next draft did with it
-//   Terms Over Time      the figures (money, rates, periods, dates) some round changed, draft by draft
-//   Clauses by Round     each numbered clause a round changed, a column per round, and what it touches
-//   Reopened Points, Who Wrote What   as they were (HistoryTools)
-// Search Every Draft is the box in the head; what it finds shows above the rest while there are words in it.
+// The Record: where the deal stands, past the fold under the row of drafts. One table and nothing around it: each clause
+// some round changed, what the first draft said, what the latest says in its place, and the drafts that changed it. What
+// changed is in ink and the words around it are grey; there is no other colour, and nothing to point at to learn more.
+//   the head       whose move it is, or what there is to read; a sentence of the facts; the way in to what is unread
+//   the views      All changes, To read, Our points (flagged in Triage) and Figures: the same table, fewer clauses
+//   a clause       opens its wording in every draft under it: pointed at one, that draft's page comes over from the
+//                  pile (reach.ts); clicked, the page grows into Compare there (Read, for the first). Any wording is a click from going back in;
+//                  a draft's number opens what that draft did to it in Compare; a point we made stands under the
+//                  wording, with its answer
+// Beside it the project's name, as over the row, and its drafts in a pile (Pile.tsx), which stay as the table scrolls.
+// The search box looks through every draft; what it finds takes the table's place while there are words in it.
 import {
-  clauseOf,
+  clauseLedger,
   followUp,
   paragraphHistory,
-  reopenedPoints,
+  sinceFirst,
   summarizeChanges,
   termsOverTime,
-  triageChanges,
+  whatStuck,
   type ChangeSummary,
-  type DocumentText,
   type FollowUp,
-  type Signal,
-  type TermTrack,
+  type Ledger,
+  type LedgerRow,
+  type NetChange,
+  type NetPart,
 } from '@redline/diff-core';
-import { ArrowRight, Banknote, CalendarClock, Search, X } from 'lucide-react';
-import { useMemo, useState, type CSSProperties, type RefObject } from 'react';
-import { formatDay, sideLabel, type Project, type ProjectDraft, type Run } from '../../model.ts';
-import { KIND_COLOR } from '../Changes.tsx';
-import { ReopenedPoints, SearchDrafts, WhoWroteWhat } from '../HistoryTools.tsx';
+import { ChevronDown, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { formatDay, type Project, type ProjectDraft, type Run } from '../../model.ts';
+import { ClauseHistory, SearchDrafts, type OpenDraftAt } from '../HistoryTools.tsx';
+import { EditableName } from '../ProjectHeader.tsx';
+import { TabIndicator } from '../TabIndicator.tsx';
 import { shortName } from '../TimelinePage.tsx';
-import { Segmented, formatCount, plural } from '../ui.tsx';
+import { formatCount, plural } from '../ui.tsx';
+import { Pile } from './Pile.tsx';
 import { daysBetween, type Round } from './rounds.ts';
 
 interface RecordProps {
   ref: RefObject<HTMLElement | null>;
+  /** What the fold brings in (the name and everything beside it), and the pile, which the pages fly to. */
+  parts: { name: RefObject<HTMLHeadingElement | null>; main: RefObject<HTMLDivElement | null>; pile: RefObject<HTMLDivElement | null> };
   /** The fold has been crossed to it: its parts rise in (and can again, once the page is back on the drafts). */
   revealed: boolean;
+  /** Come back to with Esc: it stands as it was left, and nothing rises in. */
+  resumed: boolean;
+  place: RecordPlace;
   project: Project;
   runs: Run[];
   rounds: Round[];
+  onRename: (name: string) => void;
+  /** A draft at one of its paragraphs: what it changed there, in Compare, or the first draft in Read. */
+  onOpenAt: OpenDraftAt;
   onOpenPair: (a: ProjectDraft, b: ProjectDraft, block?: number) => void;
   onRestore: (paragraph: number, text: string) => void;
 }
 
-const HAS_WORD = /[\p{L}\p{N}]/u;
+/** How a project's Record stands, kept up to date as it is used, so Esc out of a draft opened from it finds it as it was. */
+export interface RecordPlace {
+  /** The page is on the Record, not on the drafts. */
+  on: boolean;
+  /** How far down it is scrolled (px past its top). */
+  past: number;
+  view: string;
+  query: string;
+  /** The view whose table this is about: every clause shown, past the first few, and the one unfolded. */
+  table: string;
+  all: boolean;
+  open: string | null;
+}
 
-export function TheRecord({ ref, revealed, project, runs, rounds, onOpenPair, onRestore }: RecordProps) {
+type Name = (d: ProjectDraft | undefined) => string;
+
+const HAS_WORD = /[\p{L}\p{N}]/u;
+/** Clauses shown before "Show all", which is only offered for more than a few others. */
+const FIRST_ROWS = 20;
+const A_FEW = 5;
+/** Places shown in a clause that changed in many; its wording in full is a click away. */
+const FIRST_EDITS = 3;
+
+export function TheRecord({ ref, parts, revealed, resumed, place, project, runs, rounds, onRename, onOpenAt, onOpenPair, onRestore }: RecordProps) {
   const { drafts } = project;
-  const name = (d: ProjectDraft | undefined) => (d ? shortName(d.name, project.name) : '');
+  const name: Name = (d) => (d ? shortName(d.name, project.name) : '');
   const docs = useMemo(() => drafts.map((d) => d.doc), [drafts]);
   const redlines = useMemo(() => rounds.map((r) => r.redline), [rounds]);
   const openRound = (round: number, block: number) => {
@@ -53,99 +88,366 @@ export function TheRecord({ ref, revealed, project, runs, rounds, onOpenPair, on
   };
   const history = { project, docs, redlines, onOpen: openRound };
 
-  const points = useMemo(() => openPointsOf(project, runs, rounds), [project, runs, rounds]);
-  const terms = useMemo(() => termsOverTime(docs, redlines), [docs, redlines]);
-  const grid = useMemo(() => clausesByRound(rounds, docs), [rounds, docs]);
-  const reopened = useMemo(() => (redlines.length >= 2 ? reopenedPoints(docs, redlines).length : 0), [docs, redlines]);
-  const [query, setQuery] = useState('');
+  const points = useMemo(() => pointsOf(project, runs, rounds), [project, runs, rounds]);
+  const ledger = useMemo(() => clauseLedger(docs, redlines), [docs, redlines]);
+  const clauses = useMemo(() => {
+    const figures = new Set(termsOverTime(docs, redlines).map((t) => t.paragraph));
+    const seen = rounds.map((r) => new Set(runs.find((x) => x.originalId === r.a.id && x.revisedId === r.b.id)?.seen));
+    const left = new Set(points);
+    const rows = ledger.rows.map((row): Clause => {
+      const own = points.filter((p) => isIn(p, row, docs, redlines, drafts));
+      own.forEach((p) => left.delete(p));
+      return {
+        key: row.key,
+        label: row.clause ?? `Paragraph ${formatCount(row.number)}`,
+        paragraph: row.paragraph,
+        net: sinceFirst(docs, redlines, row),
+        changes: row.cells.flatMap((c, draft) => (c?.block === undefined ? [] : [{ draft, block: c.block, unread: !seen[draft - 1]!.has(c.block) }])),
+        points: own,
+        figure: row.paragraph !== null && figures.has(row.paragraph),
+      };
+    });
+    // A point on something no row is for (an edit that changed no words) still has its line, among the points.
+    const loose = [...left].map(
+      (p): Clause => ({
+        key: p.key,
+        label: p.quiet ? `${plural(p.quiet, 'edit')}, no words` : (p.summary.clause ?? `Paragraph ${formatCount(p.summary.paragraph)}`),
+        paragraph: null,
+        net: null,
+        changes: [],
+        points: [p],
+        figure: false,
+      }),
+    );
+    return { rows, loose };
+  }, [docs, redlines, ledger, points, rounds, runs, drafts]);
+
+  const [chosen, setChosen] = useState(place.view);
+  // Come back to from a draft opened in To read, which read the change: its clause stays, unfolded as it was left, until
+  // another view is chosen. It isn't counted.
+  const [kept, setKept] = useState(place.table === 'unread' ? place.open : null);
+  const unread = clauses.rows.filter((c) => c.changes.some((x) => x.unread));
+  const views: { key: string; label: string; rows: Clause[]; count?: number }[] = [
+    { key: 'all', label: 'All changes', rows: clauses.rows },
+    { key: 'unread', label: 'To read', rows: clauses.rows.filter((c) => c.key === kept || unread.includes(c)), count: unread.length },
+    { key: 'points', label: 'Our points', rows: [...clauses.rows.filter((c) => c.points.length > 0), ...clauses.loose] },
+    { key: 'figures', label: 'Figures', rows: clauses.rows.filter((c) => c.figure) },
+  ].filter((v) => v.key === 'all' || v.rows.length > 0);
+  // A view with nothing left in it (the last change read) gives way to the whole.
+  const view = views.find((v) => v.key === chosen) ?? views[0]!;
+
+  const [query, setQuery] = useState(place.query);
+  useEffect(() => void Object.assign(place, { view: chosen, query }), [place, chosen, query]);
   const searching = HAS_WORD.test(query);
+  // The table a search takes the place of comes back with everything folded.
+  useEffect(() => void (searching && Object.assign(place, { all: false, open: null })), [place, searching]);
+  const { headline, standing } = standingOf(project, rounds, points, ledger, name);
+  // The latest round with anything left to read.
+  const next = rounds.findLast((r) => r.unseen > 0);
 
   return (
-    <section className={revealed ? 'tb-record revealed' : 'tb-record'} ref={ref} aria-label="The record">
-      <header className="tb-record-head">
-        <div className="rc-head-text">
-          <h2>The Record</h2>
-          <Standing project={project} rounds={rounds} points={points} name={name} />
-        </div>
-        {rounds.length > 0 && (
-          <label className="search rc-search">
-            <Search size={16} strokeWidth={1.7} aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
-              placeholder="Search every draft"
-              aria-label="Words to look for in every draft"
-            />
-            {query && (
-              <button className="rc-search-clear" onClick={() => setQuery('')} aria-label="Clear the search">
-                <X size={14} strokeWidth={1.8} aria-hidden="true" />
-              </button>
-            )}
-          </label>
-        )}
-      </header>
+    <section className={['tb-record', revealed && 'revealed', resumed && 'resumed'].filter(Boolean).join(' ')} ref={ref} aria-label="The record">
+      <div className="rc-side">
+        <h2 className="tb-title" ref={parts.name}>
+          <EditableName name={project.name} onRename={onRename} />
+        </h2>
+        <Pile ref={parts.pile} drafts={drafts} name={name} carried={revealed} />
+      </div>
+      <div className="rc-main" ref={parts.main}>
+        <header className="tb-record-head">
+          <div className="rc-head-text">
+            <h3>{headline}</h3>
+            <p className="rc-standing">{standing}</p>
+          </div>
+          {next && (
+            <button className="btn primary" onClick={() => onOpenPair(next.a, next.b)}>
+              Review {name(next.b)}
+            </button>
+          )}
+        </header>
 
-      <div className="rc-body">
-        {rounds.length === 0 ? (
-          <p className="rc-waiting">
-            The Record fills in from the second draft: what each round changed, the points you push back on and what came of them, and how the figures moved.
-          </p>
-        ) : (
-          <>
-            {searching && <SearchDrafts {...history} query={query} />}
-            <OpenPoints points={points} name={name} onOpenPair={onOpenPair} />
-            {terms.length > 0 && <TermsOverTime terms={terms} onOpen={openRound} />}
-            {grid.rows.length > 0 && <ClausesByRound grid={grid} rounds={rounds} name={name} onOpenPair={onOpenPair} />}
-            {reopened > 0 && <ReopenedPoints {...history} />}
-            <WhoWroteWhat {...history} onRestore={onRestore} />
-          </>
+        {rounds.length > 0 && (
+          <div className="rc-body">
+            <div className="rc-bar">
+              <nav className="tabs rc-views" aria-label="Which clauses to show">
+                {views.map((v) => (
+                  <button key={v.key} className={v === view ? 'tab active' : 'tab'} aria-current={v === view ? 'page' : undefined} onClick={() => (setChosen(v.key), setQuery(''), v !== view && setKept(null))}>
+                    {v.label} <span className="rc-count">{formatCount(v.count ?? v.rows.length)}</span>
+                  </button>
+                ))}
+                <TabIndicator active={`${view.key}:${views.length}`} />
+              </nav>
+              <label className="rc-search">
+                <Search size={15} strokeWidth={1.7} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
+                  placeholder="Search every draft"
+                  aria-label="Words to look for in every draft"
+                />
+                {query && (
+                  <button className="rc-search-clear" onClick={() => setQuery('')} aria-label="Clear the search">
+                    <X size={14} strokeWidth={1.8} aria-hidden="true" />
+                  </button>
+                )}
+              </label>
+            </div>
+            {searching ? (
+              <SearchDrafts {...history} query={query} />
+            ) : (
+              <Clauses
+                key={view.key}
+                place={place}
+                view={view.key}
+                rows={view.rows}
+                drafts={drafts}
+                name={name}
+                onOpen={openRound}
+                onOpenPair={onOpenPair}
+                wording={(paragraph) => <ClauseHistory {...history} paragraph={paragraph} onOpenAt={onOpenAt} onRestore={onRestore} />}
+                foot={view.key === 'all' ? footOf(ledger, name(drafts[0])) : ''}
+              />
+            )}
+          </div>
         )}
       </div>
     </section>
   );
 }
 
-// ---------------------------------------------------------------- where things stand
+// ---------------------------------------------------------------- the table
 
-function Standing({
-  project,
-  rounds,
-  points,
+/** A line of the table. */
+interface Clause {
+  key: string;
+  label: string;
+  /** Its place in the latest draft; null once taken out. */
+  paragraph: number | null;
+  /** What it said at first and says now; null for a line that only holds a point. */
+  net: NetChange | null;
+  /** The drafts that changed it, by index, and where. */
+  changes: { draft: number; block: number; unread: boolean }[];
+  points: Point[];
+  /** Some round changed an amount, a rate, a period or a date in it. */
+  figure: boolean;
+}
+
+function Clauses({
+  place,
+  view,
+  rows,
+  drafts,
   name,
+  onOpen,
+  onOpenPair,
+  wording,
+  foot,
 }: {
-  project: Project;
-  rounds: Round[];
-  points: OpenPoint[];
-  name: (d: ProjectDraft | undefined) => string;
+  place: RecordPlace;
+  view: string;
+  rows: Clause[];
+  drafts: ProjectDraft[];
+  name: Name;
+  onOpen: (round: number, block: number) => void;
+  onOpenPair: RecordProps['onOpenPair'];
+  wording: (paragraph: number) => ReactNode;
+  foot: string;
 }) {
-  const { drafts } = project;
-  const first = drafts[0];
-  const latest = drafts.at(-1);
-  if (!first || !latest) return null;
-  const days = daysBetween(first, latest);
-  const open = points.filter((p) => p.status !== 'undone').length;
-  const unread = rounds.reduce((n, r) => n + r.unseen, 0);
-  const from = latest.side === 'ours' ? ', from us' : latest.side === 'theirs' ? ', from them' : '';
-  const ball = drafts.length > 1 && latest.side === 'theirs' ? ' The next move is ours.' : drafts.length > 1 && latest.side === 'ours' ? ' Waiting on them.' : '';
-  const due = [open > 0 && plural(open, 'open point'), unread > 0 && `${plural(unread, 'change')} not yet read`].filter(Boolean);
+  // Unfolded already as the table comes up: its wording is just there, without rising in.
+  const [there] = useState(place.table === view ? place.open : null);
+  const [all, setAll] = useState(place.table === view && place.all);
+  const [open, setOpen] = useState(there);
+  // Clauses opened once keep their wording, so it is still there while they fold shut.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(open === null ? [] : [open]));
+  useEffect(() => void Object.assign(place, { table: view, all, open }), [place, view, all, open]);
+  const toggle = (key: string) => {
+    setOpen(open === key ? null : key);
+    setOpened(new Set(opened).add(key));
+  };
+  const long = rows.length > FIRST_ROWS + A_FEW;
+  const shown = all || !long ? rows : rows.slice(0, FIRST_ROWS);
+  const first = drafts[0]!;
+  const latest = drafts.at(-1)!;
+
+  if (rows.length === 0) return <p className="rc-none">No draft has changed any words yet.</p>;
   return (
-    <p className="rc-standing">
-      {plural(drafts.length, 'draft')}
-      {days > 0 && ` over ${plural(days, 'day')}`}. {name(latest)} is the latest{from}, dated {formatDay(latest.date.iso)}
-      {latest.milestone && <span className="mini-tag">{latest.milestone}</span>}.{ball}
-      {due.length > 0 && <span className="rc-standing-due"> {due.join('; ')}.</span>}
-    </p>
+    <>
+      <div className="rc-table" role="table" aria-label="Each clause at first and now">
+        <div role="rowgroup">
+          <div className="rc-line rc-heads" role="row">
+            <span role="columnheader">Clause</span>
+            {[first, latest].map((d) => (
+              <span role="columnheader" key={d.id}>
+                <b>{name(d)}</b> {formatDay(d.date.iso)}
+              </span>
+            ))}
+            <span role="columnheader">Changed in draft</span>
+          </div>
+        </div>
+        {shown.map((c) => {
+          const isOpen = open === c.key;
+          const { paragraph } = c;
+          const opens = paragraph !== null;
+          const unread = c.changes.some((x) => x.unread);
+          // The whole line opens it, for the pointer; the clause's name is the button. Words being selected don't.
+          const press = (e: MouseEvent) => {
+            if (opens && !(e.target as Element).closest('button') && !window.getSelection()?.toString()) toggle(c.key);
+          };
+          return (
+            <div role="rowgroup" className="rc-clause" key={c.key}>
+              <div className={opens ? 'rc-line opens' : 'rc-line'} role="row" onClick={press}>
+                <span role="rowheader" className={unread ? 'rc-name unread' : 'rc-name'}>
+                  {opens ? (
+                    <button aria-expanded={isOpen} title="Its wording in every draft" onClick={() => toggle(c.key)}>
+                      {c.label}
+                    </button>
+                  ) : (
+                    c.label
+                  )}
+                  {unread && <span className="sr-only"> (not yet read)</span>}
+                </span>
+                <Wording net={c.net} first={name(first)} latest={name(latest)} />
+                <span role="cell" className="rc-drafts">
+                  {c.changes.map((x) => (
+                    <button
+                      key={x.draft}
+                      className={x.unread ? 'unread' : undefined}
+                      onClick={() => onOpen(x.draft - 1, x.block)}
+                      title={`What ${name(drafts[x.draft])} changed`}
+                      aria-label={`What ${name(drafts[x.draft])} changed in ${c.label}${x.unread ? ', not yet read' : ''}`}
+                    >
+                      {x.draft + 1}
+                    </button>
+                  ))}
+                </span>
+                {opens && <ChevronDown className={isOpen ? 'rc-chevron open' : 'rc-chevron'} size={15} strokeWidth={1.6} aria-hidden="true" />}
+                {c.points.length > 0 && (
+                  <span role="cell" className="rc-points">
+                    {c.points.map((p) => (
+                      <PointLine key={p.key} point={p} name={name} onOpenPair={onOpenPair} />
+                    ))}
+                  </span>
+                )}
+              </div>
+              {opens && (
+                <div className={isOpen ? 'fold' : 'fold out'} aria-hidden={!isOpen} inert={!isOpen}>
+                  <div className="fold-inner">{opened.has(c.key) && <div className={c.key === there ? 'rc-wording there' : 'rc-wording'}>{wording(paragraph)}</div>}</div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {(long || foot) && (
+        <p className="rc-foot">
+          {long && (
+            <button className="text-btn" onClick={() => setAll((a) => !a)}>
+              {all ? 'Show fewer' : `Show all ${formatCount(rows.length)}`}
+            </button>
+          )}
+          {foot && <span>{foot}</span>}
+        </p>
+      )}
+    </>
   );
 }
 
-// ---------------------------------------------------------------- Open Points
+/** What a clause said at first and says now: a line for each place it differs. */
+function Wording({ net, first, latest }: { net: NetChange | null; first: string; latest: string }) {
+  if (!net) return null;
+  const edits = net.edits.slice(0, FIRST_EDITS);
+  const more = net.edits.length - edits.length;
+  const side = (at: 'first' | 'now', instead: string | null) => (
+    <span role="cell" className={`rc-words ${at}`}>
+      {/* Said here only where the two stand one over the other, without the table's headings. */}
+      <span className="rc-when">{at === 'first' ? first : latest}</span>
+      {instead ? (
+        <span className="rc-instead">{instead}</span>
+      ) : (
+        edits.map((e, i) => (
+          <span key={i} className="rc-edit">
+            <Parts parts={e[at]} />
+          </span>
+        ))
+      )}
+      {at === 'now' && more > 0 && <span className="rc-instead">and {plural(more, 'more change')}</span>}
+    </span>
+  );
+  return (
+    <>
+      {side('first', net.state === 'added' || net.state === 'passing' ? `Not in ${first}` : null)}
+      {side('now', net.state === 'removed' ? 'Taken out' : net.state === 'passing' ? 'Put in, then taken out' : net.state === 'same' ? `Back as in ${first}` : net.state === 'moved' ? 'Moved, its words the same' : null)}
+    </>
+  );
+}
+
+const Parts = ({ parts }: { parts: NetPart[] }) => parts.map((p, i) => (p.changed ? <b key={i}>{p.text}</b> : <span key={i}>{p.text}</span>));
+
+function footOf(ledger: Ledger, first: string): string {
+  const unit = ledger.numbered ? 'clause' : 'paragraph';
+  return [
+    ledger.unchanged > 0 && `${plural(ledger.unchanged, `other ${unit}`)} ${ledger.unchanged === 1 ? 'reads' : 'read'} as in ${first}.`,
+    ledger.wordless > 0 && `${plural(ledger.wordless, 'edit')} changed no words.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+// ---------------------------------------------------------------- where things stand
+
+/** The headline, and the sentence under it: whose draft is the latest, and how each side's changes have held. */
+function standingOf(project: Project, rounds: Round[], points: Point[], ledger: Ledger, name: Name): { headline: string; standing: string } {
+  const { drafts } = project;
+  const first = drafts[0];
+  const latest = drafts.at(-1);
+  if (!first || !latest || rounds.length === 0) {
+    return { headline: 'One draft so far.', standing: 'From the second draft on, this sets what each clause said at first beside what it says now.' };
+  }
+  const open = points.filter((p) => p.status !== 'undone').length;
+  const unread = rounds.reduce((n, r) => n + r.unseen, 0);
+  const headline =
+    latest.milestone === 'Signed'
+      ? 'Signed.'
+      : latest.side === 'theirs'
+        ? 'The next move is ours.'
+        : latest.side === 'ours'
+          ? 'Waiting on them.'
+          : unread > 0
+            ? `${plural(unread, 'change')} to read.`
+            : open > 0
+              ? `${plural(open, 'point')} open.`
+              : 'Every change is read.';
+
+  const days = daysBetween(first, latest);
+  const from = latest.side === 'theirs' ? 'came from them' : latest.side === 'ours' ? 'is ours' : 'is the latest';
+  const milestone = latest.milestone && latest.milestone !== 'Signed' ? ` (${latest.milestone})` : '';
+  // Of the clauses each side changed before the latest draft, how many still read as it left them.
+  const stuck = whatStuck(ledger, drafts.length);
+  const held = (side: 'ours' | 'theirs') => {
+    const of = stuck.filter((s) => drafts[s.draft]?.side === side);
+    const changed = of.reduce((n, s) => n + s.changed, 0);
+    return changed > 0 ? `${formatCount(changed - of.reduce((n, s) => n + s.since.length, 0))} of ${side === 'ours' ? 'our' : 'their'} ${formatCount(changed)}` : null;
+  };
+  const sides = [held('ours'), held('theirs')].filter(Boolean);
+  return {
+    headline,
+    standing: [
+      `${name(latest)}${milestone} ${from}, dated ${formatDay(latest.date.iso)}${days > 0 ? `, ${plural(days, 'day')} after the first` : ''}.`,
+      sides.length > 0 && `Of the changes made before it, ${sides.join(' and ')} still stand.`,
+    ]
+      .filter(Boolean)
+      .join(' '),
+  };
+}
+
+// ---------------------------------------------------------------- our points
 
 type Status = 'waiting' | FollowUp['outcome'];
 
 /** A change flagged in Triage (or, for edits that change no words, those flagged in one round together). */
-interface OpenPoint {
+interface Point {
   key: string;
   /** The round it was flagged in. */
   a: ProjectDraft;
@@ -162,12 +464,10 @@ interface OpenPoint {
   nextBlock?: number;
 }
 
-const ORDER: Record<Status, number> = { waiting: 0, kept: 1, changed: 2, undone: 3 };
-
-/** Every change flagged in the project's comparisons, followed into the draft after: open ones first, newest first. */
-function openPointsOf(project: Project, runs: Run[], rounds: Round[]): OpenPoint[] {
+/** Every change flagged in the project's comparisons, followed into the draft after, in the order of the drafts. */
+function pointsOf(project: Project, runs: Run[], rounds: Round[]): Point[] {
   const index = new Map(project.drafts.map((d, i) => [d.id, i]));
-  const out: OpenPoint[] = [];
+  const out: Point[] = [];
   for (const run of runs) {
     const flags = (run.triage ?? []).filter((m) => m.mark === 'flag');
     const ai = index.get(run.originalId);
@@ -196,336 +496,39 @@ function openPointsOf(project: Project, runs: Run[], rounds: Round[]): OpenPoint
       out.push({ key: `${run.id}:quiet`, a, b, block: first.block, summary: first.summary, quiet: quiet.length, position: quiet.find((q) => q.note)?.note ?? '', status, next: after?.b });
     }
   }
-  return out.sort((x, y) => ORDER[x.status] - ORDER[y.status] || index.get(y.b.id)! - index.get(x.b.id)! || x.block - y.block);
+  return out.sort((x, y) => index.get(x.b.id)! - index.get(y.b.id)! || x.block - y.block);
 }
 
-const STATUS: Record<Status, { tag: string; label: string }> = {
-  waiting: { tag: 'tag orange', label: 'Open' },
-  kept: { tag: 'tag red', label: 'Still in' },
-  changed: { tag: 'tag blue', label: 'Changed again' },
-  undone: { tag: 'tag green', label: 'Resolved' },
-};
+/** Whether a point is about the clause a row follows. */
+function isIn(p: Point, row: LedgerRow, docs: Project['drafts'][number]['doc'][], redlines: Round['redline'][], drafts: ProjectDraft[]): boolean {
+  if (p.quiet) return false;
+  const at = drafts.indexOf(p.b);
+  if (drafts.indexOf(p.a) === at - 1) return row.cells[at]?.block === p.block;
+  // Flagged comparing drafts further apart: the row whose paragraph it was in the later of them.
+  if (row.paragraph === null || p.summary.kind === 'delete') return false;
+  return paragraphHistory(docs, redlines, row.paragraph).some((v) => v.draft === at && v.paragraph === p.summary.paragraph - 1);
+}
 
-function OpenPoints({ points, name, onOpenPair }: { points: OpenPoint[]; name: (d: ProjectDraft | undefined) => string; onOpenPair: RecordProps['onOpenPair'] }) {
-  const resolved = points.filter((p) => p.status === 'undone').length;
-  const open = points.length - resolved;
+/** What the next draft did about a point. */
+function answerOf(p: Point, name: Name): string {
+  const { kind } = p.summary;
+  if (p.status === 'waiting') return 'No answer yet';
+  if (p.status === 'kept') return `${name(p.next)} ${kind === 'delete' ? 'left it out' : 'kept it'}`;
+  if (p.status === 'changed') return `${name(p.next)} changed it`;
+  return `${name(p.next)} ${kind === 'insert' ? 'took it out' : 'put it back'}`;
+}
+
+/** "Our point on Draft 2: 42 is the most we can accept. Draft 3 changed it." The answer opens where it was given. */
+function PointLine({ point: p, name, onOpenPair }: { point: Point; name: Name; onOpenPair: RecordProps['onOpenPair'] }) {
+  const answered = p.next && p.nextBlock !== undefined;
+  const position = p.position.trim();
   return (
-    <section className="card details-card">
-      <div className="card-head">
-        <div>
-          <h2>Open Points</h2>
-          <div className="card-sub">
-            {points.length === 0
-              ? 'The changes you flag in Triage, with your position on each'
-              : `${plural(open, 'point')} still open${resolved ? `, ${formatCount(resolved)} resolved` : ''}: the changes you flagged, and what the next draft did with each`}
-          </div>
-        </div>
-      </div>
-      {points.length === 0 ? (
-        <p className="details-empty">Nothing flagged yet. Flag a change in Triage and it collects here with your position, and once the next draft comes in, whether they took it.</p>
-      ) : (
-        <ul className="history-list rc-points">
-          {points.map((p) => {
-            const s = p.summary;
-            const there = p.next && p.nextBlock !== undefined;
-            const why =
-              p.status === 'waiting'
-                ? 'Waiting on the next draft'
-                : p.status === 'kept'
-                  ? `${name(p.next)} ${s.kind === 'delete' ? 'left it out' : 'kept it'}`
-                  : p.status === 'changed'
-                    ? `${name(p.next)} changed it again`
-                    : s.kind === 'insert'
-                      ? `${name(p.next)} took it out`
-                      : s.kind === 'delete'
-                        ? `${name(p.next)} put it back`
-                        : `${name(p.next)} put it back as it was`;
-            return (
-              <li key={p.key} className={p.status === 'undone' ? 'rc-resolved' : undefined}>
-                <button
-                  className="history-row"
-                  onClick={() => (there ? onOpenPair(p.b, p.next!, p.nextBlock) : onOpenPair(p.a, p.b, p.block))}
-                  title={there ? `Open where ${name(p.next)} changed it` : `Open it in ${name(p.b)}`}
-                >
-                  <span className={STATUS[p.status].tag}>{p.status === 'kept' && s.kind === 'delete' ? 'Still out' : STATUS[p.status].label}</span>
-                  <span className="history-main">
-                    <span className="history-title">
-                      <span className="details-clause">{p.quiet ? plural(p.quiet, 'edit') + ' that change no words' : (s.clause ?? `Paragraph ${formatCount(s.paragraph)}`)}</span>
-                      <span className="history-meta">
-                        in {name(p.b)} · {why}
-                      </span>
-                    </span>
-                    {!p.quiet && (
-                      <span className="details-words">
-                        {s.removed && <del>{s.removed}</del>}
-                        {s.removed && s.added && <span aria-hidden="true"> → </span>}
-                        {s.added && <ins>{s.added}</ins>}
-                      </span>
-                    )}
-                    {p.position && <span className="rc-position">{p.position}</span>}
-                  </span>
-                  <ArrowRight className="history-go" size={14} strokeWidth={1.7} aria-hidden="true" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------- Terms Over Time
-
-/** Figures shown before "Show all". */
-const FIRST_TERMS = 8;
-
-function TermsOverTime({ terms, onOpen }: { terms: TermTrack[]; onOpen: (round: number, block: number) => void }) {
-  const [all, setAll] = useState(false);
-  const shown = all ? terms : terms.slice(0, FIRST_TERMS);
-  return (
-    <section className="card details-card">
-      <div className="card-head">
-        <div>
-          <h2>Terms Over Time</h2>
-          <div className="card-sub">The amounts, rates, periods and dates a round changed, as each draft had them</div>
-        </div>
-      </div>
-      <ul className="rc-terms">
-        {shown.map((t, i) => {
-          // Drafts that had the same figure run together: "Drafts 2–3".
-          const runs: { value: string; from: number; to: number; block?: number }[] = [];
-          for (const v of t.values) {
-            const last = runs.at(-1);
-            if (last && v.block === undefined && last.value.replace(/\s+/g, ' ').toLowerCase() === v.value.replace(/\s+/g, ' ').toLowerCase()) last.to = v.draft;
-            else runs.push({ value: v.value, from: v.draft, to: v.draft, block: v.block });
-          }
-          const Icon = t.kind === 'money' ? Banknote : CalendarClock;
-          return (
-            <li key={`${t.paragraph}:${t.kind}:${i}`}>
-              <Icon className="rc-term-icon" size={15} strokeWidth={1.6} aria-label={t.kind === 'money' ? 'Money' : 'Time'} />
-              <span className="rc-term-what">
-                <span className="details-clause">{t.clause ?? `Paragraph ${formatCount(t.paragraph + 1)}`}</span>
-                {t.lead && <span className="rc-term-lead">{t.lead} …</span>}
-              </span>
-              <ol className="rc-chain">
-                {runs.map((r, j) => {
-                  const at = r.from === r.to ? `Draft ${formatCount(r.from + 1)}` : `Drafts ${formatCount(r.from + 1)}–${formatCount(r.to + 1)}`;
-                  const now = j === runs.length - 1;
-                  const body = (
-                    <>
-                      <span className="rc-value">{r.value}</span>
-                      <span className="rc-value-at">{at}</span>
-                    </>
-                  );
-                  return (
-                    <li key={r.from} className={now ? 'now' : undefined}>
-                      {j > 0 && <ArrowRight className="rc-chain-arrow" size={13} strokeWidth={1.6} aria-hidden="true" />}
-                      {r.block !== undefined ? (
-                        <button className="rc-step" onClick={() => onOpen(r.from - 1, r.block!)} title={`Open the change in ${at}`}>
-                          {body}
-                        </button>
-                      ) : (
-                        <span className="rc-step">{body}</span>
-                      )}
-                    </li>
-                  );
-                })}
-              </ol>
-            </li>
-          );
-        })}
-      </ul>
-      {terms.length > FIRST_TERMS && (
-        <div className="table-caption">
-          <button className="text-btn" onClick={() => setAll((a) => !a)}>
-            {all ? 'Show fewer' : `Show all ${formatCount(terms.length)} figures`}
-          </button>
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ---------------------------------------------------------------- Clauses by Round
-
-type CellKind = 'modify' | 'insert' | 'delete' | 'moved';
-interface Cell {
-  block: number;
-  kind: CellKind;
-  /** Changed no words: spacing, quotes, capitals, its number or formatting only. */
-  quiet: boolean;
-  title: string;
-}
-interface ClauseRow {
-  key: string;
-  clause: string;
-  cells: (Cell | undefined)[];
-  touches: Set<Touch>;
-}
-type Touch = 'money' | 'time' | 'risk' | 'obligation' | 'definition';
-const TOUCH: Record<Touch, string> = { money: 'Money', time: 'Time', risk: 'Risk', obligation: 'Obligation', definition: 'Definition' };
-const touchOf = (s: Signal): Touch | null =>
-  s.kind === 'modal' ? 'obligation' : s.kind === 'definition' ? 'definition' : s.kind === 'term' ? null : s.kind;
-
-/**
- * Every numbered clause some round changed, with each round's change to it: the clauses of the latest draft in its
- * order, each followed back through the drafts (so a clause renumbered along the way is still one row, under its
- * number now), then clauses a round took out.
- */
-function clausesByRound(rounds: Round[], docs: DocumentText[]) {
-  const redlines = rounds.map((r) => r.redline);
-  const perRound = rounds.map((round) => ({
-    summaries: new Map(summarizeChanges(round.redline).map((s) => [s.block, s])),
-    signals: new Map(triageChanges(round.redline, round.b.doc).items.map((it) => [it.summary.block, it.signals])),
-  }));
-  const rows: ClauseRow[] = [];
-  const cellOf = (row: ClauseRow, k: number, block: number) => {
-    const s = perRound[k]?.summaries.get(block);
-    if (!s || row.cells[k]) return;
-    const kind: CellKind = s.moved ? 'moved' : s.kind;
-    const words = [s.removed && `“${s.removed}”`, s.added && `“${s.added}”`].filter(Boolean).join(' → ');
-    row.cells[k] = { block, kind, quiet: Boolean(s.noise), title: `${row.clause}: ${KIND_WORD[kind]}${words ? ` · ${words}` : ''}` };
-    for (const sig of perRound[k]!.signals.get(block) ?? []) {
-      const t = touchOf(sig);
-      if (t) row.touches.add(t);
-    }
-  };
-
-  docs.at(-1)?.paragraphs.forEach((p, i) => {
-    const clause = clauseOf(p.text);
-    if (!clause) return;
-    const row: ClauseRow = { key: `p${i}`, clause, cells: [], touches: new Set() };
-    for (const v of paragraphHistory(docs, redlines, i)) if (v.block !== undefined) cellOf(row, v.draft - 1, v.block);
-    if (row.cells.some(Boolean)) rows.push(row);
-  });
-  rounds.forEach((round, k) =>
-    round.redline.blocks.forEach((b, block) => {
-      if (b.kind !== 'delete' || b.movedTo !== undefined) return;
-      const clause = clauseOf(b.text);
-      if (!clause) return;
-      const row: ClauseRow = { key: `r${k}:${block}`, clause, cells: [], touches: new Set() };
-      // The rounds that changed it before it was taken out, then the one that took it out.
-      for (const v of paragraphHistory(docs, redlines, b.originalIndex, k)) if (v.block !== undefined) cellOf(row, v.draft - 1, v.block);
-      cellOf(row, k, block);
-      rows.push(row);
-    }),
-  );
-  return { rows };
-}
-
-const KIND_WORD: Record<CellKind, string> = { modify: 'edited', insert: 'added', delete: 'taken out', moved: 'moved' };
-const CELL_COLOR: Record<CellKind, string> = { ...KIND_COLOR, moved: 'var(--t-purple-dot)' };
-
-/** Clauses shown before "Show all". */
-const FIRST_ROWS = 12;
-
-function ClausesByRound({
-  grid,
-  rounds,
-  name,
-  onOpenPair,
-}: {
-  grid: ReturnType<typeof clausesByRound>;
-  rounds: Round[];
-  name: (d: ProjectDraft | undefined) => string;
-  onOpenPair: RecordProps['onOpenPair'];
-}) {
-  const [busyOnly, setBusyOnly] = useState(false);
-  const [all, setAll] = useState(false);
-  const busy = (r: ClauseRow) => r.cells.filter((c) => c && !c.quiet).length > 1;
-  const rows = grid.rows.filter((r) => !busyOnly || busy(r));
-  const shown = all ? rows : rows.slice(0, FIRST_ROWS);
-  const style = { '--rounds': rounds.length } as CSSProperties;
-  return (
-    <section className="card details-card">
-      <div className="card-head">
-        <div>
-          <h2>Clauses by Round</h2>
-          <div className="card-sub">Every numbered clause a round changed, in the order of the latest draft; in play: changed in more than one round. Open a change from its square.</div>
-        </div>
-        {rounds.length > 1 && (
-          <Segmented
-            label="Which clauses"
-            options={[
-              { id: 'all', label: 'All' },
-              { id: 'busy', label: 'In play' },
-            ]}
-            value={busyOnly ? 'busy' : 'all'}
-            onChange={(id) => setBusyOnly(id === 'busy')}
-          />
-        )}
-      </div>
-      <div className="rc-grid-wrap">
-        <table className="rc-grid" style={style}>
-          <thead>
-            <tr>
-              <th scope="col" className="rc-grid-clause">
-                Clause
-              </th>
-              {rounds.map((r, k) => (
-                <th key={k} scope="col" className="rc-grid-round" title={`${name(r.a)} → ${name(r.b)}`}>
-                  <span className="rc-round-n">{formatCount(k + 2)}</span>
-                  <span className={r.b.side ? `rc-round-side ${r.b.side}` : 'rc-round-side'}>{sideLabel(r.b.side) ?? ' '}</span>
-                </th>
-              ))}
-              <th scope="col" className="rc-grid-touches">
-                Touches
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((row) => (
-              <tr key={row.key}>
-                <th scope="row" className="rc-grid-clause">
-                  <span className="details-clause">{row.clause}</span>
-                </th>
-                {rounds.map((r, k) => {
-                  const c = row.cells[k];
-                  return (
-                    <td key={k} className="rc-grid-round">
-                      {c ? (
-                        <button
-                          className={c.quiet ? 'rc-cell quiet' : 'rc-cell'}
-                          style={{ '--c': CELL_COLOR[c.kind] } as CSSProperties}
-                          onClick={() => onOpenPair(r.a, r.b, c.block)}
-                          title={c.title}
-                          aria-label={`${c.title}, in Draft ${formatCount(k + 2)}`}
-                        />
-                      ) : (
-                        <span className="rc-cell none" aria-hidden="true" />
-                      )}
-                    </td>
-                  );
-                })}
-                <td className="rc-grid-touches">
-                  {[...row.touches].map((t) => (
-                    <span key={t} className={`rc-touch ${t}`}>
-                      {TOUCH[t]}
-                    </span>
-                  ))}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="rc-grid-foot">
-        <ul className="rc-key" aria-label="What the squares mean">
-          {(['modify', 'insert', 'delete', 'moved'] as CellKind[]).map((k) => (
-            <li key={k} style={{ '--c': CELL_COLOR[k] } as CSSProperties}>
-              {KIND_WORD[k].charAt(0).toUpperCase() + KIND_WORD[k].slice(1)}
-            </li>
-          ))}
-          <li className="quiet">No words changed</li>
-        </ul>
-        {rows.length > FIRST_ROWS && (
-          <button className="text-btn" onClick={() => setAll((a) => !a)}>
-            {all ? 'Show fewer' : `Show all ${formatCount(rows.length)} clauses`}
-          </button>
-        )}
-      </div>
-      {rows.length === 0 && <p className="details-empty">No clause has changed in more than one round yet.</p>}
-    </section>
+    <span className="rc-point">
+      Our point on {name(p.b)}
+      {position ? `: ${/[.!?…]$/.test(position) ? position : `${position}.`}` : '.'}{' '}
+      <button className="text-btn" onClick={() => (answered ? onOpenPair(p.b, p.next!, p.nextBlock) : onOpenPair(p.a, p.b, p.block))}>
+        {answerOf(p, name)}
+      </button>
+    </span>
   );
 }

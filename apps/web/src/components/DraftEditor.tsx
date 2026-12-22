@@ -15,7 +15,10 @@
 // and inline styles; a font, size or colour that is the draft's own is left out, so it isn't counted as formatting.
 // A paste comes in as plain text, one paragraph per line. Blank paragraphs are layout, as when a .docx is read, so
 // they are left out of the draft.
-import { compareDocuments, findBlanks, normalizeRuns, runsOf, summarizeChanges, type Align, type Block, type Paragraph, type TextRun } from '@redline/diff-core';
+//
+// The draft's comments are beside the page, as in Read and Compare (Comments.tsx). The page knows nothing of them: a
+// CommentKeeper works out where each has got to from the text before and after each change.
+import { CommentKeeper, compareDocuments, findBlanks, normalizeRuns, runsOf, summarizeChanges, type Align, type Block, type Paragraph, type TextRun } from '@redline/diff-core';
 import {
   AlignCenter,
   AlignJustify,
@@ -52,11 +55,12 @@ import { formatSaved, type Draft, type DraftInProgress, type ProjectDraft } from
 import { DraftMenu, popupMs } from './DraftPage.tsx';
 import { shortName } from './TimelinePage.tsx';
 import { ALL_KINDS, ChangeItem, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
-import { PX_PER_PT, docVars } from './Pages.tsx';
-import { PanelHead, READING_LINE, findAnchor, useLeave, type Anchor, type LensRef } from './SidePanel.tsx';
+import { CommentLayer, FROM_PAGE, hasComments, railRoom, type EditComments, type Pending } from './Comments.tsx';
+import { PX_PER_PT, docVars, useRailShift } from './Pages.tsx';
+import { PanelHead, READING_LINE, atTop, findAnchor, useLeave, type Anchor, type LensRef } from './SidePanel.tsx';
 import { formatCount, plural } from './ui.tsx';
 import { useFlown } from './workspace/zoom.ts';
-import { usePhone } from '../breakpoints.ts';
+import { useNarrow, usePhone } from '../breakpoints.ts';
 
 /** Pause in typing before the changes are worked out again. */
 const DIFF_WAIT = 150;
@@ -104,6 +108,7 @@ function formatAt(node: Node, page: HTMLElement, base: BaseFont): Omit<TextRun, 
   let bold: boolean | undefined;
   let italic: boolean | undefined;
   let underline = false;
+  let strike = false;
   let font: string | undefined;
   let sizePt: number | undefined;
   let color: string | undefined;
@@ -119,6 +124,7 @@ function formatAt(node: Node, page: HTMLElement, base: BaseFont): Omit<TextRun, 
       else if (st.fontStyle) italic = st.fontStyle === 'italic' || st.fontStyle === 'oblique';
     }
     if (tag === 'U' || /underline/.test(st.textDecorationLine || st.textDecoration)) underline = true;
+    if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL' || /line-through/.test(st.textDecorationLine || st.textDecoration)) strike = true;
     if (font === undefined) {
       const face = st.fontFamily || (tag === 'FONT' ? el.getAttribute('face') : null);
       if (face) font = firstFamily(face);
@@ -136,6 +142,7 @@ function formatAt(node: Node, page: HTMLElement, base: BaseFont): Omit<TextRun, 
     ...(bold && { bold: true }),
     ...(italic && { italic: true }),
     ...(underline && { underline: true }),
+    ...(strike && { strike: true }),
     ...(font && { font }),
     ...(sizePt && { sizePt }),
     ...(color && { color }),
@@ -176,10 +183,10 @@ function readPage(el: HTMLElement, base: BaseFont): { paras: Paragraph[]; nodes:
   return { paras, nodes };
 }
 
-/** A run as page content: its text inside <b>, <i> and <u>, and a span for its font, size and colour. */
+/** A run as page content: its text inside <b>, <i>, <u> and <s>, and a span for its font, size and colour. */
 function runNode(r: TextRun): Node {
   let node: Node = document.createTextNode(r.text);
-  for (const [on, tag] of [[r.underline, 'u'], [r.italic, 'i'], [r.bold, 'b']] as const) {
+  for (const [on, tag] of [[r.strike, 's'], [r.underline, 'u'], [r.italic, 'i'], [r.bold, 'b']] as const) {
     if (!on) continue;
     const el = document.createElement(tag);
     el.append(node);
@@ -271,6 +278,7 @@ export function DraftEditor({
   name,
   initial,
   saved: kept = null,
+  storage,
   back,
   lens,
   handoff = null,
@@ -295,6 +303,8 @@ export function DraftEditor({
   initial: Paragraph[];
   /** The draft in progress as last saved, or null before the first save. */
   saved?: DraftInProgress | null;
+  /** Whether the browser has written what the app holds: "Saved" is only said once it has. */
+  storage: 'saved' | 'saving' | 'failed';
   /** The back button, as Review's: Edit is the same screen in its other mode. */
   back?: { label: string; onBack: () => void };
   /** On the Desk (Workspace): the top bar goes back and switches lens, through this, so the panel shows neither. */
@@ -324,10 +334,10 @@ export function DraftEditor({
 
   const pageRef = useRef<HTMLDivElement>(null);
   const deskRef = useRef<HTMLDivElement>(null);
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const dockRef = useRef<HTMLDivElement>(null);
   const nodes = useRef<HTMLElement[]>([]);
   const [paras, setParas] = useState<Paragraph[]>(() => initial.filter((p) => p.text.trim() !== ''));
+  const [keeper] = useState(() => new CommentKeeper(paras));
+  const [pending, setPending] = useState<Pending | null>(null);
   // What the caret is in (or where the selection starts), for the pill: B, I, U, the font, size, colour and alignment.
   const [active, setActive] = useState<Active>(NONE_ACTIVE);
   const [open, setOpen] = useState(false);
@@ -342,11 +352,18 @@ export function DraftEditor({
   }, [against]);
   const againstDoc = drafts[against - 1]?.doc ?? base.doc;
   const [confirming, setConfirming] = useState(false);
-  const [fitZoom, setFitZoom] = useState(1);
+  const [deskW, setDeskW] = useState(0);
   // On a phone the page isn't shrunk to fit: its text runs the screen's width, as Read and Compare's do (Pages.tsx
   // FlowDocument), so what is typed is at a size that can be read.
   const phone = usePhone();
-  const zoom = phone ? 1 : fitZoom;
+  const narrow = useNarrow();
+  // As Review's stacked pages (DocPane's 56px gutter each side, and room for the comments), so the page stays put
+  // between the two modes: at its real width when there's room, scaled down to fit when there isn't.
+  const { pad, scale } = railRoom(deskW, pageW, 56, !narrow && (pending !== null || hasComments(paras)) && 'centre');
+  const zoom = phone || !deskW ? 1 : scale;
+  const [desk, setDesk] = useState<HTMLDivElement | null>(null);
+  // One sheet, however long.
+  useRailShift(desk, pad, zoom, 1e9, 0);
   const [find, setFind] = useState<{ replace: boolean; nonce: number } | null>(null);
   // The menu open (a menu bar name, or a toolbar menu), and whether it was opened from the keyboard.
   const [menu, setMenu] = useState<{ id: string; keys: boolean } | null>(null);
@@ -373,7 +390,7 @@ export function DraftEditor({
     const at = start.current;
     if (!desk || !at || nodes.current.length === 0) return;
     const el = nodes.current[findAnchor(nodes.current.map((n) => n.textContent ?? ''), at)]!;
-    const top = el.getBoundingClientRect().top - desk.getBoundingClientRect().top + desk.scrollTop - at.offset;
+    const top = at.top ? 0 : el.getBoundingClientRect().top - desk.getBoundingClientRect().top + desk.scrollTop - at.offset;
     desk.scrollTo({ top, behavior: 'instant' });
     const id = requestAnimationFrame(() => (start.current = null));
     return () => cancelAnimationFrame(id);
@@ -388,63 +405,22 @@ export function DraftEditor({
     let at: Anchor | null = null;
     for (const [index, n] of nodes.current.entries()) {
       const offset = n.getBoundingClientRect().top - top0;
-      if (!at || offset <= line) at = { index, text: n.textContent ?? '', offset };
+      if (!at || offset <= line) at = { index, text: n.textContent ?? '', offset, top: atTop(desk) };
       if (offset > line) break;
     }
     return at;
   }
 
-  // Fit to width: the page at its real width when there's room, scaled down to fit when there isn't.
   useLayoutEffect(() => {
     const desk = deskRef.current;
     if (!desk) return;
-    // As Review's stacked pages (DocPane's 56px gutter each side), so the page stays put between the two modes.
-    const fit = () => setFitZoom(Math.min(1, (desk.clientWidth - 112) / pageW));
+    setDesk(desk);
+    const fit = () => setDeskW(desk.clientWidth);
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(desk);
     return () => ro.disconnect();
-  }, [pageW]);
-
-  // The fades at the top and bottom of the page cover the page only (owner's call), not the ground beside it: as wide
-  // as the part of the sheet in view, and where it is, as the window, the zoom or a sideways scroll moves it. Each
-  // goes when the page is scrolled to its end: the top one at the very top, the bottom one at the very bottom. What
-  // scrolls is the desk, or the whole window in the one-column layout (app.css), so both are listened to.
-  const [fade, setFade] = useState<{ left: number; width: number; atTop: boolean; atBottom: boolean } | null>(null);
-  useLayoutEffect(() => {
-    const desk = deskRef.current;
-    const sheet = sheetRef.current;
-    const wrap = dockRef.current;
-    if (!desk || !sheet || !wrap) return;
-    const place = () => {
-      const d = desk.getBoundingClientRect();
-      const s = sheet.getBoundingClientRect();
-      const w = wrap.getBoundingClientRect();
-      const left = Math.max(s.left, d.left);
-      const right = Math.min(s.right, d.left + desk.clientWidth);
-      const own = getComputedStyle(desk).overflowY !== 'visible';
-      const sc = own ? desk : document.scrollingElement ?? document.documentElement;
-      const atTop = sc.scrollTop <= 1;
-      const atBottom = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 1;
-      const next = { left: Math.round(left - w.left), width: Math.max(0, Math.round(right - left)), atTop, atBottom };
-      setFade((f) =>
-        f && f.left === next.left && f.width === next.width && f.atTop === atTop && f.atBottom === atBottom ? f : next,
-      );
-    };
-    place();
-    const ro = new ResizeObserver(place);
-    ro.observe(desk);
-    ro.observe(sheet);
-    desk.addEventListener('scroll', place, { passive: true });
-    window.addEventListener('scroll', place, { passive: true });
-    window.addEventListener('resize', place);
-    return () => {
-      ro.disconnect();
-      desk.removeEventListener('scroll', place);
-      window.removeEventListener('scroll', place);
-      window.removeEventListener('resize', place);
-    };
-  }, [zoom]);
+  }, []);
 
   // Where the caret was on the page, so a tool used from the toolbar or a menu acts there.
   const saved = useRef<Range | null>(null);
@@ -532,9 +508,33 @@ export function DraftEditor({
     if (!el.firstElementChild && !el.textContent) fillPage(el, [{ text: '' }]);
     const read = readPage(el, baseRef.current);
     nodes.current = read.nodes;
-    setParas(read.paras);
-    onChangeRef.current(read.paras);
-    return read.paras;
+    const now = keeper.update(read.paras);
+    setParas(now);
+    onChangeRef.current(now);
+    return now;
+  }
+  /** Comments added, answered, resolved or deleted. */
+  const editComments: EditComments = (edit) => {
+    flush();
+    const now = keeper.change((ps) => edit(ps, keeper.newId()));
+    setParas(now);
+    onChangeRef.current(now);
+  };
+  /** The word the caret is in, to comment on with nothing selected (as Word does). */
+  function wordAtCaret(): Range | null {
+    const sel = getSelection();
+    const el = pageRef.current;
+    const at = sel?.anchorNode;
+    if (!sel || !at || !el?.contains(at) || at.nodeType !== Node.TEXT_NODE) return null;
+    const text = at.textContent ?? '';
+    let [from, to] = [sel.anchorOffset, sel.anchorOffset];
+    while (from > 0 && /\S/.test(text[from - 1]!)) from--;
+    while (to < text.length && /\S/.test(text[to]!)) to++;
+    if (from === to) return null;
+    const range = document.createRange();
+    range.setStart(at, from);
+    range.setEnd(at, to);
+    return range;
   }
   function onInput() {
     // A formatting key or button changes what the caret is in without moving it.
@@ -743,13 +743,20 @@ export function DraftEditor({
     () => (against === baseNumber ? changes : summarizeChanges(compareDocuments(base.doc, { paragraphs: paras })).length),
     [against, baseNumber, changes, base.doc, paras],
   );
+  // Comments of its own are something to save and to finish, with no word changed: a draft sent back with questions on it.
+  const noted = useMemo(() => {
+    const of = (ps: Paragraph[]) => JSON.stringify(ps.map((p) => p.comments ?? null));
+    return edits === 0 && of(paras) !== of(base.doc.paragraphs.filter((p) => p.text.trim() !== ''));
+  }, [edits, paras, base.doc]);
+  const own = edits > 0 || noted;
   // Changed since the last save (the text, as read after each pause in typing, or the name).
   const savedText = useMemo(() => (kept ? JSON.stringify(kept.paragraphs) : null), [kept]);
   const unsaved = !kept || kept.name !== name.trim() || savedText !== JSON.stringify(paras);
   // Saved by itself, as in Google Docs (owner's call): a pause in typing of SAVE_PAUSE, and at least every SAVE_EVERY
   // while it goes on; then on the way out (to Review, back), unless finished or discarded. Nothing is saved until the
   // text differs from the draft it was started from.
-  const toSave = unsaved && (edits > 0 || !!kept);
+  const toSave = unsaved && (own || !!kept);
+  const status = !toSave && !kept ? 'idle' : storage === 'failed' ? 'failed' : toSave || storage === 'saving' ? 'saving' : 'saved';
   const dirtySince = useRef<number | null>(null);
   useEffect(() => {
     if (!toSave) {
@@ -922,9 +929,9 @@ export function DraftEditor({
             <dl className="editor-rows">
               <div className="editor-row">
                 <dt>Status</dt>
-                <dd className={['editor-state', toSave ? 'saving' : !kept && 'idle'].filter(Boolean).join(' ')} aria-live="polite">
+                <dd className={`editor-state ${status}`} aria-live="polite">
                   <span className="editor-state-dot" aria-hidden="true" />
-                  {toSave ? 'Saving…' : kept ? `Saved ${formatSaved(kept.savedAt)}` : 'Saves as you type'}
+                  {status === 'failed' ? 'Not saved, trying again' : status === 'saving' ? 'Saving…' : kept ? `Saved ${formatSaved(kept.savedAt)}` : 'Saves as you type'}
                 </dd>
               </div>
               <div className="editor-row">
@@ -1026,10 +1033,10 @@ export function DraftEditor({
                 </>
               ) : (
                 <>
-                  <button className="btn ghost" onClick={() => setConfirming(true)} disabled={edits === 0 && !kept}>
+                  <button className="btn ghost" onClick={() => setConfirming(true)} disabled={!own && !kept}>
                     Discard
                   </button>
-                  <button className="btn primary" onClick={finish} disabled={edits === 0} title="Add it to the project as its newest draft">
+                  <button className="btn primary" onClick={finish} disabled={!own} title="Add it to the project as its newest draft">
                     <FileCheck2 size={15} strokeWidth={1.7} aria-hidden="true" />
                     Finish Draft {formatCount(number)}
                   </button>
@@ -1055,15 +1062,8 @@ export function DraftEditor({
               }}
             />
           )}
-          {/* The page fades in from the top too, while there is more of it above. */}
-          <div className="editor-top-wrap" aria-hidden="true">
-            {fade && fade.width > 0 && (
-              <div className={fade.atTop ? 'editor-fade top gone' : 'editor-fade top'} style={{ left: fade.left, width: fade.width }} />
-            )}
-          </div>
-          <div className="editor-desk" ref={deskRef}>
+          <div className="editor-desk" ref={deskRef} style={pad ? { paddingRight: pad } : undefined}>
             <div
-              ref={sheetRef}
               className={phone ? 'editor-sheet flow' : 'editor-sheet'}
               style={
                 (phone
@@ -1092,12 +1092,21 @@ export function DraftEditor({
                 onKeyDown={onKeyDown}
               />
             </div>
+            <CommentLayer
+              desk={desk}
+              paragraphs={paras}
+              units={() => nodes.current.map((el, paragraph) => ({ el, paragraph }))}
+              settle={flush}
+              word={wordAtCaret}
+              version={`${zoom} ${deskW} ${paras.length}`}
+              left={(deskW - pad + pageW * zoom) / 2 + FROM_PAGE}
+              pending={pending}
+              onPending={setPending}
+              onEdit={editComments}
+            />
           </div>
-          {/* Everything for editing, at the bottom of the page, which fades out under it. */}
-          <div className="editor-dock-wrap" ref={dockRef}>
-            {fade && fade.width > 0 && (
-              <div className={fade.atBottom ? 'editor-fade bottom gone' : 'editor-fade bottom'} aria-hidden="true" style={{ left: fade.left, width: fade.width }} />
-            )}
+          {/* Everything for editing, floating over the foot of the page. */}
+          <div className="editor-dock-wrap">
           <div className="editor-dock" role="toolbar" aria-label="Editing tools">
             <div className="dock-tools">
               <Tool label={`Find and replace (${mod}H)`} onClick={() => openFind(true)} pressed={find !== null}>

@@ -4,10 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "vite build && vite preview --port 5174",
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",

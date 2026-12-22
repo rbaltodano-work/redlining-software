@@ -1,6 +1,6 @@
-// The list of changes, shared by Review and the draft editor: which kinds to show (also the legend), and one row per
+// The list of changes, shared by the draft editor and Triage: which kinds to show (also the legend), and one row per
 // changed paragraph (where, what changed in a line, a tick once reviewed). A moved paragraph says where it went or came
-// from; an edit that changed no words says what it did change (spacing, quotes...), and those can be hidden (git diff -w).
+// from; an edit that changed no words says what it did change (spacing, quotes...). Compare's list is SectionList.tsx.
 import type { ChangeSummary, Noise } from '@redline/diff-core';
 import { Check, Flag } from 'lucide-react';
 import { useRef, type CSSProperties, type ReactNode } from 'react';
@@ -47,17 +47,13 @@ export function KindFilter({
   summaries,
   shown,
   onShown,
-  noise,
 }: {
   summaries: ChangeSummary[];
   shown: Record<Kind, boolean>;
   onShown: (shown: Record<Kind, boolean>) => void;
-  /** Edits that changed no words: whether they're hidden, and the switch. Left out where they can't be hidden. */
-  noise?: { hidden: boolean; onHidden: (hidden: boolean) => void };
 }) {
   const counts = countKinds(summaries);
-  const noisy = summaries.filter((s) => s.noise).length;
-  const visible = summaries.filter((s) => shown[s.kind] && !(noise?.hidden && s.noise)).length;
+  const visible = summaries.filter((s) => shown[s.kind]).length;
   const hidden = summaries.length - visible;
   // The status bar folds away rather than vanishing, still saying how many were hidden while it goes.
   const lastHidden = useRef(hidden);
@@ -80,18 +76,6 @@ export function KindFilter({
             {KIND_LABEL[k]} <span className="kind-count">{formatCount(counts[k])}</span>
           </button>
         ))}
-        {noise && noisy > 0 && (
-          <button
-            className={noise.hidden ? 'chip' : 'chip on'}
-            aria-pressed={!noise.hidden}
-            style={{ '--c': 'var(--t-gray-dot)' } as CSSProperties}
-            title="Edits that change only spacing, quotes, capitals, a clause number or formatting"
-            onClick={() => noise.onHidden(!noise.hidden)}
-          >
-            <span className="swatch" aria-hidden="true" />
-            No word changed <span className="kind-count">{formatCount(noisy)}</span>
-          </button>
-        )}
       </div>
       <div className={hidden > 0 ? 'fold' : 'fold out'} aria-hidden={hidden === 0 || undefined} inert={hidden === 0}>
         <div className="fold-inner">
@@ -101,10 +85,7 @@ export function KindFilter({
             </span>
             <button
               className="text-btn"
-              onClick={() => {
-                onShown(ALL_KINDS);
-                noise?.onHidden(false);
-              }}
+              onClick={() => onShown(ALL_KINDS)}
             >
               Show all
             </button>
