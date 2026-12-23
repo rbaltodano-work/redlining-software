@@ -2358,3 +2358,19 @@ card on hover stays" (above).
 - **Our position on a change pushed back no longer shows in Compare**, only its flag: the card was the one place it did. It is still
   under the card sorted last in Triage, on the issues list and in the Record's Our points.
 - `ChangePeek.tsx` and `Peek` (ChangeCard.tsx) are gone. The tips that trail the pointer (timeline, Table, chooser) stay.
+
+## 2026-12-23 — The PDF writer is part of the app's main file
+Owner: Download PDF said "The file couldn't be made". It was a file of its own, loaded when first asked for, and named afresh by
+each build: a tab open since before a rebuild asked for one no longer there. Replaces "pdf-lib is loaded only when a PDF is asked
+for" (2026-12-14).
+- **Nothing is loaded on demand.** The app is served from this computer, so the larger first load (about 425 kB more) costs little,
+  and a tab goes on working whatever is built after it.
+- **A line break in a draft's name** no longer stops the PDF: in the lines under its heading and at its foot it is a space (tested).
+- An export that fails says why in the browser's console.
+
+## 2026-12-23 — The PDF marks changes by colour alone, with no highlight
+Owner's ask. Replaces the highlights in "PDF: marked up as on screen" (2026-12-14); the screen keeps its own.
+- **Insertions are green text, deletions red text**, in the design system's green and red for text on white (`#027a40`, `#c0292f`):
+  the muted olive and brick used on the highlights would look close to black without them.
+- **Deletions are still struck through**, and changed lines keep the bar in the margin, so removed words can't be read as part of
+  the draft, in black and white too. Insertions there are told only by the bar.

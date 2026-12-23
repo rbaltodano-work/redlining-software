@@ -59,7 +59,8 @@ export function ExportMenu({ run }: { run: Run }) {
         if (result === 'drafted') setStatus({ kind: 'ok', text: `Saved ${file.name} to your downloads. Attach it to the new email.` });
       }
       close(true);
-    } catch {
+    } catch (e) {
+      console.error('Export failed', e);
       setStatus({ kind: 'err', text: 'The file couldn’t be made. Try again, or the other format.' });
     } finally {
       setBusy(null);
@@ -100,7 +101,8 @@ export function DownloadDraft({ draft }: { draft: Draft }) {
       const file = exportClean(draft);
       downloadFile(file);
       setStatus({ kind: 'ok', text: `Saved ${file.name} to your downloads.` });
-    } catch {
+    } catch (e) {
+      console.error('Export failed', e);
       setStatus({ kind: 'err', text: 'The file couldn’t be made. Try again.' });
     }
   }
@@ -117,7 +119,7 @@ export function DownloadDraft({ draft }: { draft: Draft }) {
 }
 
 const ITEMS: { action: Action; label: string; note: string; icon: ReactNode }[] = [
-  { action: { send: 'download', format: 'pdf' }, label: 'Download PDF', note: 'Marked up as on screen', icon: <FileText aria-hidden="true" /> },
+  { action: { send: 'download', format: 'pdf' }, label: 'Download PDF', note: 'Changes marked in green and red', icon: <FileText aria-hidden="true" /> },
   {
     action: { send: 'download', format: 'docx' },
     label: 'Download Word document',
