@@ -1993,6 +1993,7 @@ Owner's ask: a flat 10px font on all the UI and navigation buttons, the ones not
 - **Not the text fields**: Milestone stays at 16px, as an iPhone zooms the page in to type in a field under 16px and
   leaves it zoomed. Nor the lists of changes and clauses, which quote the draft.
 - 10px is under Apple's smallest text style (11pt, Caption 2). Phone only; wider screens unchanged.
+- **Made 12px the next day** (owner, 2026-12-23): 10px was too small once seen. Still one size for all of them.
 
 ## 2026-12-22 — On a phone, the ways in are four outlined tiles
 Owner's ask: under Open With on a phone, take away the panel behind the four ways in and give each one a border in the
@@ -2393,3 +2394,10 @@ let through; signing costs money and an identity check.
 Owner's ask. Replaces "a light and a dark of each" (2026-12-18).
 - **One picture of each screen, in light mode**, whatever the reader's own theme. The dark ones are gone from `docs/screenshots/`.
 - **All eight retaken** from the current app, the same way and with the same invented story (2026-12-18).
+
+## 2026-12-23 — Nothing can be started until the saved projects are read
+A project started in the instant before they arrived was overwritten by them, leaving a blank screen.
+- **Redline reads them first, then opens** (`App` waits, `Workspace` is the app). One gate covers every way in: New Project, the sample
+  lease, files dropped or chosen. Joining the two afterwards would have needed new numbers for projects already on screen.
+- **The wait is normally too short to see**, and Home no longer shows "Start With a Draft" for a moment to someone who has projects. After
+  0.6s it says "Opening your projects…". Files let go meanwhile are refused.
