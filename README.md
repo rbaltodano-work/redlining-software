@@ -16,6 +16,9 @@ each term moved from round to round.
 > **Status:** an early, working prototype for a single reviewer. Everything runs locally in the browser; there are no
 > accounts and no server. See [docs/decisions.md](docs/decisions.md) for every design and engineering decision.
 
+**Setting it up on a computer, or an AI agent asked to?** Follow [Getting started](#getting-started) from top to bottom: every
+command, how to tell it worked, and what to do if it didn't.
+
 ## Contents
 
 - [Highlights](#highlights)
@@ -141,23 +144,103 @@ down from the timeline and the pages come down into a pile there; scroll up and 
 
 ## Getting started
 
-Needs [Node.js](https://nodejs.org/) 24 or later.
+These steps take a computer with nothing on it to Redline installed as an app. The commands are for Windows PowerShell; run them one
+at a time. On a Mac or Linux they are the same with `npm` in place of `npm.cmd`, except where a step says otherwise. Nothing needs
+administrator rights once Git and Node.js are there.
+
+### 1. Check for Git and Node.js
+
+```powershell
+git --version
+```
+```powershell
+node --version
+```
+
+Any Git will do; Node.js must be **v24 or later**. If one is missing, install it from [git-scm.com](https://git-scm.com/) or
+[nodejs.org](https://nodejs.org/), then open a new PowerShell window so it is found.
+
+### 2. Download Redline
 
 ```powershell
 git clone https://github.com/rbaltodano-work/redlining-software.git
+```
+```powershell
 cd redlining-software
-npm install
-npm start
 ```
 
-Then open http://localhost:5174. `npm start` builds the app and serves that, which is the quickest to use; after changing the
-code, stop it (Ctrl+C), start it again and refresh the page.
+If GitHub asks for a sign-in, it is the person's own to do, with an account that can open this repository.
 
-**Install it as an app:** with that page open in Edge or Chrome, press the install button at the right of the address bar (or, in
-the browser's menu, Edge: **More tools › Apps**, Chrome: **Cast, save, and share**). Redline gets its own window and a Start menu
-entry, with the same saved projects as that browser, and opens without `npm start` running. The browser is the program that runs, so there is
-nothing unsigned for Smart App Control to block. After updating the code, run `npm start` and open or reload Redline once, so it takes
-the new version.
+### 3. Install what it needs
+
+```powershell
+npm.cmd ci
+```
+
+It ends with "found 0 vulnerabilities" or a short summary, and no line starting `npm error`.
+
+### 4. Start it
+
+```powershell
+npm.cmd start
+```
+
+This builds the app, prints `http://localhost:5174/`, and **keeps running**: leave the window open. An agent should start it in the
+background instead, in a window of its own:
+
+```powershell
+Start-Process npm.cmd -ArgumentList 'start' -WindowStyle Minimized
+```
+
+(On a Mac or Linux: `nohup npm start > redline.log 2>&1 &`.)
+
+### 5. Check that it works
+
+```powershell
+(Invoke-WebRequest http://localhost:5174 -UseBasicParsing).Content -match '<title>Redline</title>'
+```
+
+`True` means it is being served; allow it a few seconds after starting. Then open http://localhost:5174 in Edge or Chrome and choose
+**Try the Sample Lease**: a project with two drafts opens.
+
+### 6. Install it as an app
+
+This step is a click in the browser, so an agent should hand it to the person. With http://localhost:5174 open in Edge or Chrome,
+press the install button at the right of the address bar (or, in the browser's menu, Edge: **More tools › Apps**, Chrome: **Cast, save,
+and share**).
+
+Redline then has its own window and Start menu entry, and opens without steps 4 and 5: once it has opened as an app, `npm start` can be
+stopped (Ctrl+C, or close its window). The browser is the program that runs, so there is no unsigned `.exe` for Windows' Smart App Control
+to block; leave Smart App Control on.
+
+### Updating
+
+In the `redlining-software` folder, with `npm start` stopped:
+
+```powershell
+git pull
+```
+```powershell
+npm.cmd ci
+```
+```powershell
+npm.cmd start
+```
+
+Then open Redline once, or reload it, so it takes the new version. After that `npm start` can be stopped again.
+
+### If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| `Repository not found` when cloning | The GitHub account signed in can't open this repository, or none is. Sign in with one that can (`gh auth login`, if the GitHub CLI is there). |
+| `git` or `node` "is not recognized" | It isn't installed, or this window was open before it was. Open a new one. |
+| `running scripts is disabled on this system` | Use `npm.cmd` rather than `npm`, as above. There is no need to change the execution policy. |
+| `Port 5174 is already in use`, or `Found another Vite … process` | Redline is probably running already: do step 5. If something else has the port, close that; saved projects belong to this address, so don't move Redline to another. |
+| `npm.cmd ci` fails with `EPERM` or `EBUSY` | `npm start` is still running from this folder. Stop it and try again. |
+| Projects are missing | They are kept in the browser they were made in, on that computer, and don't come with the code. Open the same browser, or add the Word files again. |
+
+### Using it
 
 - **Start a project:** drop `.docx` drafts anywhere on Home, or press **New Project** and choose them, then **Compare**
   (**Make Project** with three or more, which opens the project's timeline).
@@ -167,7 +250,7 @@ the new version.
   draft.
 - **Add the next draft** by dropping it anywhere on the project, or with **Write It Here**.
 
-Other scripts, from the repository root:
+Other scripts, from the repository root. After changing the code, stop `npm start`, start it again and refresh the page.
 
 ```powershell
 npm run dev        # development server at the same address: slower, but shows code changes at once (stop npm start first)
@@ -248,7 +331,7 @@ the editor doesn't renumber them.
 **Not yet in the exports:** indents, live list numbering, headers and footers in the Word files; comments in the PDF, nor
 the draft's own fonts: it uses the nearest standard face (Times, Helvetica or Courier).
 
-**Not yet built:** PDF drafts as input, deleting or reordering drafts, deleting a project.
+**Not yet built:** PDF drafts as input; moving projects to another browser or computer.
 
 **Planned:**
 
