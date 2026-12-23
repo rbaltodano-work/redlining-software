@@ -8,10 +8,7 @@ as one project. Beyond the markup it helps with the work that follows: sorting t
 accept and what to push back on, turning that into an issues list and a response draft, and keeping a record of how
 each term moved from round to round.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compare-dark.png">
-  <img alt="The Compare lens: the marked-up draft beside the list of changes" src="docs/screenshots/compare-light.png">
-</picture>
+<img alt="The Compare lens: the marked-up draft beside the list of changes" src="docs/screenshots/compare-light.png">
 
 > **Status:** an early, working prototype for a single reviewer. Everything runs locally in the browser; there are no
 > accounts and no server. See [docs/decisions.md](docs/decisions.md) for every design and engineering decision.
@@ -57,7 +54,7 @@ command, how to tell it worked, and what to do if it didn't.
 ## A tour
 
 The screenshots use the built-in sample, an invented equipment lease negotiated over three drafts. Every screen
-follows the system's light or dark mode; you can also pick one in Settings.
+follows the system's light or dark mode, or the one you pick in Settings; they are shown here in light.
 
 ### A project is one document over time
 
@@ -65,10 +62,7 @@ Drop a project's drafts in, one or many, and they line up oldest to newest, each
 dotted line between two drafts shows that round's changes on hover; a red dot marks a round with changes still to
 read. The next draft can be dropped in, chosen, or written here.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/table-dark.png">
-  <img alt="A project's drafts in a row, with a place for the next draft" src="docs/screenshots/table-light.png">
-</picture>
+<img alt="A project's drafts in a row, with a place for the next draft" src="docs/screenshots/table-light.png">
 
 ### Four ways into a draft
 
@@ -76,10 +70,7 @@ Opening a draft asks how you want to look at it, and suggests one: **Triage** fo
 **Compare** while changes are unread, **Read** for a first draft, **Write** once everything has been dealt with. The
 arrows step through the project's other drafts.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chooser-dark.png">
-  <img alt="The chooser: Triage, Read, Compare and Write beside the draft's first page" src="docs/screenshots/chooser-light.png">
-</picture>
+<img alt="The chooser: Triage, Read, Compare and Write beside the draft's first page" src="docs/screenshots/chooser-light.png">
 
 ### Triage: accept or push back, card by card
 
@@ -87,24 +78,19 @@ Each change is a card with its clause, what it touches (a defined term, money, d
 up. Press ← to accept, → to push back (or drag the card), and type your position on the card. Sorted cards collect in
 the two columns, and any of them can be moved again.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/triage-dark.png">
-  <img alt="Triage: a change card in the middle, Accepted on the left, Push Back on the right" src="docs/screenshots/triage-light.png">
-</picture>
+<img alt="Triage: a change card in the middle, Accepted on the left, Push Back on the right" src="docs/screenshots/triage-light.png">
 
 When the deck is empty, the pushed-back changes become the **issues list**, each with your position (still editable),
 ready to **copy as text** or to turn into the **response draft**.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/issues-dark.png">
-  <img alt="The issues list: numbered changes with our position on each" src="docs/screenshots/issues-light.png">
-</picture>
+<img alt="The issues list: numbered changes with our position on each" src="docs/screenshots/issues-light.png">
 
 ### Compare: the redline itself
 
 The draft on a real-size page in its own font and margins, every change marked in place, beside the sections that
 changed, each with bars for how much. Step with **Next change** (J and K), and see which you have read.
-Changes pushed back in Triage carry a flag. Compare against any earlier draft from the **vs** button over the page.
+Changes pushed back in Triage carry a flag. The draft it is compared with is a thumbnail beside the page: click it
+to see the two side by side, or its name to compare with another.
 Export from the share button by the title: the redline, or the later draft as a clean Word document (Read has a button
 for that too). Compare is the screenshot at the top of this page.
 
@@ -113,10 +99,7 @@ for that too). Compare is the screenshot at the top of this page.
 The draft without markup, with its date, who sent it (us or them), its milestone, its length, a summary of what
 changed since the draft before, and its clauses as an outline to jump through.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/read-dark.png">
-  <img alt="Read: the clean draft with its details and clause outline" src="docs/screenshots/read-light.png">
-</picture>
+<img alt="Read: the clean draft with its details and clause outline" src="docs/screenshots/read-light.png">
 
 ### Write: the next draft
 
@@ -124,10 +107,7 @@ Start the next draft from any draft and change it on the page, with font, size, 
 The panel keeps a live list of what you have changed and flags any blanks left to fill. **Finish** adds it to the
 project as its newest draft, compared with the one it came from.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/write-dark.png">
-  <img alt="Write: the editor, with the changes made so far in the side panel" src="docs/screenshots/write-light.png">
-</picture>
+<img alt="Write: the editor, with the changes made so far in the side panel" src="docs/screenshots/write-light.png">
 
 ### The Record
 
@@ -137,10 +117,7 @@ draft kept, changed or resolved each) or the clauses whose **figures** changed. 
 in every draft, and a search box looks through them all. The project's name and its drafts stand beside it: scroll
 down from the timeline and the pages come down into a pile there; scroll up and they go back to their places.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/record-dark.png">
-  <img alt="The Record: open points and terms over time" src="docs/screenshots/record-light.png">
-</picture>
+<img alt="The Record: every changed clause, which draft changed it, and our points beside the drafts in a pile" src="docs/screenshots/record-light.png">
 
 ## Getting started
 

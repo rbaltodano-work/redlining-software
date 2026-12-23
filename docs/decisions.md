@@ -2388,3 +2388,8 @@ let through; signing costs money and an identity check.
 - **Icon**: the top bar's R, parchment on the app's dark brown, in the tab too (it was a notepad emoji). The title bar takes the page's colour, and
   a theme chosen in Settings.
 - A signed desktop app only if something is needed that a browser can't do.
+
+## 2026-12-23 — The README's screenshots are light only
+Owner's ask. Replaces "a light and a dark of each" (2026-12-18).
+- **One picture of each screen, in light mode**, whatever the reader's own theme. The dark ones are gone from `docs/screenshots/`.
+- **All eight retaken** from the current app, the same way and with the same invented story (2026-12-18).
