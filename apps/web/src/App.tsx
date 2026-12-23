@@ -56,7 +56,7 @@ import {
 } from './model.ts';
 import { sampleLayout, sampleOriginal, sampleRevised } from './samples.ts';
 import { sampleRevision } from './sampleRevision.ts';
-import { load, save } from './store.ts';
+import { load, save, type Saved } from './store.ts';
 
 /** Wider than this, there's room for both drafts beside the list of changes, so a comparison opens side by side. */
 const WIDE = 1920;
@@ -98,11 +98,34 @@ async function readDraft(file: File): Promise<Draft> {
   const layout: DocLayout = { font: doc.font, page: doc.page ?? A4, spacing: doc.spacing };
   return { name: file.name.replace(/\.docx$/i, ''), doc, layout, date: dateOf(doc.paragraphs, doc.saved, file.lastModified) };
 }
+
+/** Reads what is kept in this browser, then opens the app with it: nothing can be started or dropped before then, as a
+ *  project made that early would be lost when the saved ones arrived. */
 export function App() {
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [saved, setSaved] = useState<Saved | null>(null);
+  useEffect(() => {
+    void load().then(setSaved);
+  }, []);
+  if (saved) return <Workspace saved={saved} />;
+  // Usually gone before it is seen. Files let go here are refused, or the browser would open them in Redline's place.
+  const refuse = (e: DragEvent) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  };
+  return (
+    <div className="ws" onDragOver={refuse} onDrop={refuse}>
+      <header className="ws-bar" />
+      <p className="ws-opening" role="status">
+        Opening your projects…
+      </p>
+    </div>
+  );
+}
+
+function Workspace({ saved }: { saved: Saved }) {
+  const [projects, setProjects] = useState(saved.projects);
   // Every comparison of two drafts that has been opened, with how far its reading got.
-  const [runs, setRuns] = useState<Run[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const [runs, setRuns] = useState(saved.runs);
   const [screen, setScreen] = useState<Screen>('shelf');
   /** Where Settings was opened from, to go back to. */
   const [before, setBefore] = useState<Screen>('shelf');
@@ -141,19 +164,10 @@ export function App() {
   const [unasked, setUnasked] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
-  // Kept in this browser: read once, then written a moment after each change.
-  const kept = useRef<Awaited<ReturnType<typeof load>> | null>(null);
-  useEffect(() => {
-    void load().then((s) => {
-      kept.current = s;
-      setProjects(s.projects);
-      setRuns(s.runs);
-      setStoredProjects(s.projects);
-      setLoaded(true);
-    });
-  }, []);
+  // Kept in this browser: read once (App), then written a moment after each change.
+  const kept = useRef<Saved | null>(saved);
   // What the browser has confirmed it wrote, so "Saved" is only said of that; and whether the last write failed.
-  const [storedProjects, setStoredProjects] = useState<Project[] | null>(null);
+  const [storedProjects, setStoredProjects] = useState(saved.projects);
   const [saveFailed, setSaveFailed] = useState(false);
   const [failureSeen, setFailureSeen] = useState(false);
   const attempt = useRef(0);
@@ -172,7 +186,7 @@ export function App() {
   const unsaved = useRef<Parameters<typeof save>[0] | null>(null);
   useEffect(() => {
     // As it was loaded: nothing to write, and writing it could undo what another tab has saved since.
-    if (!loaded || (kept.current?.projects === projects && kept.current.runs === runs)) return;
+    if (kept.current?.projects === projects && kept.current.runs === runs) return;
     kept.current = null;
     unsaved.current = { projects, runs };
     const write = () => {
@@ -193,7 +207,7 @@ export function App() {
       if (idle) window.cancelIdleCallback(idle);
       document.removeEventListener('visibilitychange', onHide);
     };
-  }, [projects, runs, loaded]);
+  }, [projects, runs]);
   const latestProjects = useRef(projects);
   latestProjects.current = projects;
   const latestRuns = useRef(runs);

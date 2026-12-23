@@ -11,6 +11,10 @@
 .ws > .page, .ws > .screen.merge-page { overflow-y: auto; }
 .ws > .screen.project-screen.ws-stage { grid-row: 2 / -1; position: relative; inset: auto; min-height: 0; padding-inline: 24px; animation: none; }
 
+/* Until the saved projects are read (App). Said only if that takes a while. */
+.ws-opening { place-self: center; margin: 0; color: var(--dim); font: 500 14px/1.4 var(--sans); animation: opening-in var(--t-page) var(--ease) 600ms backwards; }
+@keyframes opening-in { from { opacity: 0; } }
+
 /* ------------------------------------------------------------------ the bar: where you are, the lens, settings */
 .ws-bar { grid-row: 1; position: relative; z-index: 6; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px;
   padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--canvas); }
