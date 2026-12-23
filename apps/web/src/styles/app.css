@@ -63,6 +63,13 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .draft-menu .select-option-meta { white-space: nowrap; }
 /* Edit's Compared with: the same list, opening down from its button at the right of the panel. */
 .draft-menu.under { transform-origin: top right; }
+/* Compare's and Triage's draft compared against: the list grows out of the name that opened it and goes back into it, from
+   that corner and by more than other pop-ups do, and solid by halfway, or in a box this size it can't be seen (owner, 2026-12-23). */
+.draft-menu:is(.start, .below) { animation-name: menu-grow; }
+.draft-menu:is(.start, .below).leaving { animation-name: menu-grow-back; }
+.draft-menu.start { transform-origin: top left; }
+@keyframes menu-grow { from { opacity: 0; scale: 1.12; } 50% { opacity: 1; } }
+@keyframes menu-grow-back { from { opacity: 0; scale: 1.12; } 50% { opacity: 1; } }
 /* The other page's draft: inert, so the pointer passes over it without lighting it. */
 .draft-menu .select-option:disabled { pointer-events: none; }
 .draft-page.over, .draft-page.over:hover { border-color: var(--focus); border-style: solid; background: var(--slot-bg-over); }
@@ -143,32 +150,50 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .draft-page.landing, .draft-page.landing .doc-p { animation: none; }
 
 /* Pages that fly (pageFlight.ts): while `.page-flight` is on <html>, each draft's page is named in whichever view is
-   up, the Compare page's two pages, the stack's page beneath and top page, or the first page of each side, so the
-   view transition moves each one to where the next view has it, turned as it lies there. Over the flight's time and
-   curve; the revised page leaves a beat after the original, so they read as two. The rest of the screen crossfades
-   over the same time, so the pages after the first arrive with them.
+   up: the thumbnail beside the page, or the page being read on each side (`data-fly`), so the
+   view transition moves each one to where the next view has it. Over the flight's time and
+   curve; the revised page leaves a beat after the original, so they read as two. The pages above and below go too, under
+   the two that fly: the revised draft's along with its page, the other's in from the top and bottom of the screen, or
+   back out (`.page-flight-back`). The rest of the screen crossfades over the same time. On the way out of Compare they
+   take less time (`.page-flight-quick`).
    (!important over the Compare page's own name for Home's morph, app.css "New draft".) */
 .page-flight .draft-page.filled[data-slot="original"],
-.page-flight .review .stack-under,
-.page-flight .review .viewer:not(.single) > .doc-pane:first-child .measure + .page-slot { view-transition-name: page-original !important; }
+.page-flight .review [data-fly="original"] { view-transition-name: page-original !important; }
 .page-flight .draft-page.filled[data-slot="revised"],
-.page-flight .review .stack .measure + .page-slot,
-.page-flight .review .viewer:not(.single) > .doc-pane:last-child .measure + .page-slot { view-transition-name: page-revised !important; }
+.page-flight .review [data-fly="revised"] { view-transition-name: page-revised !important; }
+:root.page-flight-quick { --t-flight: var(--t-move); }
 ::view-transition-group(page-original), ::view-transition-group(page-revised),
 ::view-transition-old(page-original), ::view-transition-new(page-original),
 ::view-transition-old(page-revised), ::view-transition-new(page-revised) { animation-duration: var(--t-flight); animation-timing-function: var(--ease); }
 ::view-transition-group(page-revised), ::view-transition-old(page-revised), ::view-transition-new(page-revised) { animation-delay: 60ms; }
 :root.page-flight::view-transition-old(root), :root.page-flight::view-transition-new(root) { animation-duration: var(--t-flight); }
-.review .stack-under { transition: rotate var(--t) var(--ease); }
+:root.page-flight::view-transition-group(root) { z-index: -2; }
+:root.page-flight::view-transition-group(*.fly-along), :root.page-flight::view-transition-old(*.fly-along), :root.page-flight::view-transition-new(*.fly-along) {
+  animation-duration: var(--t-flight); animation-timing-function: var(--ease); animation-delay: 60ms; }
+:root.page-flight::view-transition-group(*.fly-along), :root.page-flight::view-transition-group(*.fly-in) { z-index: -1; }
+:root.page-flight::view-transition-group(*.fly-above) { animation: ws-from-top var(--t-flight) var(--ease) both; }
+:root.page-flight::view-transition-group(*.fly-below) { animation: ws-from-bottom var(--t-flight) var(--ease) both; }
+:root.page-flight.page-flight-back::view-transition-group(*.fly-above) { animation-name: ws-to-top; }
+:root.page-flight.page-flight-back::view-transition-group(*.fly-below) { animation-name: ws-to-bottom; }
+:root.page-flight::view-transition-old(*.fly-in), :root.page-flight::view-transition-new(*.fly-in) { animation: none; }
+/* One of the revised draft's that is in only one of the two views has nowhere to go along to. */
+:root.page-flight::view-transition-new(*.along-above):only-child { animation: ws-from-top var(--t-flight) var(--ease) 60ms both; }
+:root.page-flight::view-transition-new(*.along-below):only-child { animation: ws-from-bottom var(--t-flight) var(--ease) 60ms both; }
+:root.page-flight::view-transition-old(*.along-above):only-child { animation: ws-to-top var(--t-flight) var(--ease) 60ms both; }
+:root.page-flight::view-transition-old(*.along-below):only-child { animation: ws-to-bottom var(--t-flight) var(--ease) 60ms both; }
+@keyframes ws-to-top { to { translate: 0 calc(-1 * var(--vt-above, 0px)); } }
+@keyframes ws-to-bottom { to { translate: 0 var(--vt-below, 0px); } }
+/* Without their hairline on the way, as those opened from the Record (workspace.css). */
+.page-flight .review [data-fly-beside] .doc-page { box-shadow: none; transition: none; }
 .review.flown, .review.flown .page-slot { animation: none; }
 /* Switching between Review and Edit (one screen, two modes; the mode switched to opens where the other was). The page
    stays where it is, and so does the panel's head (its switch sliding over); everything else that belongs to one mode
    goes out and the other's comes in.
    Out (.leaving, SidePanel's useLeave, which waits for it): the panel's sections sink 6px and fade, 25ms apart; on the
-   page, Review's paragraph numbers, change lines, current band, the original's page beneath and the floating button,
+   page, Review's paragraph numbers, change lines, current band and the floating button,
    or Edit's change bars, fade away together.
    In (.quiet): the panel's sections rise 50ms apart, as a panel screen's do; on the page the change lines grow back
-   from their middles and the numbers and the page beneath fade in. Review's changes are already drawn (ReviewPage
+   from their middles and the numbers fade in. Review's changes are already drawn (ReviewPage
    passes no reveal); the page and the screen itself skip their entrances. */
 .project-screen > .review.quiet, .review.quiet .changes-panel, .review.quiet .page-slot, .review.quiet .page-sheet .doc-p,
 .review.quiet .editor-sheet, .review.quiet:not(.editor) .changes-list > li { animation: none; }
@@ -179,7 +204,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .review.quiet .side-panel > :nth-child(n + 6) { animation-delay: 200ms; }
 .review.quiet .doc-page .doc-p.changed::before, .review.quiet .editor-doc > [data-change]::before {
   animation: bar-in var(--t-panel) var(--ease) 120ms backwards; }
-.review.quiet .doc-page .doc-num, .review.quiet .stack-under { animation: fade var(--t-panel) var(--ease) 120ms backwards; }
+.review.quiet .doc-page .doc-num { animation: fade var(--t-panel) var(--ease) 120ms backwards; }
 .review.quiet .new-draft-btn { animation: rise var(--t) var(--ease) 200ms backwards; }
 .review.leaving .side-panel > :not(.side-head), .review.leaving .new-draft-btn { animation: leave var(--t-out) var(--ease-back) forwards; }
 .review.leaving .side-panel > :nth-child(3) { animation-delay: 25ms; }
@@ -188,7 +213,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .review.leaving .side-panel > :nth-child(n + 6) { animation-delay: 100ms; }
 .review.leaving .doc-page .doc-p.changed::before, .review.leaving .editor-doc > [data-change]::before {
   animation: bar-out var(--t-out) var(--ease-back) forwards; }
-.review.leaving .doc-page .doc-num, .review.leaving .stack-under { animation: fade-out var(--t-out) var(--ease-back) forwards; }
+.review.leaving .doc-page .doc-num { animation: fade-out var(--t-out) var(--ease-back) forwards; }
 .review.leaving .doc-page .doc-p.current, .review.leaving .editor-doc > [data-change~="current"] {
   background: transparent; box-shadow: 0 0 0 5px transparent; }
 /* The panel's head stays, but its document changes: the name and the line under it (Review's draft and Edit's new
@@ -200,13 +225,11 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .review.quiet:not(.leaving) .side-doc-text > .side-sub { animation-delay: 40ms; }
 /* Between Read, Compare and Write on the Desk (App's swapTools, `data-swap` on the stage; owner, 2026-12-22) the page
    never moves, and all that differs goes out and comes in with the rest above. Compare's words: what was taken out fades,
-   and what was put in takes on its highlight, or gives it up and is plain text. Its "vs" picker too. */
+   and what was put in takes on its highlight, or gives it up and is plain text. (Its thumbnail of the other draft: workspace.css.) */
 [data-swap] > .review.quiet .doc-page del { animation: fade var(--t-panel) var(--ease) 120ms backwards; }
 [data-swap] > .review.quiet .doc-page ins { animation: ins-plain var(--t-panel) var(--ease) 120ms reverse backwards; }
-[data-swap] > .review.quiet .docs-against > .ws-against { animation: rise var(--t-panel) var(--ease) 120ms backwards; }
 [data-swap] > .review.leaving .doc-page del { animation: fade-out var(--t-out) var(--ease-back) forwards; }
 [data-swap] > .review.leaving .doc-page ins { animation: ins-plain var(--t-out) var(--ease-back) forwards; }
-[data-swap] > .review.leaving .docs-against > .ws-against { animation: leave var(--t-out) var(--ease-back) forwards; }
 /* Read and Compare have these the same, so between those two they stay. */
 [data-swap="marks"] > .review:is(.quiet, .leaving) :is(.doc-page .doc-num, .side-doc-text > .side-title) { animation: none; }
 @keyframes ins-plain { to { --hl-k: 0%; color: var(--ink); text-decoration-color: transparent; } }
@@ -286,7 +309,6 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .change-where-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .change-where .mini-tag { flex: none; }
 .change-arrow { color: var(--faint); }
-.change-seen { flex: none; width: 16px; margin-top: 2px; color: var(--ok); }
 .changes-empty { flex: 1; margin: 0; }
 .changes-foot { flex: none; display: flex; flex-direction: column; gap: 10px; }
 .changes-nav { display: flex; align-items: center; gap: 8px; }
@@ -356,10 +378,8 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
 .side-list .change-row.current::before { left: 6px; top: 12px; bottom: 12px; }
 .side-list .change-row:focus-visible { outline-offset: -2px; border-radius: 10px; }
 .side-list .change-kind { margin-top: 6px; }
-.side-list .change-seen { margin-top: 1px; }
-/* Compare's list (SectionList.tsx): a line per section, its words put in and taken out as two bars at the right.
-   Pointed at or reached with the keyboard, the bars fade out and the numbers take their place, and Triage's card for the
-   change comes up beside the list (ChangePeek.tsx). It stands straight on the panel, with no ground on the list, the open
+/* Compare's list (SectionList.tsx), and Triage's columns, a line per card: a line per section, its words put in and taken out as two bars at the right.
+   Pointed at or reached with the keyboard, the bars fade out and the numbers take their place. It stands straight on the panel, with no ground on the list, the open
    section or a row pointed at (owner, 2026-12-22), its names and bars in line with the panel's edges; the 6px either
    side is room for a focus ring. A section read through is dimmer. */
 .changes-list.side-list.sec-list { margin-inline: -6px; padding: 0 6px; border-radius: 0; background: none; }
@@ -426,7 +446,7 @@ kbd { display: inline-grid; place-items: center; min-width: 18px; height: 18px; 
    page runs on under the pill as it is: no fade over it, at its foot or its top (owner, 2026-12-22). */
 /* The pill, across the bottom of the page (in a narrow window, where the whole screen scrolls,
    pinned to the window's bottom instead). It sizes the pill's steps down as it narrows (the container queries below). */
-.editor-dock-wrap { position: absolute; left: 0; right: var(--rail-pad, 0px); bottom: 0; z-index: 3; display: flex; justify-content: center;
+.editor-dock-wrap { position: absolute; left: var(--rail-lead, 0px); right: var(--rail-pad, 0px); bottom: 0; z-index: 3; display: flex; justify-content: center;
   padding: 0 16px 24px; pointer-events: none; container-type: inline-size; }
 .editor-dock { position: relative; box-sizing: border-box; width: max-content; max-width: 100%; display: flex; align-items: center;
   gap: 22px; padding: 10px 26px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card);
@@ -718,14 +738,6 @@ del + ins, del + [data-gone] + ins { margin-left: 3px; }
 /* Review's drafts keep 84px clear above the first page and below the last (owner's call), so the document never
    starts or ends against the window's edge; the bottom also leaves room for Edit Into New Draft. */
 .review { --desk-top: 84px; --desk-bottom: 84px; }
-/* Stack: the original's first page lies beneath the revised draft's, turned about its foot so its corner shows. */
-.stack-under { position: absolute; top: var(--desk-top, 6px); z-index: 0; border-radius: 6px; overflow: hidden; background: var(--card);
-  box-shadow: 0 0 0 1px var(--line), var(--shadow); transform-origin: 0 100%; rotate: 2.5deg; cursor: pointer; }
-.stack-under .page-sheet-box { border-radius: inherit; }
-.stack-under:hover { rotate: 3.5deg; }
-.stack .paged { z-index: 1; pointer-events: none; }
-.stack .page-slot { pointer-events: auto; }
-/* The top page is for reading (and selecting text); only the page beneath is a control. */
 
 .paged { position: relative; display: flex; flex-direction: column; align-items: center; gap: 20px; }
 /* Lays every paragraph out once, unseen, at the page's text width, to find where its lines break. */
@@ -1321,7 +1333,7 @@ h1, .page-title, .panel-title { font-weight: 400; }
    <html data-doc-theme="app"> and documents take the app's theme. The light neutral ground's values, restated on each
    document surface so everything inside (text, numbers, links, the change tints) reads as on light paper. */
 :root:not([data-doc-theme="app"]) :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet,
-  .stack-under, .timeline-peek, .issues-items) {
+  .against-thumb, .timeline-peek, .issues-items) {
   color-scheme: light;
   --card: #ffffff; --surface: #eeece7; --surface-2: #e3e0da; --line: #e9e7e2; --line-2: #d8d5ce;
   --ink: var(--dark); --ink-2: #54504a; --text: var(--dark); --dim: #6b6760; --faint: #a19d95;
@@ -1335,9 +1347,9 @@ h1, .page-title, .panel-title { font-weight: 400; }
 }
 /* Taking the app's theme, documents are still the one white thing in light mode: white, not the parchment. */
 @media (prefers-color-scheme: light) { :root[data-doc-theme="app"]:not([data-theme="dark"]) :is(.doc-page, .page-sheet,
-  .draft-page.filled, .project-home-sheet, .editor-sheet, .stack-under, .timeline-peek, .issues-items) { --card: #ffffff; } }
+  .draft-page.filled, .project-home-sheet, .editor-sheet, .against-thumb, .timeline-peek, .issues-items) { --card: #ffffff; } }
 :root[data-doc-theme="app"][data-theme="light"] :is(.doc-page, .page-sheet, .draft-page.filled, .project-home-sheet, .editor-sheet,
-  .stack-under, .timeline-peek, .issues-items) { --card: #ffffff; }
+  .against-thumb, .timeline-peek, .issues-items) { --card: #ffffff; }
 
 /* ------------------------------------------------------------------ settings */
 .settings { max-width: 720px; }
@@ -1349,6 +1361,10 @@ h1, .page-title, .panel-title { font-weight: 400; }
 .settings-confirm { display: inline-flex; gap: 6px; }
 .btn.danger { background: var(--err); border-color: var(--err); color: #fff; }
 .btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--err) 88%, #000); border-color: transparent; }
+/* A dialog's text and its buttons (Modal.tsx). */
+.modal:focus { outline: none; }
+.modal-text { display: flex; flex-direction: column; gap: 14px; color: var(--ink-2); font-size: 14px; line-height: 1.55; }
+.modal-text p { margin: 0; }
 /* A tip that follows the pointer (SettingsPage useCursorTip): the rail's pill tooltip, fading in after a short pause
    and fading out where it was, scaling down from 104% as it comes and back up as it goes, as every pointer-following
    tip does. */
@@ -1491,8 +1507,6 @@ del.moved { --hl: color-mix(in srgb, var(--t-purple-bg) 50%, transparent); color
   .blame-row { grid-template-columns: auto minmax(0, 1fr) auto; }
   .blame-since, .blame-edits { display: none; }
 }
-/* Flagged in Triage (TriageView), to read properly: an ochre flag before the tick. */
-.change-flag { flex: none; width: 14px; margin-top: 2px; color: var(--mod-dot, #c08a1e); }
 
 /* Lite: on a machine that can't keep up (workspace/effects.ts), what costs most to draw goes: every blur, and the words of
    an insertion coming in one by one. Everything still moves, fades and scales. */

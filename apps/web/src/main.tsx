@@ -19,6 +19,7 @@ import './styles/segmented.js';
 import './styles/app.css';
 import './styles/workspace.css';
 import './styles/issues.css';
+import './styles/points-outline.css';
 // Last, so the phone's rules win over the ones they adjust.
 import './styles/phone.css';
 

@@ -6,24 +6,26 @@
 //
 // Drag the card toward a side (or press → or ←): it trails the pointer a little, as the timeline's card does, and once
 // far enough that side lights up with its name and icon; let go and the card drops into its column. A card in a column
-// can be dragged back to the deck or across to the other column, or moved with its buttons; hovering its row brings the
-// whole card up beside the column. A row coming into a column opens its height, so the column grows. The weightiest changes
+// can be dragged back to the deck or across to the other column, or moved with its buttons; a click on its row opens
+// the change in Compare. A row coming into a column opens its height, so the column grows. The weightiest changes
 // come first; edits that change no words come last, together, to pass in one go.
 //
 // Each card is a decision on the other side's change: accepted, or pushed back with our position. Sorting is not
 // reading: a change accepted here stays unticked in Compare. Every card sorted, the deck's place holds the issues list
 // (IssuesList.tsx): the changes pushed back with our position on each, to copy, and the response draft to write from it.
-import { triageChanges, type Block, type ChangeSummary, type TriageItem } from '@redline/diff-core';
+import { changesBySection, triageChanges, type Block, type ChangeSummary, type SectionChange, type TriageItem } from '@redline/diff-core';
 import { ArrowLeft, ArrowRight, Check, Flag, Undo2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { ProjectDraft, Run, TriageMark } from '../../model.ts';
-import { ChangeRow, NOISE_LABEL } from '../Changes.tsx';
+import { NOISE_LABEL } from '../Changes.tsx';
 import { PageSheet } from '../DraftPage.tsx';
 import { docVars } from '../Pages.tsx';
+import { ChangeEntries, DiffRow, mostWords, movedTag } from '../SectionList.tsx';
 import { useLeave, type Anchor, type LensRef } from '../SidePanel.tsx';
 import { formatCount, plural } from '../ui.tsx';
-import { ChangeCard, Peek, cssMs, still } from './ChangeCard.tsx';
+import { time } from '../../motion.ts';
+import { ChangeCard, still } from './ChangeCard.tsx';
 import { IssuesList, type Issue } from './IssuesList.tsx';
 import { useFlown } from './zoom.ts';
 
@@ -50,7 +52,6 @@ export function TriageView({
   onOpen,
   replacing,
   onRespond,
-  picker,
 }: {
   run: Run;
   /** The later draft, for its name and page layout (the card is set in its font). */
@@ -65,8 +66,6 @@ export function TriageView({
   replacing: boolean;
   /** Opens the response draft in Write: this draft with the changes pushed back taken back out. */
   onRespond: () => void;
-  /** The draft compared against, which can be changed: in the heading, in place of "Compared with". */
-  picker?: ReactNode;
 }) {
   const plan = useMemo(() => triageChanges(run.redline, run.revised.doc), [run.redline, run.revised.doc]);
   const deck = useMemo<Card[]>(() => {
@@ -83,7 +82,9 @@ export function TriageView({
   const done = at === -1;
   const sorted = deck.filter((c) => markOf(c)).length;
   // Each column in the order its cards went in, the latest at the top.
-  const order = useRef<string[]>([]);
+  // Come back to, the order is the one the marks were made in.
+  const [sortedBefore] = useState(() => [...new Set((run.triage ?? []).flatMap((m) => deck.find((c) => c.blocks.includes(m.block))?.id ?? []))]);
+  const order = useRef<string[]>(sortedBefore);
   const column = (m: Mark) =>
     deck
       .filter((c) => markOf(c)?.mark === m)
@@ -91,6 +92,8 @@ export function TriageView({
   const flagged = column('flag');
   const fine = column('fine');
   const top = done ? null : deck[at]!;
+  /** The card sorted last, in either column: the one row unfolded. */
+  const latest = order.current.findLast((id) => deck.some((c) => c.id === id && markOf(c)));
 
   // Rows on their way out of a column (back to the deck, or across): kept where they were, folding shut, so the rows
   // under them close the gap and the column shrinks rather than jumping. Worked out as the columns change, during the
@@ -155,7 +158,7 @@ export function TriageView({
       areaH.current = to;
       if (!still() && from !== to) {
         const a = el.animate([{ height: `${from}px` }, { height: `${to}px` }], {
-          duration: cssMs('--t-move', 380),
+          duration: time('--t-move'),
           easing: getComputedStyle(document.documentElement).getPropertyValue('--ease').trim() || 'ease',
         });
         a.id = 'tri-area';
@@ -202,7 +205,7 @@ export function TriageView({
       setFlying((f) => f.filter((x) => x.key !== key));
       // The column stays lit until the last card sent lands, unless something else is being dragged meanwhile.
       if (key === flights.current && !drag.current && !carry.current?.on) aimAt(null);
-    }, cssMs('--t-move', 380) + 40);
+    }, time('--t-move') + 40);
   }
 
   /** A card out of a column: back onto the deck (where it comes in from that column), or into the other column. */
@@ -295,7 +298,6 @@ export function TriageView({
     // The pointer is held only once it moves (onItemMove): a plain click still reaches the row and opens it.
     carry.current = { card, id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false };
     moved.current = false;
-    setPeek(null);
   }
   function onItemMove(e: ReactPointerEvent<HTMLElement>) {
     const c = carry.current;
@@ -322,22 +324,6 @@ export function TriageView({
     aimAt(null);
     if (z) move(c.card, z);
   }
-
-  // ------------------------------------------------------------------ a card in a column, brought up beside it on hover
-  // The whole card, beside the column, toward the deck. Moving from row to row, it slides to the next rather than going
-  // and coming back; it goes a moment after the pointer leaves the list, or as soon as a row is pressed or carried.
-  const [peek, setPeek] = useState<{ card: Card; side: Mark; row: HTMLElement } | null>(null);
-  const unpeekTimer = useRef(0);
-  function peekAt(e: ReactPointerEvent<HTMLElement>, card: Card, side: Mark) {
-    if (e.pointerType !== 'mouse' || e.buttons || carry.current || drag.current) return;
-    window.clearTimeout(unpeekTimer.current);
-    setPeek({ card, side, row: e.currentTarget });
-  }
-  function unpeek() {
-    window.clearTimeout(unpeekTimer.current);
-    unpeekTimer.current = window.setTimeout(() => setPeek(null), 90);
-  }
-  useEffect(() => () => window.clearTimeout(unpeekTimer.current), []);
 
   // Keys: ← passes, → flags, Z (or Backspace) takes the last one back, Space shows the clauses around it.
   const keys = useRef({ fine: () => {}, flag: () => {}, undo: () => {}, context: () => {} });
@@ -376,6 +362,12 @@ export function TriageView({
 
   const vars = useMemo(() => docVars(revised.layout), [revised.layout]);
   const seen = useMemo(() => new Set(run.seen), [run.seen]);
+  // How much each change changed, and the longest bar, as Compare's list has them: a bar is as long here as there.
+  const sizes = useMemo<Sizes>(() => {
+    const sections = changesBySection(run.redline);
+    return { most: mostWords(sections), changes: new Map(sections.flatMap((s) => s.changes.map((c) => [c.block, c] as const))) };
+  }, [run.redline]);
+  const isRead = (c: Card) => c.blocks.every((b) => seen.has(b));
   const zoneClass = (z: Zone) => (aim?.zone === z ? (aim.armed ? ' aim armed' : ' aim') : '');
   const dragFrom = ghost ? markOf(ghost.card)?.mark : undefined;
   // The issues list: the changes pushed back, in the deck's order (the weightiest first), each with our position.
@@ -449,7 +441,7 @@ export function TriageView({
         </div>
       </div>
       {/* Kept mounted when empty, so the first card opens it as the rest do (each row opens its height as it comes in). */}
-      <ol className={cards.length ? 'changes-list side-list tri-list' : 'changes-list side-list tri-list empty'} onScroll={() => setPeek(null)}>
+      <ol className={cards.length ? 'changes-list side-list sec-list tri-list' : 'changes-list side-list sec-list tri-list empty'}>
         {rowsOf(m, cards).map(({ card: c, leaving: out, note: rowNote }) => (
           <li
             key={c.id}
@@ -459,10 +451,8 @@ export function TriageView({
             onAnimationEnd={(e) => out && e.animationName === 'tri-row-close' && setGone((g) => g.filter((x) => !(x.card.id === c.id && x.mark === m)))}
           >
             <div
-              className="tri-row"
+              className={isRead(c) ? 'tri-row sec read' : 'tri-row sec'}
               title="Open in Compare · drag to move"
-              onPointerEnter={(e) => peekAt(e, c, m)}
-              onPointerLeave={unpeek}
               onPointerDown={(e) => onItemDown(e, c)}
               onPointerMove={onItemMove}
               onPointerUp={onItemUp}
@@ -472,8 +462,19 @@ export function TriageView({
                 aimAt(null);
               }}
             >
-              <CardRow card={c} seen={seen} onOpen={() => !moved.current && onOpen(c.blocks[0]!)} />
-              {rowNote && <p className="tri-row-note">{rowNote}</p>}
+              <CardRow card={c} sizes={sizes} read={isRead(c)} onOpen={() => !moved.current && onOpen(c.blocks[0]!)} />
+              {/* The card sorted last is unfolded, as Compare's open section is; it folds as the next one lands. */}
+              <div className={c.id === latest ? 'fold' : 'fold out'} aria-hidden={c.id !== latest || undefined} inert={c.id !== latest}>
+                <div className="fold-inner">
+                  <ChangeEntries
+                    changes={c.blocks.flatMap((b) => sizes.changes.get(b) ?? [])}
+                    blocks={run.redline.blocks}
+                    places={c.type === 'quiet'}
+                    onOpen={(b) => !moved.current && onOpen(b)}
+                  />
+                  {rowNote && <p className="tri-row-note">{rowNote}</p>}
+                </div>
+              </div>
               <span className="tri-item-acts">
                 <button className="icon-btn" onClick={() => move(c, 'deck')} aria-label={`Put ${cardTitle(c)} back on the deck`} title="Back on the deck">
                   <Undo2 size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -488,21 +489,6 @@ export function TriageView({
       </ol>
     </section>
   );
-
-  // The card brought up beside a column: only while that card is still in that column (moved by its buttons, its row
-  // goes without a pointerleave). Put away, it closes as a pop-up does, where it was, before it goes.
-  const peekOn = peek && !ghost && !leaving && markOf(peek.card)?.mark === peek.side && peek.row.isConnected ? peek : null;
-  const [peekWas, setPeekWas] = useState(peekOn);
-  // Its note as last shown: one closing keeps it, so it closes as it was.
-  const peekNote = useRef<string | undefined>(undefined);
-  const [peekGone, setPeekGone] = useState<(NonNullable<typeof peek> & { note?: string }) | null>(null);
-  if (peekOn !== peekWas) {
-    setPeekWas(peekOn);
-    setPeekGone(peekOn || !peekWas || still() ? null : { ...peekWas, note: peekNote.current });
-  }
-  const peekShown = peekOn ? { ...peekOn, note: peekOn.side === 'flag' ? markOf(peekOn.card)?.note : undefined } : null;
-  const shownPeek = peekShown ?? peekGone;
-  peekNote.current = peekShown?.note;
 
   return (
     <div className={['review triage', leaving && 'leaving', ghost && 'carrying'].filter(Boolean).join(' ')}>
@@ -521,16 +507,6 @@ export function TriageView({
           {/* Every card sorted, the deck's space closes and the issues list comes up in its place. */}
           <header className="tri-head">
             <h1 className="tri-title">{revised.name}</h1>
-            {picker ? (
-              <div className="tri-sub tri-sub-against">
-                {picker}
-                <span>{plural(deck.length, 'card')} to sort</span>
-              </div>
-            ) : (
-              <p className="tri-sub">
-                Compared with Draft {formatCount(numbers.original)} · {plural(deck.length, 'card')} to sort
-              </p>
-            )}
           </header>
 
           <div className={settled ? 'tri-deck-area gone' : 'tri-deck-area'} ref={areaRef}>
@@ -653,17 +629,7 @@ export function TriageView({
 
         {columnOf('flag', flagged)}
       </div>
-      {ghost && <Ghost row={<CardRow card={ghost.card} seen={seen} onOpen={() => {}} />} start={ghost} pointer={pointer} />}
-      {shownPeek && (
-        <Peek key="peek" row={shownPeek.row} side={shownPeek.side === 'fine' ? 'right' : 'left'} style={vars} closing={!peekShown} onClosed={() => setPeekGone(null)}>
-          {shownPeek.card.type === 'change' ? (
-            <ChangeCard item={shownPeek.card.item} blocks={run.redline.blocks} context={false} onContext={() => {}} />
-          ) : (
-            <QuietCard summaries={shownPeek.card.summaries} />
-          )}
-          {shownPeek.note && <p className="tri-peek-note">{shownPeek.note}</p>}
-        </Peek>
-      )}
+      {ghost && <Ghost row={<CardRow card={ghost.card} sizes={sizes} read={isRead(ghost.card)} onOpen={() => {}} />} start={ghost} pointer={pointer} />}
     </div>
   );
 }
@@ -690,7 +656,7 @@ function Ghost({ row, start, pointer }: { row: ReactNode; start: { x: number; y:
     return () => cancelAnimationFrame(raf);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return createPortal(
-    <ol className="changes-list side-list tri-ghost" ref={ref} aria-hidden="true" inert>
+    <ol className="changes-list side-list sec-list tri-ghost" ref={ref} aria-hidden="true" inert>
       <li>{row}</li>
     </ol>,
     document.body,
@@ -721,15 +687,24 @@ function QuietCard({ summaries }: { summaries: ChangeSummary[] }) {
 
 const cardTitle = (c: Card) => (c.type === 'change' ? (c.item.summary.clause ?? `Paragraph ${formatCount(c.item.summary.paragraph)}`) : `${plural(c.summaries.length, 'edit that changes', 'edits that change')} no words`);
 
-/** A card as a row of Compare's list of changes: the same row, with the edits that change no words as one. */
-function CardRow({ card, seen, onOpen }: { card: Card; seen: Set<number>; onOpen: () => void }) {
-  if (card.type === 'change') {
-    const s = card.item.summary;
-    return <ChangeRow s={s} current={false} seen={seen.has(s.block)} onOpen={onOpen} />;
-  }
-  const first = card.summaries[0]!;
-  const s: ChangeSummary = { kind: 'modify', block: first.block, paragraph: first.paragraph, clause: cardTitle(card), removed: '', added: '' };
-  return <ChangeRow s={s} current={false} seen={card.blocks.every((b) => seen.has(b))} line="Spacing, quotes, capitals, numbers or formatting" onOpen={onOpen} />;
+/** The changes with their words counted, by block, and the length of a full bar. */
+type Sizes = { most: number; changes: Map<number, SectionChange> };
+
+/** A card as a line of Compare's list of changes (DiffRow), one for each card: two changes in a section can be sorted
+ * apart. The edits that change no words are one line, with nothing to count. */
+function CardRow({ card, sizes, read, onOpen }: { card: Card; sizes: Sizes; read: boolean; onOpen: () => void }) {
+  const change = card.type === 'change' ? sizes.changes.get(card.item.summary.block) : undefined;
+  return (
+    <DiffRow
+      name={cardTitle(card)}
+      added={change?.wordsAdded ?? 0}
+      removed={change?.wordsRemoved ?? 0}
+      most={sizes.most}
+      tag={change && movedTag([change])}
+      notes={[read ? 'reviewed' : 'not reviewed yet']}
+      onClick={onOpen}
+    />
+  );
 }
 
 function textAfter(b: Block): string {

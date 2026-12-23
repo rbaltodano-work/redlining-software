@@ -7,7 +7,7 @@
 // `.rc-pile[data-reaching]`).
 import { useEffect, type RefObject } from 'react';
 import { ease } from '../useScrollGate.ts';
-import { time, token } from './Pile.tsx';
+import { time, token } from '../../motion.ts';
 import { followThumbs } from './thumbBlur.ts';
 
 /** The pointer can be off an entry this long before its page goes home, and the table still this long before one comes (ms). */

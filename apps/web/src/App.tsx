@@ -1,6 +1,6 @@
 // One space at three distances, rather than a screen per task (docs/decisions.md, "The workspace"):
 //
-//   Shelf   every project, each a pile of its drafts
+//   Shelf   Home: every project, each a pile of its drafts
 //   Table   one project: its drafts in a row as pages, each round's changes drawn between them
 //   Desk    one draft on the page
 //
@@ -13,7 +13,7 @@
 import { carryComments, clauseLabel, newCommentId, respondTo, type Paragraph } from '@redline/diff-core';
 import { A4, DocxReadError, findDocumentDate, readDocx } from '@redline/docx';
 import { Upload } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { EditComments } from './components/Comments.tsx';
 import { DraftEditor } from './components/DraftEditor.tsx';
@@ -27,15 +27,20 @@ import { SettingsPage } from './components/SettingsPage.tsx';
 import { shortName } from './components/TimelinePage.tsx';
 import { Notice, formatCount, titleCase } from './components/ui.tsx';
 import { AgainstPicker } from './components/workspace/AgainstPicker.tsx';
+import { closeUp, goThen } from './components/workspace/depart.ts';
+import type { DraftActs } from './components/workspace/DraftActions.tsx';
 import { Chooser, type ChooserDraft } from './components/workspace/Chooser.tsx';
-import { zoom } from './components/workspace/zoom.ts';
-import { lensStep, slideIn, slideOut } from './components/workspace/lensSlide.ts';
+import { isPhone } from './breakpoints.ts';
+import { UNDER_PAGE, zoom } from './components/workspace/zoom.ts';
 import { ReadView } from './components/workspace/ReadView.tsx';
 import { TriageView } from './components/workspace/TriageView.tsx';
+import { NewProject } from './components/workspace/NewProject.tsx';
 import { Shelf } from './components/workspace/Shelf.tsx';
 import { Table } from './components/workspace/Table.tsx';
 import { LensSwitch, TopBar, type Crumb } from './components/workspace/TopBar.tsx';
 import { redlineOf, roundsOf } from './components/workspace/rounds.ts';
+import { deleteDraft, deleteProject, moveDraft, renumbered, type Work } from './drafts.ts';
+import { fillPlaces, inGivenOrder, inNameOrder, movePlace, NO_DRAFTS, withRoom, type Places } from './draftOrder.ts';
 import {
   projectName,
   sortDrafts,
@@ -64,7 +69,7 @@ const CURRENT_USER = 'You';
  *  (Compare, or Read for a first draft), as before; the lens switch is the same either way. */
 const SHOW_CHOOSER = true;
 
-type Screen = 'shelf' | 'table' | 'choose' | 'desk' | 'merge' | 'settings';
+type Screen = 'shelf' | 'new' | 'table' | 'choose' | 'desk' | 'merge' | 'settings';
 
 /** The next draft being written in the editor: changes to one of a project's drafts, kept until saved or discarded. */
 interface WorkingDraft {
@@ -112,7 +117,7 @@ export function App() {
   const [headed, setHeaded] = useState<Lens | null>(null);
   // Stacked or side by side, in Compare: the view last used, so the next comparison opens in it.
   const [docView, setDocView] = useState<DocView>(openingView);
-  // While the stack's pages fly apart into side by side, or back (pageFlight.ts).
+  // While the thumbnail grows into side by side, or shrinks back (pageFlight.ts).
   const [arriving, setArriving] = useState(false);
   // The next draft as typed; kept in the browser by the editor's own saving (the project's inProgress).
   const [working, setWorking] = useState<WorkingDraft | null>(null);
@@ -122,6 +127,18 @@ export function App() {
   const lensRef = useRef<LensHandle | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  /** How many drafts are held over the window, or were let go and are being read. */
+  const [holding, setHolding] = useState(1);
+  // The New Project page: its drafts, and whether the reviewer has put them in order themselves.
+  const [starting, setStarting] = useState<{ places: Places; placed: boolean }>({ places: NO_DRAFTS, placed: false });
+  // It starts afresh each time it is come to from Home.
+  useEffect(() => {
+    if (screen !== 'new' && screen !== 'settings') setStarting({ places: NO_DRAFTS, placed: false });
+  }, [screen]);
+  // Files let go over it, still being read; Home still showing under it; and files held over Home taken away again.
+  const [reading, setReading] = useState(false);
+  const [under, setUnder] = useState(false);
+  const [unasked, setUnasked] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
   // Kept in this browser: read once, then written a moment after each change.
@@ -179,6 +196,8 @@ export function App() {
   }, [projects, runs, loaded]);
   const latestProjects = useRef(projects);
   latestProjects.current = projects;
+  const latestRuns = useRef(runs);
+  latestRuns.current = runs;
   // Not saved: tried again until it is, and the browser asks before the tab is closed.
   useEffect(() => {
     if (!saveFailed) return;
@@ -215,31 +234,19 @@ export function App() {
     if (handoff && !waiting) setHandoff(null);
   }, [screen, lens, subjectId, baseline, waiting]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // To or from Triage on the same draft, the next lens slides in from the side the switch moved towards (lensSlide.ts);
-  // the one before slid out as it left (leaveLens). Not when the draft or the place changes: those have their own. Nor
-  // between Read, Compare and Write: the page stays, and only what changes on and around it plays (swapTools).
   const stage = useRef<HTMLElement>(null);
-  const shown = useRef<{ screen: Screen; subject: number | null; lens: Lens } | null>(null);
+  /** What was on screen before this, for the Table: the draft whose page is flying home to it. */
+  const shown = useRef<{ screen: Screen; subject: number | null } | null>(null);
   useLayoutEffect(() => {
-    const was = shown.current;
-    shown.current = { screen, subject: subject?.id ?? null, lens: lensNow };
-    if (!was || screen !== 'desk' || was.screen !== 'desk' || was.subject !== (subject?.id ?? null) || was.lens === lensNow) return;
-    if (was.lens !== 'triage' && lensNow !== 'triage') return;
-    // Flown to (switchLens): the flight is its entrance.
-    if (document.documentElement.classList.contains('ws-zoom')) return;
-    slideIn(stage.current?.firstElementChild, lensStep(was.lens, lensNow));
-  }, [screen, subject?.id, lensNow]);
+    shown.current = { screen, subject: subject?.id ?? null };
+  }, [screen, subject?.id]);
   // Gone elsewhere before the change was through: the switch says what is on screen again.
   useEffect(() => setHeaded(null), [screen, subject?.id, lensNow]);
-
-  /** Leaves the lens on screen for `to`: it slides away as its own leaving plays, then `go` runs with where the reader
-   * was (at once if there is no lens on screen). */
-  function leaveLens(to: Lens, go: (where: Anchor | null) => void) {
-    if (!lensRef.current) return go(null);
-    delete stage.current?.dataset.swap;
-    slideOut(stage.current?.firstElementChild, lensStep(lensNow, to));
-    lensRef.current.leave(go);
-  }
+  // Another pair of drafts picked in Compare: until it is left, the thumbnail beside the page is out already.
+  const inPlace = useRef(false);
+  useEffect(() => {
+    inPlace.current = false;
+  }, [screen, lensNow]);
 
   function newRun(id: number, projectId: number, original: ProjectDraft, revised: ProjectDraft): Run {
     return { id, projectId, originalId: original.id, revisedId: revised.id, author: CURRENT_USER, notes: [], seen: [], at: null, redline: redlineOf(original.doc, revised.doc), original, revised, comparedAt: new Date() };
@@ -251,11 +258,23 @@ export function App() {
     zoom(() => setScreen('shelf'));
   }
 
+  /** From Compare to its project, the draft compared with goes home with the one on the page: its own page in the row, or in
+   * the Record's pile. */
+  const goesHome = (id: number | undefined) => (screen === 'desk' && lensNow === 'compare' && against && id === project?.id ? `d-${against.id}` : undefined);
+
+  /** A project's pages, by the names they fly under (zoom.ts). */
+  const pagesOf = (id: number) => projects.find((p) => p.id === id)?.drafts.map((d) => `d-${d.id}`) ?? [];
+
   function openTable(id: number) {
-    zoom(() => {
-      setProjectId(id);
-      setScreen('table');
-    });
+    zoom(
+      () => {
+        setProjectId(id);
+        setScreen('table');
+      },
+      undefined,
+      goesHome(id),
+      pagesOf(id),
+    );
   }
 
   /** A draft onto the Desk: compared with the one before it, or read if it is the first. With the chooser on, it
@@ -274,7 +293,7 @@ export function App() {
 
   /** From a clause's wording in one draft, on the Record: the draft's page, wherever it has got to on its way from the
    * pile, grows into the draft in Compare, at that clause, which is lit gold and fades: the marks the entry showed, in
-   * the whole draft. Always stacked, so the one page grows into one page. The first draft, with nothing before it, opens
+   * the whole draft. The draft before it comes out of the pile with it, to its place beside the page. Always stacked, so the one page grows into one page. The first draft, with nothing before it, opens
    * in Read. */
   function openAt(p: Project, draft: ProjectDraft, { block, ...at }: Parameters<OpenDraftAt>[1]) {
     const before = p.drafts[p.drafts.indexOf(draft) - 1];
@@ -288,7 +307,7 @@ export function App() {
       setLens(compared ? 'compare' : 'read');
       setDocView('stack');
       setScreen('desk');
-    }, `d-${draft.id}`);
+    }, `d-${draft.id}`, compared ? `d-${before.id}` : undefined);
   }
 
   /** Another draft in front on the chooser, against the one before it, as a draft opened from the Table is. */
@@ -311,30 +330,38 @@ export function App() {
     });
   }
 
+  /** The comparisons with that of two drafts among them, made here if it hasn't been. */
+  const withRun = (rs: Run[], p: Project, original: ProjectDraft, revised: ProjectDraft) =>
+    rs.some((r) => r.originalId === original.id && r.revisedId === revised.id) ? rs : [...rs, newRun(nextId(rs), p.id, original, revised)];
+
   /** Marks a change as the one open, and read, in the comparison of two drafts, which is made here if it hasn't been. */
   function openChange(p: Project, original: ProjectDraft, revised: ProjectDraft, block: number) {
     setRuns((rs) => {
-      const list = rs.some((r) => r.originalId === original.id && r.revisedId === revised.id) ? rs : [...rs, newRun(nextId(rs), p.id, original, revised)];
+      const list = withRun(rs, p, original, revised);
       return list.map((r) => (r.originalId === original.id && r.revisedId === revised.id ? { ...r, at: block, seen: r.seen.includes(block) ? r.seen : [...r.seen, block] } : r));
     });
   }
 
-  /** Two drafts compared on the Desk, at one of the changes if `block` is given. */
+  /** Two drafts compared on the Desk, at one of the changes if `block` is given. From the line between them in the row, or a
+   * link on the Record, both pages fly to their places there, as from a clause's wording (openAt). */
   function openPair(p: Project, a: ProjectDraft, b: ProjectDraft, block?: number) {
     const [original, revised] = p.drafts.indexOf(a) <= p.drafts.indexOf(b) ? [a, b] : [b, a];
     zoom(() => {
       if (block !== undefined) openChange(p, original, revised, block);
+      // Made now rather than a render later, so its pages are up for the others to fly to.
+      else setRuns((rs) => withRun(rs, p, original, revised));
       setProjectId(p.id);
       setSubjectId(revised.id);
       setBaseline(p.drafts[p.drafts.indexOf(revised) - 1] === original ? 'prev' : original.id);
       setLens('compare');
       setDocView(openingView());
       setScreen('desk');
-    });
+    }, ...(isPhone() ? [] : [`d-${revised.id}`, `d-${original.id}`]));
   }
 
   /** Another draft on the page (`[` and `]`), at the paragraph the reader was at. Leaving the Write lens goes to Compare. */
   function pickSubject(id: number) {
+    inPlace.current = lensNow === 'compare';
     setHandoff(lensRef.current?.anchor() ?? null);
     setSubjectId(id);
     setBaseline('prev');
@@ -344,6 +371,7 @@ export function App() {
   /** Compares against another draft. One later than the draft on the page takes its place, compared against it. */
   function pickBaseline(id: number) {
     if (!subject || id === subject.id) return;
+    inPlace.current = lensNow === 'compare';
     setHandoff(lensRef.current?.anchor() ?? null);
     if (drafts.findIndex((d) => d.id === id) > at) {
       setBaseline(subject.id);
@@ -368,14 +396,22 @@ export function App() {
   function swapTools(to: Lens, go: (where: Anchor | null) => void) {
     const view = lensRef.current;
     if (!view) return go(null);
+    // Compare side by side: the other draft is made small first, then goes under the page as the thumbnail does.
+    const from = stage.current?.firstElementChild;
+    const folded = view.fold?.();
+    if (folded) return void folded.then(() => stage.current?.firstElementChild === from && swapTools(to, go));
     // What Read and Compare both show (the paragraph numbers, the draft's name) doesn't blink between them.
     if (stage.current) stage.current.dataset.swap = lensNow !== 'write' && to !== 'write' ? 'marks' : 'all';
     view.leave((now) => {
       const h = held.current;
       const same = h && h.view === stage.current?.firstElementChild && Math.abs(deskScroll() - h.scroll) <= 1;
       const where = same ? h.where : now;
-      // Drawn at once, so how far it is scrolled can be read.
-      flushSync(() => go(where));
+      // Drawn at once, so how far it is scrolled can be read. Compare opens with the thumbnail, on a wide window too: side by
+      // side the page would jump aside.
+      flushSync(() => {
+        if (to === 'compare') setDocView('stack');
+        go(where);
+      });
       const next = stage.current?.firstElementChild;
       held.current = where && next ? { view: next, where, scroll: deskScroll() } : null;
     });
@@ -392,16 +428,14 @@ export function App() {
       setLens(to);
       setHeaded(null);
     };
-    // Between Triage and Read or Write the page flies, as it does from the chooser: Triage's thumbnail grows into the
-    // page, and shrinks back over the title.
-    const other = lensNow === 'triage' ? to : to === 'triage' ? lensNow : null;
-    if (other === 'read' || other === 'write') {
+    // To and from Triage the page flies, as it does from the chooser: Triage's thumbnail grows into the page, and
+    // shrinks back over the title.
+    if (lensNow === 'triage' || to === 'triage') {
       const where = lensRef.current?.anchor() ?? null;
-      return zoom(() => go(where));
+      return zoom(() => go(where), undefined, lensNow === 'compare' ? UNDER_PAGE : undefined);
     }
     setHeaded(to);
-    if (!other) return swapTools(to, go);
-    leaveLens(to, go);
+    swapTools(to, go);
   }
 
   function select(runId: number, block: number) {
@@ -413,7 +447,12 @@ export function App() {
     setRuns((rs) =>
       rs.map((r) => {
         if (r.id !== runId) return r;
-        const kept = (r.triage ?? []).filter((m) => !blocks.includes(m.block));
+        const was = r.triage ?? [];
+        // Only its note changed: it keeps its place, as the marks are in the order they were made (Triage opens the latest).
+        if (mark && blocks.every((b) => was.some((m) => m.block === b && m.mark === mark))) {
+          return { ...r, triage: was.map((m) => (blocks.includes(m.block) ? { block: m.block, mark, ...(note && { note }) } : m)) };
+        }
+        const kept = was.filter((m) => !blocks.includes(m.block));
         return { ...r, triage: mark ? [...kept, ...blocks.map((block) => ({ block, mark, ...(note && { note }) }))] : kept };
       }),
     );
@@ -443,24 +482,24 @@ export function App() {
       setHandoff(null);
       setLens('compare');
     };
-    leaveLens('compare', go);
+    zoom(go);
   }
 
-  /** Changes Compare's view: the stack's two top pages move apart into place side by side, and back. */
-  function setView(v: DocView) {
-    if (v === docView) return;
+  /** Changes Compare's view: the thumbnail beside the page grows into place side by side, and back. */
+  function setView(v: DocView, quick = false) {
+    if (v === docView) return null;
     delete stage.current?.dataset.swap;
     const flight = flyPages((flying) => {
       setArriving(flying);
       setDocView(v);
-    });
-    void flight?.then(() => setArriving(false));
+    }, quick);
+    return flight?.then(() => setArriving(false)) ?? null;
   }
 
   // ------------------------------------------------------------------ drafts joining a project
 
-  /** Drafts read from files, added to a project (a new one, named after the first, when `p` is null), and opened. */
-  async function addFiles(files: File[], p: Project | null) {
+  /** The drafts in Word files. Says so of any that can't be read, and leaves it out. */
+  async function readFiles(files: File[]): Promise<Draft[]> {
     setNotice(null);
     const read: Draft[] = [];
     for (const f of files) {
@@ -474,7 +513,90 @@ export function App() {
         setNotice(err instanceof DocxReadError ? `“${f.name}”: ${err.message}` : `“${f.name}” couldn’t be opened. Try saving it again in Word as a .docx.`);
       }
     }
+    return read;
+  }
+
+  /** Drafts read from files, added to a project (a new one, named after the first, when `p` is null), and opened. */
+  async function addFiles(files: File[], p: Project | null) {
+    const read = await readFiles(files);
     if (read.length) addDrafts(read, p?.id ?? null);
+  }
+
+  /** Files for the New Project page: chosen for a place, or for new ones after the last; or dropped (null), in order, wherever
+   * there is room. Says whether any could be read. */
+  async function addPlaces(files: File[], place: number | null) {
+    const read = await readFiles(files);
+    setReading(false);
+    if (!read.length) return false;
+    setStarting(({ places, placed }) =>
+      place === null
+        ? { places: fillPlaces(places, read, placed), placed }
+        : { places: place < places.length ? places.map((d, i) => (i === place ? read[0]! : d)) : [...places, ...inNameOrder(read)], placed: true },
+    );
+    return true;
+  }
+
+  /** Files let go over Home or the New Project page, which they fill: already up over Home, it is now the page. */
+  function dropDrafts(files: File[]) {
+    // Until they are read, the places put there for them stay.
+    setReading(true);
+    setHolding(files.filter((f) => /\.docx$/i.test(f.name)).length || 1);
+    if (screen === 'shelf') {
+      setUnder(true);
+      window.setTimeout(() => setUnder(false), 450);
+      setScreen('new');
+    }
+    void addPlaces(files, null);
+  }
+
+  /** A draft taken off the New Project page: its place stays, empty. */
+  const clearPlace = (at: number) =>
+    setStarting(({ places, placed }) => ({ places: places.map((d, i) => (i === at ? null : d)), placed }));
+
+  /** An empty place past the first two, taken away. */
+  const removePlace = (at: number) => setStarting(({ places, placed }) => ({ places: places.filter((_, i) => i !== at), placed }));
+
+  /** Changes the drafts in a place and the one before it. */
+  const swapPlaces = (at: number) => setStarting(({ places }) => ({ places: places.map((d, i) => (i === at ? places[at - 1]! : i === at - 1 ? places[at]! : d)), placed: true }));
+
+  /** Puts the draft in one place in another, those between moving over. */
+  const carryPlace = (from: number, to: number) => setStarting(({ places }) => ({ places: movePlace(places, from, to), placed: true }));
+
+  /** The New Project page's drafts, as a project in the order they stand in: two straight into Compare, their pages flying to
+   * their places there, as from the project's row (openPair); more onto the Table, each page to its place in the row. One on
+   * its own opens as any first draft does. */
+  function startProject() {
+    const list = starting.places.filter((d) => d !== null);
+    if (list.length < 2) return void (list.length && addDrafts(list, null));
+    const all = latestProjects.current;
+    const drafts = inGivenOrder(list, nextId(all.flatMap((p) => p.drafts)), Date.now());
+    const p: Project = { id: nextId(all), name: projectName(list[0]!.name), drafts };
+    if (drafts.length > 2)
+      return zoom(
+        () => {
+          setProjects((ps) => [...ps, p]);
+          setProjectId(p.id);
+          setSubjectId(drafts.at(-1)!.id);
+          setBaseline('prev');
+          setScreen('table');
+        },
+        undefined,
+        undefined,
+        drafts.map((d) => `d-${d.id}`),
+      );
+    const [original, revised] = drafts as [ProjectDraft, ProjectDraft];
+    zoom(() => {
+      setProjects((ps) => [...ps, p]);
+      // Made now rather than a render later, as openPair's is.
+      setRuns((rs) => withRun(rs, p, original, revised));
+      setProjectId(p.id);
+      setSubjectId(revised.id);
+      setBaseline('prev');
+      setLens('compare');
+      setDocView(openingView());
+      setHandoff(null);
+      setScreen('desk');
+    }, ...(isPhone() ? [] : [`d-${revised.id}`, `d-${original.id}`]));
   }
 
   function addDrafts(read: Draft[], toProject: number | null) {
@@ -505,7 +627,7 @@ export function App() {
       setLens('compare');
       setDocView(openingView());
       setScreen(SHOW_CHOOSER ? 'choose' : 'desk');
-    }, SHOW_CHOOSER ? `d-${newest.id}` : undefined);
+    }, SHOW_CHOOSER ? `d-${newest.id}` : undefined, undefined, []);
   }
 
   function loadSamples() {
@@ -656,13 +778,14 @@ export function App() {
     const { paragraphs } = was.doc;
     const now: ProjectDraft = { ...was, doc: { ...was.doc, paragraphs: edit(paragraphs, newCommentId(paragraphs)) } };
     setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: x.drafts.map((d) => (d.id === draftId ? now : d)) } : x)));
+    // In whichever project: a comparison is kept when its drafts are in two (moveDraft).
     setRuns((rs) =>
-      rs.map((r) => (r.projectId !== p.id ? r : r.revisedId === draftId ? { ...r, revised: now } : r.originalId === draftId ? { ...r, original: now } : r)),
+      rs.map((r) => (r.revisedId === draftId ? { ...r, revised: now } : r.originalId === draftId ? { ...r, original: now } : r)),
     );
   }
 
   function setDraftDate(p: Project, draftId: number, iso: string) {
-    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: sortDrafts(x.drafts.map((d) => (d.id === draftId ? { ...d, date: { iso, source: 'edited' } } : d))) } : x)));
+    setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: sortDrafts(x.drafts.map((d) => (d.id === draftId ? { ...d, date: { iso, source: 'edited' }, follows: undefined } : d))) } : x)));
   }
 
   const renameProject = (p: Project, name: string) => setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, name } : x)));
@@ -670,6 +793,68 @@ export function App() {
   const labelDraft = (p: Project, draftId: number, label: string | undefined) =>
     setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, drafts: x.drafts.map((d) => (d.id === draftId ? { ...d, label } : d)) } : x)));
   const describeProject = (p: Project, description: string) => setProjects((ps) => ps.map((x) => (x.id === p.id ? { ...x, description } : x)));
+
+  /**
+   * A draft gone from its project (`change`), deleted or moved to another (`to`). On the Table the row closes up. From the
+   * chooser, a draft moved is followed to its new project, and one deleted leaves you on the Table. A project left with
+   * no drafts is gone: then the project the draft went to, or the Shelf. One deleted goes out first (depart.ts).
+   */
+  function leaveProject(p: Project, draftId: number, change: (work: Work) => Work, to?: number) {
+    // As they are when it goes, which is after its exit.
+    const before: Work = { projects: latestProjects.current, runs: latestRuns.current };
+    const after = change(before);
+    const left = after.projects.find((x) => x.id === p.id);
+    const target = to === undefined ? undefined : after.projects.find((x) => x.id === to);
+    const update = () => {
+      setProjects(after.projects);
+      setRuns(after.runs);
+      // The next draft as typed goes with the draft it is from; another keeps to its project's count.
+      setWorking((w) => {
+        if (!w) return w;
+        const was = before.projects.find((x) => x.id === w.projectId);
+        const home = w.projectId === p.id && w.baseId === draftId ? target : after.projects.find((x) => x.id === w.projectId);
+        return was && home ? { ...w, projectId: home.id, name: renumbered(w.name, was, home) } : null;
+      });
+      // Esc doesn't go back to it.
+      trail.current = trail.current.filter((t) => t.screen === 'shelf' || t.screen === 'settings' || t.projectId !== p.id || (left && (t.screen === 'table' || t.subjectId !== draftId)));
+      const follow = target && (screen === 'choose' || !left);
+      if (follow) setProjectId(target.id);
+      else if (!left) setProjectId(null);
+      if (!(follow && screen === 'choose')) {
+        setSubjectId(null);
+        setScreen(follow || left ? 'table' : 'shelf');
+      }
+      setBaseline('prev');
+    };
+    if (to === undefined && left && screen === 'table') closeUp(document.querySelector<HTMLElement>('.tb-row'), update);
+    else zoom(update);
+  }
+
+  const draftActs = (p: Project): DraftActs => ({
+    projects: projects.filter((x) => x.id !== p.id),
+    only: p.drafts.length === 1,
+    onMove: (draftId, to) => leaveProject(p, draftId, (w) => moveDraft(w, p.id, draftId, to), to),
+    onDelete: (draftId) => {
+      const go = () => leaveProject(p, draftId, (w) => deleteDraft(w, p.id, draftId));
+      if (screen === 'table' && p.drafts.length > 1) go();
+      else goThen(document.querySelector<HTMLElement>(screen === 'choose' ? '.choose-page.vt' : `.tb-draft[data-draft="${draftId}"]`), go);
+    },
+  });
+
+  /** A project deleted from the Shelf: it goes out and the others close up. */
+  function removeProject(p: Project) {
+    const after = deleteProject({ projects, runs }, p.id);
+    closeUp(document.querySelector<HTMLElement>('.shelf-grid'), () => {
+      setProjects(after.projects);
+      setRuns(after.runs);
+      setWorking((w) => (w?.projectId === p.id ? null : w));
+      if (projectId === p.id) {
+        setProjectId(null);
+        setSubjectId(null);
+        setBaseline('prev');
+      }
+    });
+  }
 
   /** Settings' Start Over: every project and comparison gone, and one new project holding only the first sample draft. */
   function startOver() {
@@ -692,7 +877,12 @@ export function App() {
   useEffect(() => {
     const here: Place = { screen, projectId, subjectId, baseline, lens };
     const t = trail.current;
-    const same = (p: Place) => p.screen === here.screen && (here.screen === 'shelf' || here.screen === 'settings' || p.projectId === here.projectId);
+    const same = (p: Place) => p.screen === here.screen && (here.screen === 'shelf' || here.screen === 'new' || here.screen === 'settings' || p.projectId === here.projectId);
+    // Once its project is started, the New Project page is no place to go back to: the project's own page is.
+    if (here.screen !== 'new' && here.screen !== 'settings' && t.some((p) => p.screen === 'new')) {
+      t.splice(0, t.length, ...t.filter((p) => p.screen !== 'new'));
+      if (here.screen === 'desk' || here.screen === 'choose') t.push({ ...here, screen: 'table' });
+    }
     const at = t.findIndex(same);
     if (at >= 0) t.length = at;
     t.push(here);
@@ -707,7 +897,7 @@ export function App() {
     if (!to) return;
     t.pop();
     const p = to.projectId === null ? null : projects.find((x) => x.id === to.projectId);
-    if (to.screen !== 'shelf' && to.screen !== 'settings' && !p) return openShelf();
+    if (to.screen !== 'shelf' && to.screen !== 'new' && to.screen !== 'settings' && !p) return openShelf();
     const go = () => {
       if (p) setProjectId(p.id);
       if (to.screen === 'choose' || to.screen === 'desk') {
@@ -721,7 +911,7 @@ export function App() {
       setScreen(to.screen);
     };
     if (screen === 'settings') go();
-    else zoom(go);
+    else zoom(go, undefined, to.screen === 'table' ? goesHome(p?.id) : undefined, p ? (to.screen === 'table' ? pagesOf(p.id) : [`d-${to.subjectId}`]) : undefined);
   };
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -777,28 +967,46 @@ export function App() {
 
   const inProject = (screen === 'table' || screen === 'choose' || screen === 'desk') && project;
   const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+  /** Files held here are for a new project: its page is what asks for them. */
+  const forNew = screen === 'shelf' || screen === 'new';
   const dropProps = {
     onDragOver: (e: DragEvent) => {
       if (!hasFiles(e) || screen === 'merge' || screen === 'settings') return;
       e.preventDefault();
       setDropping(true);
+      setUnasked(false);
+      // Their names aren't told until they are let go, but how many they are is, and what kind, if this computer knows Word's.
+      setHolding([...e.dataTransfer.items].filter((f) => f.kind === 'file' && (!f.type || f.type.endsWith('wordprocessingml.document'))).length || 1);
     },
     onDragLeave: (e: DragEvent) => {
-      if (e.currentTarget === e.target || !e.relatedTarget) setDropping(false);
+      // Out of the window, not from one thing in it to another.
+      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+      setDropping(false);
+      if (screen !== 'shelf' || !dropping) return;
+      setUnasked(true);
+      window.setTimeout(() => setUnasked(false), 180);
     },
     onDrop: (e: DragEvent) => {
       setDropping(false);
-      if (!hasFiles(e) || screen === 'merge' || screen === 'settings') return;
+      // Already taken by the place it was let go over.
+      if (e.defaultPrevented || !hasFiles(e) || screen === 'merge' || screen === 'settings') return;
       e.preventDefault();
-      void addFiles([...e.dataTransfer.files], inProject || null);
+      const files = [...e.dataTransfer.files];
+      if (forNew) dropDrafts(files);
+      else void addFiles(files, inProject || null);
     },
   };
+  // A place waits for each file held over the page.
+  const { places } = starting;
+  const asked = forNew && (dropping || reading || unasked);
+  const shownPlaces = useMemo(() => (asked ? withRoom(places, holding) : places), [asked, places, holding]);
 
   // ------------------------------------------------------------------ the screen
 
   const name = (d: ProjectDraft) => d.label ?? (project ? titleCase(shortName(d.name, project.name)) : d.name);
-  const crumbs: Crumb[] = [{ label: 'Projects', onClick: screen === 'shelf' ? undefined : openShelf }];
+  const crumbs: Crumb[] = [{ label: 'Home', onClick: screen === 'shelf' ? undefined : openShelf }];
   if (screen === 'settings') crumbs.push({ label: 'Settings' });
+  else if (screen === 'new') crumbs.push({ label: 'New Project' });
   else if (project && screen !== 'shelf') {
     crumbs.push({ label: titleCase(project.name) || 'New Project', onClick: screen === 'table' ? undefined : () => openTable(project.id) });
     if (screen === 'merge') crumbs.push({ label: 'Combine Markups' });
@@ -885,6 +1093,8 @@ export function App() {
           onRename={(n) => renameProject(project, n)}
           onDescribe={(d) => describeProject(project, d)}
           onRestore={(paragraph, text) => restoreWording(project, paragraph, text)}
+          onLabel={(id, label) => labelDraft(project, id, label)}
+          acts={draftActs(project)}
         />
       ) : screen === 'choose' && project && subject ? (
         <Chooser
@@ -894,6 +1104,7 @@ export function App() {
           onPick={(i) => drafts[i] && pickOnChooser(drafts[i])}
           onChoose={choose}
           onLabel={(id, label) => labelDraft(project, id, label)}
+          acts={draftActs(project)}
         />
       ) : screen === 'desk' && project && subject ? (
         <>
@@ -941,7 +1152,6 @@ export function App() {
                   onOpen={(block) => readFlagged(run.id, block)}
                   replacing={writingHere || !!project.inProgress?.some((w) => w.baseId === subject.id)}
                   onRespond={() => respond(project, run, subject.id)}
-                  picker={<AgainstPicker project={project} subject={subject} against={against} onAgainst={pickBaseline} />}
                 />
               )
             ) : lensNow === 'compare' && against ? (
@@ -962,8 +1172,9 @@ export function App() {
                   handoff={handoff}
                   lens={lensRef}
                   arriving={arriving}
+                  settled={inPlace.current}
                   onComments={(edit) => editComments(project, subject.id, edit)}
-                  picker={<AgainstPicker project={project} subject={subject} against={against} onAgainst={pickBaseline} />}
+                  picker={(look) => <AgainstPicker look={look} project={project} subject={subject} against={against} onAgainst={pickBaseline} />}
                 />
               )
             ) : (
@@ -986,8 +1197,36 @@ export function App() {
             )}
           </main>
         </>
-      ) : (
-        <Shelf projects={projects} runs={runs} onOpen={openTable} onFiles={(files) => void addFiles(files, null)} onSamples={loadSamples} />
+      ) : null}
+
+      {/* Home stays a moment under the New Project page as it closes over it. */}
+      {(screen === 'shelf' || (screen === 'new' && under)) && (
+        <Shelf
+          projects={projects}
+          runs={runs}
+          onOpen={openTable}
+          onRename={renameProject}
+          onDelete={removeProject}
+          onNew={() => zoom(() => setScreen('new'))}
+          onSamples={loadSamples}
+        />
+      )}
+
+      {/* One instance from files held over Home to the page they fill. */}
+      {(screen === 'new' || (screen === 'shelf' && (dropping || unasked))) && (
+        <NewProject
+          places={shownPlaces}
+          held={dropping || unasked}
+          overHome={screen === 'shelf'}
+          leaving={unasked}
+          firstId={nextId(projects.flatMap((p) => p.drafts))}
+          onFiles={addPlaces}
+          onClear={clearPlace}
+          onRemove={removePlace}
+          onSwap={swapPlaces}
+          onMove={carryPlace}
+          onStart={startProject}
+        />
       )}
 
       {/* The file chooser behind "Add a Word File" and Compare's "Add next draft". */}
@@ -1005,12 +1244,13 @@ export function App() {
         }}
       />
 
-      {dropping && (
+      {/* On a project's own pages. Home and New Project have the New Project page ask. */}
+      {dropping && !forNew && (
         <div className="ws-drop" aria-hidden="true">
           <span>
             <Upload size={28} strokeWidth={1.4} />
-            <b>{inProject ? `Drop to add to ${titleCase(inProject.name) || 'this project'}` : 'Drop to start a project'}</b>
-            <span>{inProject ? 'Each draft takes its place by date and is compared with the one before it.' : 'One Word file or many: they are put in date order.'}</span>
+            <b>{`Drop to add to ${(inProject && titleCase(inProject.name)) || 'this project'}`}</b>
+            <span>Each draft takes its place by date and is compared with the one before it.</span>
           </span>
         </div>
       )}

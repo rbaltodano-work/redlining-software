@@ -1,9 +1,10 @@
 // The two document views. Side by side: the original and the revised draft, each paginated on its own pages, in
-// two scrolling desks kept in step by matching paragraphs, a hairline between them. Stack: the revised draft with
-// both drafts' changes, the original's first page lying turned beneath it.
+// two scrolling desks kept in step by matching paragraphs. Stack: the revised draft alone, with both drafts' changes
+// (the original is a thumbnail beside it, scrolled in step with it, AgainstPicker.tsx).
 import type { Block } from '@redline/diff-core';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BlockText, SideText } from './RedlineView.tsx';
+import { FOCUS_LINE, across, pairUp, type Pair } from './inStep.ts';
 import { DocPane, blockTops, markCurrent, openAtFound, type DocItem, type DocLayout, type PageComments } from './Pages.tsx';
 
 export interface DraftView {
@@ -40,7 +41,7 @@ function pickTarget(target: EventTarget | null): number | null {
 
 type Side = 'original' | 'revised';
 
-function sideItems(blocks: Block[], side: Side): DocItem[] {
+export function sideItems(blocks: Block[], side: Side): DocItem[] {
   return blocks.flatMap((block, i) => {
     const index =
       side === 'original'
@@ -51,9 +52,6 @@ function sideItems(blocks: Block[], side: Side): DocItem[] {
     return [{ block: i, number: index + 1, changed: block.kind !== 'equal', align: block.align, content: <SideText block={block} side={side} /> }];
   });
 }
-
-/** Where the reader's eye is in a desk: a third of the way down. */
-const FOCUS_LINE = 0.3;
 
 /** Glide to a paragraph, or jump there under the system's reduce-motion setting. */
 const glide = (): ScrollBehavior => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
@@ -66,10 +64,13 @@ export function SideBySideView({
   current,
   onPick,
   comments,
+  over,
 }: {
   blocks: Block[];
   /** The revised draft's, beside its pages. */
   comments?: PageComments;
+  /** Over the original's pages: its name, and the button that makes it small again. */
+  over?: ReactNode;
   original: DraftView;
   revised: DraftView;
   focus: Focus | null;
@@ -85,25 +86,13 @@ export function SideBySideView({
   const [paged, setPaged] = useState<[number, number]>([0, 0]);
   const ready = paged[0] > 0 && paged[1] > 0;
 
-  // Matching paragraphs (present in both drafts) as [y in left desk, y in right desk], in order. Scrolling one desk
-  // moves the other so the same text sits at the same height; between matches the position is interpolated, so a
-  // paragraph only one draft has simply takes up its own room.
-  const anchors = useRef<[number, number][]>([]);
-  useEffect(() => {
+  // Scrolling one desk moves the other so the same text sits at the same height (inStep.ts).
+  // Before the focus below, which the other desk follows.
+  const anchors = useRef<Pair[]>([]);
+  useLayoutEffect(() => {
     const [a, b] = desks.current;
     if (!a || !b) return;
-    const ta = blockTops(a);
-    const tb = blockTops(b);
-    const pairs: [number, number][] = [[0, 0]];
-    blocks.forEach((block, i) => {
-      if (block.kind !== 'equal' && block.kind !== 'modify') return;
-      const ya = ta.get(i);
-      const yb = tb.get(i);
-      const last = pairs.at(-1)!;
-      if (ya !== undefined && yb !== undefined && ya > last[0] && yb > last[1]) pairs.push([ya, yb]);
-    });
-    pairs.push([a.scrollHeight, b.scrollHeight]);
-    anchors.current = pairs;
+    anchors.current = pairUp(blocks, [blockTops(a), blockTops(b)], [a.scrollHeight, b.scrollHeight]);
   }, [paged, blocks]);
 
   // A desk moved by the other one fires a scroll event of its own; this ignores exactly that one.
@@ -119,14 +108,7 @@ export function SideBySideView({
       return;
     }
     expected.current[from] = null;
-    const y = src.scrollTop + src.clientHeight * FOCUS_LINE;
-    const pairs = anchors.current;
-    let k = 0;
-    while (k < pairs.length - 2 && pairs[k + 1]![from] <= y) k++;
-    const p = pairs[k]!;
-    const q = pairs[k + 1] ?? p;
-    const t = q[from] > p[from] ? Math.min(1, Math.max(0, (y - p[from]) / (q[from] - p[from]))) : 0;
-    const target = p[to] + t * (q[to] - p[to]) - dst.clientHeight * FOCUS_LINE;
+    const target = across(anchors.current, from, src.scrollTop + src.clientHeight * FOCUS_LINE) - dst.clientHeight * FOCUS_LINE;
     const before = dst.scrollTop;
     dst.scrollTop = target;
     if (dst.scrollTop !== before) expected.current[to] = dst.scrollTop;
@@ -141,7 +123,9 @@ export function SideBySideView({
     const y = main && blockTops(main).get(focus.block);
     if (!main || y == null) return;
     main.scrollTo({ top: focusTop(main, y, focus), behavior: behaviorOf(focus) });
-  }, [focus, ready]);
+    // Jumped there, the other is there with it on the same frame: pages may be flying in to where it is.
+    if (focus.instant) follow(main === b ? 1 : 0);
+  }, [focus, ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pages are redrawn when they repaginate, so the mark is set again then too.
   useLayoutEffect(() => {
@@ -177,6 +161,7 @@ export function SideBySideView({
         role="Original"
         layout={original.layout}
         items={left}
+        over={over}
         scrollRef={(el) => (desks.current[0] = el)}
         onPaged={() => setPaged(([l, r]) => [l + 1, r])}
         onScroll={() => follow(0)}
@@ -198,18 +183,19 @@ export function SideBySideView({
 export function StackView({
   blocks,
   revised,
-  under,
   focus,
   current,
   onPick,
   comments,
+  beside,
 }: {
   blocks: Block[];
   /** The revised draft's, beside its pages. */
   comments?: PageComments;
+  /** What stands beside the page and follows it as it scrolls (the other draft's thumbnail): given the desk, and a number
+   * that changes when its pages are laid out anew. */
+  beside?: (desk: RefObject<HTMLDivElement | null>, paged: number) => ReactNode;
   revised: DraftView;
-  /** The page beneath: the original's first page. */
-  under: ReactNode;
   focus: Focus | null;
   current: number | null;
   onPick: (block: number) => void;
@@ -244,6 +230,7 @@ export function StackView({
   }, [current, paged]);
 
   return (
+    <>
     <div
       className="viewer single stack"
       onClick={(e) => {
@@ -258,10 +245,12 @@ export function StackView({
         items={items}
         scrollRef={(el) => (desk.current = el)}
         onPaged={() => setPaged((n) => n + 1)}
-        under={under}
         gutter={56}
+        aside
         comments={comments}
       />
     </div>
+    {beside?.(desk, paged)}
+    </>
   );
 }

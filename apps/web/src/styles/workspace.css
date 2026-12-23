@@ -33,7 +33,9 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .ws-bar-mid-in { display: contents; }
 /* In a zoom the bar is not crossfaded with the view under it: it changes at once, so the lens switch's own way in and
    out (TopBar.tsx playFold) plays live rather than under a snapshot of the bar as it was. */
-:root.ws-zoom .ws-bar { view-transition-name: ws-bar; }
+:root:is(.ws-zoom, .page-flight) .ws-bar { view-transition-name: ws-bar; }
+/* Pages that fly between Compare's views pass under it. */
+:root.page-flight::view-transition-group(ws-bar) { z-index: 1; }
 :root.ws-zoom::view-transition-old(ws-bar) { display: none; }
 :root.ws-zoom::view-transition-new(ws-bar) { animation: none; }
 .ws-bar-end { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
@@ -51,7 +53,7 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .ws-lens-switch button { min-width: 96px; }
 .ws-lens-switch button:disabled { opacity: 0.38; cursor: default; }
 .ws-lens-switch button:disabled:hover { color: inherit; }
-/* The draft compared against (AgainstPicker.tsx), on the stage: above the page in Compare, in Triage's heading. */
+/* The draft compared against (AgainstPicker.tsx) as a pill: above the page in Compare on a phone. */
 .ws-against { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 5px; border: 1px solid var(--line-2); border-radius: 99px; background: var(--card);
   color: var(--ink); font: 500 13px/1 var(--sans); white-space: nowrap; cursor: pointer;
   transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease); }
@@ -121,37 +123,44 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .review.editor.flown .editor-sheet { animation: none; }
 /* A view arrived at by zoom is marked `.flown` for as long as it is up (zoom.ts useFlown): what landed by flight
    doesn't play its own entrance under the flight, or again once it has landed. */
-.ws-table.flown :is(.tb-draft, .tb-gap), .ws-shelf.flown .shelf-project,
+.ws-table.flown .tb-draft:not(.wip, .next), .ws-table.flown:not(.opened) :is(.tb-draft, .tb-gap), .ws-shelf.flown :is(.shelf-head, .shelf-new-cell, .shelf-project),
 :is(.ws-table, .ws-shelf).flown .page-sheet .doc-p { animation: none !important; }
 
-/* ------------------------------------------------------------------ the Shelf: every project, a pile each */
+/* ------------------------------------------------------------------ the Shelf (Home): every project, a pile each */
 .ws-shelf { overflow-y: auto; padding: clamp(32px, 7vh, 72px) clamp(24px, 6vw, 96px) 96px; }
 .shelf-head { animation: rise var(--t) var(--ease) backwards; }
 .shelf-head h1 { margin: 0 0 12px; color: var(--ink); font: 400 clamp(34px, 4vw, 52px)/1.08 var(--serif); letter-spacing: -0.02em; }
 .shelf-head p { margin: 0; max-width: 540px; color: var(--dim); font-size: 15px; line-height: 1.6; }
 .shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--pile-w) + 44px), 1fr)); gap: 56px 32px; align-items: start; margin-top: 44px; }
 .shelf-grid.empty { --pile-w: 240px; grid-template-columns: minmax(0, 300px); }
-.shelf-project { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
-  text-align: left; cursor: pointer; animation: rise var(--t) var(--ease) calc(var(--i, 0) * 60ms + 80ms) backwards; }
-.shelf-project:focus-visible { outline: 2px solid var(--focus); outline-offset: 8px; border-radius: 6px; }
+.shelf-project { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; animation: rise var(--t) var(--ease) calc(var(--i, 0) * 60ms + 80ms) backwards; }
+/* What opens it lies under the pile, the name and the facts, which let the pointer through to it. */
+.shelf-open { position: absolute; inset: 0; padding: 0; border: 0; background: none; cursor: pointer; }
+.shelf-open ~ * { pointer-events: none; }
+.shelf-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 8px; border-radius: 6px; }
 /* Stepped to with the arrow keys (Shelf.tsx `data-keyed`), a project looks pointed at instead of ringed. */
-.shelf-grid[data-keyed] .shelf-project:focus-visible { outline: none; }
+.shelf-grid[data-keyed] .shelf-open:focus-visible { outline: none; }
 .shelf-pile { position: relative; display: block; width: var(--pile-w); margin: 14px 0 16px; transition: scale var(--t-move) var(--ease); }
-.shelf-project:is(:hover, [data-hover], :focus-visible) .shelf-pile { scale: 1.05; }
+.shelf-project:is(:hover, :has([data-hover], [aria-expanded="true"], .shelf-open:focus-visible, .draft-more:focus-visible)) .shelf-pile { scale: 1.05; }
 .shelf-sheet, .shelf-top { position: absolute; inset: 0; display: block; border-radius: 4px; background: #fff; transform-origin: 0 100%;
   transition: rotate var(--t-move) var(--ease), translate var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); }
 .shelf-sheet { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 1px 2px rgba(0, 0, 0, 0.05); rotate: calc(var(--n) * 2deg); translate: calc(var(--n) * 4px) calc(var(--n) * -2px); }
 /* The sheets under the second, hidden by it: no shadow of their own, so a long project's pile isn't darker beneath. */
 .shelf-sheet.buried { box-shadow: none; }
 .shelf-top { overflow: hidden; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 6px 24px rgb(var(--shade) / calc(0.1 * var(--shade-k))); }
-:is(.shelf-project:is(:hover, [data-hover]), .shelf-grid[data-keyed] .shelf-project:focus-visible) .shelf-sheet { rotate: calc(var(--n) * 3.6deg); translate: calc(var(--n) * 8px) calc(var(--n) * -3px); }
-:is(.shelf-project:is(:hover, [data-hover]), .shelf-grid[data-keyed] .shelf-project:focus-visible) .shelf-top { translate: 0 -5px; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 14px 36px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
+:is(.shelf-project:is(:hover, :has([data-hover], [aria-expanded="true"], .draft-more:focus-visible)), .shelf-grid[data-keyed] .shelf-project:has(.shelf-open:focus-visible)) .shelf-sheet { rotate: calc(var(--n) * 3.6deg); translate: calc(var(--n) * 8px) calc(var(--n) * -3px); }
+:is(.shelf-project:is(:hover, :has([data-hover], [aria-expanded="true"], .draft-more:focus-visible)), .shelf-grid[data-keyed] .shelf-project:has(.shelf-open:focus-visible)) :is(.shelf-top, .shelf-over) { translate: 0 -5px; }
+:is(.shelf-project:is(:hover, :has([data-hover], [aria-expanded="true"], .draft-more:focus-visible)), .shelf-grid[data-keyed] .shelf-project:has(.shelf-open:focus-visible)) .shelf-top { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 14px 36px rgb(var(--shade) / calc(0.16 * var(--shade-k))); }
 .shelf-top .page-sheet .doc-p { animation: none; }
 /* Pages drawn inside buttons keep the document's own alignment. */
 .shelf-top, .tb-page { text-align: left; }
 .shelf-writing, .tb-wip-tag { position: absolute; left: 8px; bottom: 8px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px;
   background: #f3e2b8; color: #6b4505; font: 500 11.5px/1.4 var(--sans); box-shadow: 0 0 0 1px rgba(192, 138, 30, 0.35); }
 .shelf-name { max-width: 100%; color: var(--ink); font: 400 21px/1.2 var(--serif); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+/* Typed over, from its "…". */
+.shelf-name.renaming { position: relative; pointer-events: auto; }
+/* What its "…" lies in: over the top page, lifting with it. */
+.shelf-over { position: absolute; inset: 0; transition: translate var(--t-move) var(--ease); }
 .shelf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .shelf-due, .tb-facts-due { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); }
 .shelf-due::before, .tb-facts-due::before, .tb-gap-due { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--badge); }
@@ -165,6 +174,114 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .shelf-new svg, .tb-slot svg { margin-bottom: 6px; color: var(--menu-icon); }
 .shelf-new b, .tb-slot b { color: var(--ink); font: 400 17px/1.2 var(--serif); }
 .shelf-sample { margin-left: -6px; }
+
+/* ------------------------------------------------------------------ New Project (NewProject.tsx): a place for each draft */
+/* Held files bring this page up over Home as a veil, which turns into the page itself when they are let go: the ground
+   closes, the words change, the places stay. Both are in the one cell of the shell. */
+.ws > :is(.ws-shelf, .ws-new) { grid-column: 1; }
+.ws-new { grid-row: 2 / -1; position: relative; z-index: 5; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: clamp(24px, 4vh, 44px);
+  --np-pad: clamp(16px, 4vw, 64px); padding: clamp(28px, 6vh, 64px) var(--np-pad) 48px; overflow: hidden auto; background: var(--canvas); transition: background-color var(--t-move) var(--ease), backdrop-filter var(--t-move) var(--ease); }
+.ws-new.over-home { background: color-mix(in srgb, var(--canvas) 88%, transparent); backdrop-filter: blur(6px); pointer-events: none; animation: fade var(--t-out) var(--ease) backwards; }
+.ws-new.leaving { opacity: 0; transition: opacity var(--t-out) var(--ease); }
+/* What the page says, and what it asks while files are held: one over the other, crossing. */
+.np-head { flex: none; display: grid; justify-items: center; text-align: center; }
+.np-head > div { grid-area: 1 / 1; transition: opacity var(--t-page) var(--ease), translate var(--t-page) var(--ease); }
+.np-head > div[aria-hidden="true"] { opacity: 0; translate: 0 6px; pointer-events: none; }
+.np-head > .np-ask[aria-hidden="true"] { translate: 0 -6px; }
+.np-head :is(h1, h2) { margin: 0 0 10px; color: var(--ink); font: 400 clamp(32px, 3.4vw, 46px)/1.1 var(--serif); letter-spacing: -0.02em; }
+.np-head p { margin: 0; color: var(--dim); font-size: 15px; line-height: 1.6; text-wrap: balance; }
+
+.np-room { flex: none; align-self: stretch; margin-inline: calc(-1 * var(--np-pad)); container-type: inline-size; }
+/* One row the window's width, of pages of one size however many there are: longer than the window, it scrolls sideways with
+   its ends fading out, as the Table's does. The plus hangs off the end, so the places are what is centred; there is room for
+   it kept on both sides. The room over the pages is for what stands out of them (np-clear). */
+.np-row { --np-gap: 52px; --np-add: 44px; --np-end: max(var(--np-pad), var(--np-gap) + var(--np-add) + 24px);
+  --np-w: clamp(150px, min(38vh, (100cqw - 2 * var(--np-end) - var(--np-gap)) / 2), 440px); --np-h: calc(var(--np-w) * 22 / 17);
+  position: relative; display: flex; justify-content: safe center; margin-top: -20px; padding: 20px var(--np-end) 4px;
+  overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.np-place:not(.closing) + .np-place:not(.closing) { margin-left: var(--np-gap); }
+.np-room.more-start .np-row { mask-image: linear-gradient(to right, transparent, #000 64px); }
+.np-room.more-end .np-row { mask-image: linear-gradient(to left, transparent, #000 64px); }
+.np-room.more-start.more-end .np-row { mask-image: linear-gradient(to right, transparent, #000 64px, #000 calc(100% - 64px), transparent); }
+.np-place { flex: none; position: relative; width: var(--np-w); min-width: 0; text-align: center; transform-origin: 0 0; transition: translate var(--t-move) var(--ease); }
+/* As tall as a US Letter page, and so is what is on it: a narrower page (A4) stands in the middle, a wide one at the foot. */
+.np-stand { position: relative; display: flex; align-items: flex-end; justify-content: center; height: var(--np-h); margin-bottom: 14px; transition: scale var(--t-page) var(--ease); }
+/* A page with a draft can be carried to another place: it comes up a little (NewProject.tsx LIFT) and follows the pointer, and
+   the others make room. Let go, they have all changed places at once (`data-moving`) and it glides the rest of the way. */
+.np-place.filled .np-page { cursor: grab; user-select: none; -webkit-touch-callout: none; }
+.np-place.lifted { z-index: 3; transition: none; }
+.np-place.lifted .np-stand { scale: 1.03; }
+.np-place.lifted .np-page { cursor: grabbing; }
+.np-row.dragging :is(.np-swap, .np-clear) { opacity: 0; pointer-events: none; }
+.np-row[data-moving] :is(.np-place, .np-stand, .np-leaf, .np-page) { transition: none; }
+.np-page > .there, .np-page > .there .doc-p { animation: none; }
+.np-leaf { position: relative; border-radius: 5px; transition: aspect-ratio var(--t-move) var(--ease), width var(--t-move) var(--ease); }
+.np-page { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; border-radius: 5px; background: var(--slot-bg); cursor: pointer;
+  transition: background-color var(--t-move) var(--ease), box-shadow var(--t-move) var(--ease); animation: np-ground var(--np-draw) var(--ease) var(--np-wait) backwards; }
+.np-page:focus-within:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; }
+.np-place.filled .np-page { background: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 6px 24px rgb(var(--shade) / calc(0.1 * var(--shade-k))); }
+/* The border draws itself clockwise from the top left as it comes up, one place after another: a mask over the dashes is
+   what is drawn. An added place goes back the way it came. */
+.np-place { --np-draw: 900ms; --np-wait: calc(var(--i, 0) * 160ms + 60ms); }
+.np-place.added { --np-draw: 600ms; --np-wait: 0ms; }
+.np-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; animation: fade var(--np-draw) var(--ease) var(--np-wait) backwards; }
+.np-line rect { x: 0.75px; y: 0.75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px); rx: 4.5px; fill: none; }
+.np-dash { stroke: var(--slot-line-hover); stroke-width: 1.5px; stroke-dasharray: 6 5; transition: stroke var(--t-move) var(--ease); }
+.np-place:not(.filled) .np-page:hover .np-dash { stroke: var(--ink-2); }
+.np-draw { stroke: #fff; stroke-width: 6px; stroke-dasharray: 1 2; animation: np-draw var(--np-draw) var(--ease) var(--np-wait) backwards; }
+@keyframes np-draw { from { stroke-dashoffset: 1; } }
+@keyframes np-undraw { to { stroke-dashoffset: 1; } }
+@keyframes np-ground { from { background-color: transparent; } }
+@keyframes np-gone { to { opacity: 0; } }
+/* The icon is in the page's middle, with the words under it, so it stays put as they go (files held). */
+.np-cta { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-2); font: 500 13.5px/1.4 var(--sans); text-align: center;
+  transition: opacity var(--t-page) var(--ease); animation: fade var(--t-page) var(--ease) calc(var(--np-wait) + 320ms) backwards; }
+.np-cta svg { color: var(--menu-icon); transition: color var(--t-move) var(--ease); }
+.np-cta > span { position: absolute; top: calc(50% + 22px); inset-inline: 12px; transition: opacity var(--t-page) var(--ease); }
+.np-sheet { position: absolute; inset: 0; overflow: hidden; border-radius: 5px; background: #fff; text-align: left; animation: fade var(--t-page) var(--ease) backwards; }
+.np-name { display: block; color: var(--ink); font: 400 20px/1.2 var(--serif); letter-spacing: -0.01em; animation: fade var(--t) var(--ease) var(--np-wait) backwards; }
+/* Two lines, as what tells one file from the next is often the end of its name. */
+.np-file { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 1.45em; margin-top: 4px; overflow: hidden; color: var(--dim); font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+/* The "…" of a page's (draft-more), dark in both themes, with its middle on the page's top right corner. */
+.icon-btn.np-clear { position: absolute; top: 0; right: 0; z-index: 1; width: 28px; height: 28px; translate: 50% -50%; border: 1px solid var(--tip-line); border-radius: 50%; background: var(--tip-bg); color: var(--pal-cream); box-shadow: var(--shadow-sm); }
+.np-place.added .np-clear { animation: fade var(--t-page) var(--ease) calc(var(--np-wait) + 320ms) backwards; }
+.icon-btn.np-clear:hover { background: color-mix(in srgb, var(--pal-cream) 16%, var(--tip-bg)); }
+/* Between a page and the one before it, level with their middles. */
+.np-swap { position: absolute; top: calc(var(--np-h) / 2 - 15px); left: calc(var(--np-gap) / -2 - 15px); transition: opacity var(--t-page) var(--ease); }
+.np-swap:disabled { opacity: 0.35; pointer-events: none; }
+/* The plus, beside the last place and level with its middle. Pressed, a copy of it (np-ghost) is left in the middle of the
+   place that draws in round it, and fades. */
+.np-more { flex: none; display: flex; align-items: center; width: 0; height: var(--np-h); }
+.np-more > .np-add { flex: none; margin-left: var(--np-gap); }
+.np-add, .np-ghost { display: grid; place-items: center; width: var(--np-add, 44px); height: var(--np-add, 44px); padding: 0; border: 1px solid var(--line-2); border-radius: 50%; background: var(--card); color: var(--ink); }
+.np-add { cursor: pointer; box-shadow: var(--shadow-sm); transition: opacity var(--t-page) var(--ease), background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.np-add:hover { border-color: var(--faint); background: var(--surface); }
+.np-add:active { scale: 0.94; }
+.np-add:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.np-add.away { visibility: hidden; opacity: 0; transition: none; }
+.np-ghost { position: absolute; top: calc(var(--np-h) / 2 - var(--np-add) / 2); left: calc(50% - var(--np-add) / 2); pointer-events: none; animation: np-gone var(--t-page) var(--ease) 60ms both; }
+.np-place.lifted.filled .np-page { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 18px 48px rgb(var(--shade) / calc(0.22 * var(--shade-k))); }
+.np-place.closing { position: absolute; pointer-events: none; }
+.np-place.closing .np-draw { animation: np-undraw 420ms var(--ease) both; }
+.np-place.closing .np-line { animation: np-gone 420ms var(--ease) both; }
+.np-place.closing :is(.np-page) { background: transparent; }
+.np-place.closing :is(.np-cta, .np-name, .np-swap, .np-clear) { animation: np-gone var(--t-out) var(--ease) both; }
+.np-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; transition: opacity var(--t-page) var(--ease), translate var(--t-page) var(--ease); }
+/* The button's words changing (NewProject.tsx Says): centred, so the two cross in the middle as the button changes width. */
+.np-says { position: relative; display: inline-flex; justify-content: center; white-space: nowrap; }
+.np-said { position: absolute; left: 50%; translate: -50% 0; animation: np-said var(--t-page) var(--ease) both; }
+.np-saying { animation: np-saying var(--t-page) var(--ease) 80ms backwards; }
+@keyframes np-said { to { opacity: 0; transform: translateY(-9px); filter: blur(3px); } }
+@keyframes np-saying { from { opacity: 0; transform: translateY(9px); filter: blur(3px); } }
+@media (prefers-reduced-motion: reduce) { .np-said { display: none; } }
+/* Files held: only the places and their icons, and those still empty breathe. */
+.ws-new.held :is(.np-cta > span, .np-swap, .np-clear, .np-add) { opacity: 0; }
+.ws-new.held .np-foot { opacity: 0; translate: 0 8px; }
+.ws-new.held .np-place:not(.filled) .np-page { background: color-mix(in srgb, var(--tag-sage) 16%, var(--canvas)); }
+.ws-new.held .np-place:not(.filled) .np-dash { stroke: var(--sage-ink, var(--ink)); }
+.ws-new.held .np-cta svg { color: var(--sage-ink, var(--ink)); }
+.ws-new.held .np-place:not(.filled) .np-leaf { animation: np-wait var(--t-breathe) var(--ease) 1s infinite; }
+@keyframes np-wait { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--tag-sage) 28%, transparent); } }
 
 /* ------------------------------------------------------------------ the Table: one project, its drafts in a row */
 /* Two pages with the Crown Fold between them (useScrollGate): the drafts are the first screen, all of it, and the
@@ -197,6 +314,26 @@ button.ws-crumb:focus-visible { outline: 2px solid var(--focus); outline-offset:
 .tb-row > :first-child { margin-left: auto; }
 .tb-row > :last-child { margin-right: auto; }
 .tb-draft { flex: none; display: flex; flex-direction: column; animation: tb-page-in var(--t) var(--ease) calc(var(--i, 0) * 70ms + 60ms) backwards; }
+/* A draft being written and the next one's slot are no pages of the pile, so they don't fly with the others: they fade in,
+   growing and coming clear where they stand, left to right, 150ms apart (`--k`), as the project opens and as the fold
+   comes back from the Record. The first starts as the first page sets off (`--wait`) and the last is there as the last
+   page lands (owner, 2026-12-23): `--span` is the pages' whole flight, their stagger (zoom.ts, Pile.tsx) and one page's
+   time; change one, change both. They go the same way, all at once. */
+.tb-draft:is(.wip, .next) { --wait: 60ms; --span: calc((var(--i) - 1) * 70ms + var(--t)); --back: calc(min((var(--i) - 1) * 35ms, 240ms) + var(--t-flight));
+  animation: tb-aside-in max(200ms, var(--span) - var(--last) * 150ms) var(--ease) calc(var(--wait) + var(--k) * 150ms) backwards;
+  transition: opacity var(--ease), filter var(--ease), scale var(--ease);
+  transition-duration: max(200ms, var(--back) - var(--last) * 150ms); transition-delay: calc(var(--fly-wait, 0ms) + var(--k) * 150ms); }
+.ws-table.opened .tb-draft:is(.wip, .next) { --wait: 0ms; --span: calc(min((var(--i) - 1) * 35ms, 210ms) + 350ms); }
+/* What is around the pages as a project opens (its heading, the captions, the lines between) waits, then comes in as the chooser's
+   side does (.choose-main), so Home is seen going behind the pages first, as the Table is behind a draft (owner, 2026-12-23). */
+.ws-table.opened :is(.tb-head, .tb-gap, .tb-draft:not(.wip, .next) > .tb-caption) { --from: 0.95; --haze: blur(8px);
+  animation: fade var(--t-popup) var(--ease) 120ms backwards, choose-in var(--t-move) var(--ease) 120ms backwards; }
+.lite .ws-table.opened :is(.tb-head, .tb-gap, .tb-draft:not(.wip, .next) > .tb-caption) { --haze: none; }
+@media (prefers-reduced-motion: reduce) { .tb-draft:is(.wip, .next) { animation: none; transition: none; } }
+.tb-row[data-bare] .tb-draft:is(.wip, .next) { opacity: 0; filter: blur(var(--zoom-blur, 24px)); scale: 0.9; transition-duration: var(--t-page); transition-delay: 0ms; }
+/* The label under one goes with it. */
+.tb-row .tb-draft.wip .tb-label { opacity: 1; filter: none; scale: none; transition: none; }
+@keyframes tb-aside-in { from { opacity: 0; scale: 0.9; filter: blur(var(--zoom-blur, 24px)); } }
 @keyframes tb-page-in { from { opacity: 0; translate: 0 14px; scale: 1.03; } }
 .tb-page { position: relative; display: block; height: var(--tb-h); padding: 0; border: 0; border-radius: 4px; background: #fff; overflow: hidden; cursor: pointer;
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 22%, #fff), 0 8px 28px rgb(var(--shade) / calc(0.09 * var(--shade-k)));
@@ -220,6 +357,37 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tb-milestone { align-self: flex-start; max-width: 100%; padding: 1px 8px; border-radius: 99px; background: var(--pill-bg, var(--surface-2)); color: var(--pill-fg, var(--ink-2)); font-size: 11.5px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-draft.latest .tb-page { box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, #fff), 0 12px 40px rgb(var(--shade) / calc(0.14 * var(--shade-k))); }
+
+/* The "…" at the top right of a draft's page (DraftActions.tsx), a circle in the tips' dark brown in both modes: on the row it comes up with the pointer on the page (or the
+   focus), and the page stays lifted while it, or its menu, is in use. What it lies in is the page's size and lifts as the
+   page does, so it keeps to the page's corner. */
+.tb-draft { position: relative; }
+.tb-over { position: absolute; left: 0; top: 0; width: 100%; height: var(--tb-h); pointer-events: none;
+  transition: translate var(--t-move) var(--ease), scale var(--t-move) var(--ease); }
+.tb-draft:has(.draft-more:is(:hover, :focus-visible, [aria-expanded="true"])) > button.tb-page,
+.tb-draft:has(> button.tb-page:is(:hover, [data-hover], :focus-visible), .draft-more:is(:hover, :focus-visible, [aria-expanded="true"])) > .tb-over { translate: 0 -6px; scale: 1.05; }
+.icon-btn.draft-more { position: absolute; right: 10px; top: 10px; border: 1px solid var(--tip-line); border-radius: 50%; background: var(--tip-bg); color: var(--pal-cream); box-shadow: var(--shadow-sm); }
+.icon-btn.draft-more:is(:hover, [data-hover], [aria-expanded="true"]) { background: color-mix(in srgb, var(--pal-cream) 16%, var(--tip-bg)); }
+.draft-more:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:is(.tb-over, .shelf-over) > .draft-more { visibility: hidden; opacity: 0; pointer-events: auto;
+  transition: opacity var(--t-fast) var(--ease), visibility var(--t-fast), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+/* Visible at once (only its fade takes time), so Tab from the page always reaches it. */
+.tb-draft:has(> button.tb-page:is(:hover, [data-hover], :focus-visible)) .draft-more,
+.shelf-project:is(:hover, :has([data-hover], .shelf-open:focus-visible)) .draft-more,
+:is(.tb-over, .shelf-over) > .draft-more:is(:hover, :focus-visible, [aria-expanded="true"]) { visibility: visible; opacity: 1; transition-property: opacity, background-color, color, scale; }
+.tb-row[data-away] .draft-more { visibility: hidden; opacity: 0; transition: none; }
+.draft-acts { min-width: 232px; transform-origin: top right; }
+.draft-acts-more { flex: none; color: var(--dim); }
+.draft-projects { transform-origin: top center; max-width: min(320px, calc(100vw - 16px)); max-height: min(360px, calc(100vh - 16px)); }
+.draft-projects .select-menu-head { max-width: 240px; }
+.draft-projects .select-option-text { overflow-wrap: anywhere; }
+.draft-projects .select-option-meta { white-space: nowrap; }
+/* Deleted (depart.ts): a copy of it on its way out, over the others as they shift into its place. */
+/* Twice, to outweigh what it was laid out by. */
+.departing.departing { position: fixed; left: 0; top: 0; z-index: 3; margin: 0; pointer-events: none; }
+.departing, .departing * { animation: none !important; transition: none !important; }
+/* Its name typed over, from that menu: whole, not cut short. */
+.tb-name-text.renaming { overflow: visible; white-space: normal; overflow-wrap: anywhere; }
 
 /* A gap: the round's ribbons, as tall as the pages they join, and its figures under them. */
 .tb-gap { flex: none; position: relative; display: flex; flex-direction: column; gap: 12px; width: var(--tb-gap); animation: fade var(--t) var(--ease) 240ms backwards; }
@@ -371,13 +539,15 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .rc-name button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
 /* Not yet read: a dot in the margin, and the draft's number in ink. */
 .rc-name.unread::before { content: ""; position: absolute; left: -14px; top: 0.8em; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--ink); }
-/* The document's own words are in its serif, what changed in ink and the rest grey; ours about it are in the sans. */
+/* The document's own words are in its serif, what changed marked as in Compare (ins and del, app.css) and the rest grey;
+   ours about it are in the sans. */
 .rc-words { min-width: 0; font-family: var(--serif); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; text-wrap: pretty; }
 .rc-when { display: none; font: 12.5px/1.6 var(--sans); }
 .rc-edit { display: block; max-width: 76ch; }
 .rc-edit + .rc-edit { margin-top: 8px; }
-.rc-edit b { color: var(--ink); font-weight: 400; }
+.rc-edit :is(ins, del) { padding-inline: 1px; }
 .rc-instead { display: block; font: 13.5px/1.6 var(--sans); }
+.rc-instead.moved { color: var(--t-purple-fg); }
 .rc-edit + .rc-instead { margin-top: 6px; }
 .rc-drafts { display: flex; flex-wrap: wrap; align-content: flex-start; margin: -3px 0 0 -8px; }
 .rc-drafts button { min-width: 28px; height: 28px; padding: 0 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--dim); font: 13.5px/1 var(--sans); font-variant-numeric: tabular-nums; cursor: pointer;
@@ -414,13 +584,59 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 /* The stage keeps the review's own layout (app.css): the panel, then the drafts. Less clear room above the page than
    Review had alone: the bar already frames it. */
 .ws-stage .review { --desk-top: 60px; --desk-bottom: 56px; }
-/* The same in Read, Compare and Write (the height Compare's picker needs), so the page doesn't move between them. */
+/* The same in Read, Compare and Write, so the page doesn't move between them. */
 .ws-stage .editor-desk { padding-top: var(--desk-top); }
-/* Compare's draft compared against floats over the top of the drafts, in the clear room above the page, and stays there
-   as the page scrolls under it (owner, 2026-12-18: off the bar, onto the page).
-   Centred on the page: half the page desk's 10px scrollbar gutter (tokens.css) left of the drafts' middle. */
-.docs-against { position: absolute; top: 14px; left: calc(50% - 5px - var(--rail-pad, 0px) / 2); z-index: 4; translate: -50% 0; display: flex; }
-.docs-against .ws-against { box-shadow: var(--shadow-float); }
+/* Compare's draft compared against is a thumbnail to the left of the page, level with its top, and stays there as the page
+   scrolls (owner, 2026-12-23); its name is under it. As wide as the room beside the page (--page-left, Pages.tsx; never
+   less than Comments.tsx's ASIDE) lets it be, up to 136px. */
+.docs-against { --thumb-w: clamp(84px, calc(var(--page-left, 0px) - 40px), 136px);
+  position: absolute; top: var(--desk-top); left: calc(var(--page-left, 0px) - 24px - var(--thumb-w)); z-index: 2; width: var(--thumb-w);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+/* It comes out from under the page as Compare opens, once the page is there, and goes back under it as another lens is
+   gone to (owner, 2026-12-23). From a clause on the Record it flies in from the pile instead (`.lands`). It lies over the page's desk, so it is cut off at the page's edge, where the page would
+   cover it. In place of the one before it, when another draft is picked, it fades in; made small from side by side, it
+   lands there (pageFlight.ts). */
+.docs-against:not(.over) { clip-path: inset(-60px -24px -60px -60px); --tucked: calc(var(--thumb-w) + 32px) 0; }
+.docs-against.comes > * { animation: against-out var(--t) var(--ease) 120ms backwards; }
+.review.flown .docs-against.comes > * { animation-delay: calc(var(--t-flight) - 80ms); }
+.docs-against.lands > .against-name { animation: rise var(--t-panel) var(--ease) calc(var(--t-flight) - 80ms) backwards; }
+.review.quiet:not(.flown) .docs-against:not(.comes, .over) > * { animation: fade var(--t-panel) var(--ease) backwards; }
+.review.leaving .docs-against:not(.over) > * { animation: against-in var(--t-page) var(--ease-back) forwards; }
+@keyframes against-out { from { translate: var(--tucked); } }
+@keyframes against-in { to { translate: var(--tucked); } }
+.against-thumb { position: relative; display: block; width: 100%; padding: 0; border: 0; border-radius: 4px; overflow: hidden; background: var(--card);
+  box-shadow: 0 0 0 1px var(--line), var(--shadow); cursor: pointer;
+  transition: translate var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+/* A window the size of one page on the draft's pages, which AgainstPicker.tsx moves with the draft beside it. The desk shows
+   between them; nothing in it plays an entrance or takes the pointer, and the paragraph numbers are left out. */
+.against-view { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; text-align: left; background: color-mix(in srgb, var(--ink) 14%, var(--card)); }
+.against-roll { position: relative; will-change: translate; }
+.against-roll .paged { gap: 3px; }
+.against-roll .doc-page { border-radius: 0; box-shadow: none; }
+.against-roll .doc-num { display: none; }
+.against-roll :is(.page-slot, .doc-page *, .doc-page .doc-p.changed::before) { animation: none !important; }
+.against-thumb:hover { translate: 0 -3px; scale: 1.03; }
+.against-thumb:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+/* Its number and name, as under a page on the Table (.tb-name): another draft is picked from them. A little
+   wider than the thumbnail if the name needs it; the chevron comes up with the pointer. */
+.against-name { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: fit-content; max-width: calc(100% + 26px); margin-left: -8px; padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: none;
+  font: 400 13.5px/1.4 var(--sans); text-align: left; cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+.against-name .tb-name { max-width: 100%; }
+.against-name svg { flex: none; margin-left: -5px; color: var(--dim); opacity: 0; transition: rotate var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); }
+.against-name:is(:hover, :focus-visible, .on) svg { opacity: 1; }
+.against-name.on svg { rotate: 180deg; }
+.against-name:is(:hover:not(:disabled), .on) { background: var(--surface-2); }
+.against-name:disabled { cursor: default; }
+.against-name:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* Side by side, it is over the draft's first page and scrolls with it... */
+.against-head { position: absolute; top: 0; right: 12px; z-index: 1; display: flex; align-items: center; width: var(--page-w); height: var(--desk-top); }
+/* ...and the button that makes the draft small again stays at its top right, a dark circle as the "…" on the Table is
+   (.draft-more), there while the pointer is on the draft. Sticking is measured from inside the desk's padding. */
+.against-tools { position: sticky; top: calc(-1 * var(--desk-top)); z-index: 3; display: flex; justify-content: flex-end; height: 0; padding-right: 24px; pointer-events: none; }
+.against-tools > .icon-btn.against-collapse { position: relative; right: auto; top: 12px; flex: none; opacity: 0; pointer-events: auto;
+  transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), scale var(--t-fast) var(--ease); }
+.doc-pane:hover > .doc-desk > .against-tools > .against-collapse, .against-tools > .against-collapse:focus-visible { opacity: 1; }
+@media (max-width: 1000px) { .against-tools > .icon-btn.against-collapse { opacity: 1; } }
 .ws-stage .changes-panel { padding-block: 20px 16px; }
 @media (max-width: 1000px) {
   .ws > .screen.project-screen.ws-stage { position: relative; bottom: auto; min-height: 0; overflow-y: auto; }
@@ -454,7 +670,7 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .gap-tip-due::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--badge); }
 
 @media (prefers-reduced-motion: reduce) {
-  .tb-band, .tb-draft, .tb-gap, .shelf-project, .ws-crumb-item { animation: none; }
+  .tb-band, .tb-draft, .tb-gap, .shelf-project, .ws-crumb-item, .ws-new *, .ws-new.over-home { animation: none !important; }
 }
 
 /* ------------------------------------------------------------------ Combine Markups in the shell
@@ -463,13 +679,13 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .ws .merge-page .merge-back { display: none; }
 
 /* ------------------------------------------------------------------ the Triage lens (TriageView): a deck of changes
-   Three columns: Fine on the left, the deck in the middle with the draft's name over it and the progress under it,
+   Three columns, the outer two up to the width of Compare's panel: Fine on the left, the deck in the middle with the draft's name over it and the progress under it,
    Flagged on the right. The top card is set in the draft's own font on a sheet tinted from the canvas, with the next
    two whole under it (so nothing pops in as it goes). Dragged, it trails the pointer and tilts; the side it heads for
    lights up with its name and icon once it is far enough, and it drops into that column. The edges of the space fade
    into the canvas, so a card carried past them fades out rather than being cut off. */
 .ws-stage .review.triage { --tri-fade: 56px; --tri-strip: 380px; }
-.tri-layout { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(190px, 260px) minmax(0, 1fr) minmax(190px, 260px);
+.tri-layout { position: relative; flex: 1; min-height: 0; display: grid; --tri-col: minmax(190px, clamp(260px, 20vw, 350px)); grid-template-columns: var(--tri-col) minmax(0, 1fr) var(--tri-col);
   grid-template-rows: minmax(0, 1fr); grid-template-areas: "fine center flag"; column-gap: clamp(16px, 3vw, 40px);
   padding: 20px var(--tri-fade) 16px; margin-inline: -24px; overflow: hidden; }
 /* The fades: the canvas at the edge, clear a little way in, over everything (a carried card too). */
@@ -484,9 +700,6 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tri-page.flown, .tri-page .page-sheet .doc-p { animation: none; }
 .tri-head { flex: none; width: min(var(--tri-strip, 380px), 100%); text-align: center; padding: 4px 0 0; animation: rise var(--t-page) var(--ease) backwards; }
 .tri-title { margin: 0; color: var(--ink); font: 400 clamp(24px, 2.4vw, 32px)/1.15 var(--serif); letter-spacing: -0.015em; overflow-wrap: anywhere; }
-.tri-sub { margin: 6px 0 0; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
-/* With the draft compared against in place of "Compared with": the pill, then the count. */
-.tri-sub-against { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 10px; margin-top: 10px; }
 /* Every card sorted: the tick over the name and "Read the flagged changes" under it open their height (app.css .fold)
    as the deck's space closes. The tick grows in with a little overshoot; neither slides sideways. */
 .tri-head { --fold-gap: 0px; }
@@ -519,8 +732,8 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tri-col-empty { margin: 0; padding: 4px 4px 0; color: var(--faint); font-size: 12.5px; line-height: 1.5; }
 /* The line goes as the first card comes in: it folds shut, fading without sliding sideways. */
 .tri-col-empty-fold.out > .fold-inner { translate: none; }
-/* Each column's list is Compare's list of changes (the same row), on the same surface. Empty, its surface closes
-   (app.css .side-list.empty). */
+/* Each column's list is Compare's list of changes, the card sorted last unfolded (SectionList.tsx DiffRow, ChangeEntries), with no ground (app.css
+   .sec-list). */
 .tri-list { min-height: 0; overflow-y: auto; scrollbar-width: none; }
 /* A card coming in opens its row's height (and its share of the gap) first, so the rows under it slide down and the
    column grows rather than jumping; the row slides in as it opens, as Compare's rows do. */
@@ -540,14 +753,18 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tri-list > li.carried { opacity: 0.35; }
 .tri-row { position: relative; cursor: grab; touch-action: pan-y; user-select: none; }
 .tri-row:active { cursor: grabbing; }
-.tri-row .change-row { cursor: inherit; }
-.tri-row-note { margin: -6px 0 2px; padding: 0 12px 8px 34px; color: var(--ink-2); font-size: 12.5px; font-style: italic; line-height: 1.45; overflow-wrap: anywhere; }
-/* Back on the deck, or across: the keyboard's way to what dragging does. Over the row's corner, on hover. */
-.tri-item-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-2);
+.tri-row :is(.sec-row, .sec-change) { cursor: inherit; }
+/* Our position, in line with the wording it answers. */
+.tri-row-note { margin: -8px 0 0; padding: 0 0 12px 24px; color: var(--ink-2); font-size: 12.5px; font-style: italic; line-height: 1.45; overflow-wrap: anywhere; }
+/* Back on the deck, or across: the keyboard's way to what dragging does. At the end of the line on hover, where the
+   bars were; the numbers stand before them. Not by asking whether the screen can hover, which a touchscreen PC gets
+   wrong: they are always there where the columns are under the deck (below, 1000px and under). */
+.tri-item-acts { position: absolute; top: 4px; right: 0; display: flex; gap: 2px;
   opacity: 0; transition: opacity var(--t-fast) var(--ease); }
 .tri-row:is(:hover, :focus-within) .tri-item-acts { opacity: 1; }
+.tri-row:is(:hover, :focus-within) .sec-counts { padding-right: 58px; opacity: 1; }
+.tri-row:focus-within .sec-bars { opacity: 0; }
 .tri-item-acts .icon-btn { width: 24px; height: 24px; }
-@media (hover: none) { .tri-item-acts { opacity: 1; } }
 
 /* The middle: the draft's name, the deck, and the progress under it, together in the middle of the space. The name
    and the progress are the same width, one over the deck and one under it. */
@@ -646,25 +863,7 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 .tri-ghost { position: fixed; z-index: 60; width: 260px; margin: 0; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2), var(--shadow-lg); rotate: -2deg;
   pointer-events: none; animation: settle var(--t-popup) var(--ease) backwards; }
 .tri-ghost.changes-list > li { animation: none; }
-.tri-ghost .change-row { background: var(--card); opacity: 1; }
-
-/* A card in a column, brought up beside it while its row is hovered (TriageView Peek): the whole card, toward the
-   deck, a set distance from the column and level with the row; it glides from row to row. Only to look at. */
-.tri-card.tri-peek { position: fixed; z-index: 50; min-height: 0; max-height: calc(100vh - 32px); overflow: hidden; translate: none; scale: 1;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tan) 30%, var(--card)), 0 22px 56px rgb(var(--shade) / calc(0.2 * var(--shade-k))); pointer-events: none;
-  transition: top var(--t-fast) var(--ease), left var(--t-fast) var(--ease); animation: settle var(--t-popup) var(--ease) backwards; }
-/* It comes and goes as a pop-up does (components.css settle): in from a little large, out shrinking back as it fades,
-   from the column's side, level with the row (TriageView sets the origin). */
-.tri-card.tri-peek.leaving { animation: settle-back var(--t-popup) var(--ease) reverse forwards; }
-.tri-peek .tri-context { display: none; }
-/* Its title looks the size of its paragraph (owner, 2026-12-22): Libre Baskerville is drawn large for its size, so it
-   is set at 0.88 of it. The deck's cards keep the large one. */
-.tri-peek .tri-card-title { font-size: calc(var(--doc-size) * 0.88); line-height: 1.35; letter-spacing: 0; }
-/* Compare's, for a section with several changes: a paragraph each, a hairline between, with more room than one has. */
-.tri-peek .tri-text.several { gap: 12px; max-height: 64vh; }
-.tri-text.several > .tri-para + .tri-para { padding-top: 12px; border-top: 1px solid var(--line); }
-.tri-peek-more { margin: 0; color: var(--dim); font-size: 13px; }
-.tri-peek-note { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 13px; font-style: italic; line-height: 1.5; overflow-wrap: anywhere; }
+.tri-ghost.changes-list.sec-list { padding: 2px 12px; border-radius: 12px; background: var(--card); }
 
 /* Everything sorted. */
 .tri-done { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 440px; text-align: center; animation: rise var(--t-page) var(--ease) backwards; }
@@ -683,6 +882,9 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
   .tri-deck-area { flex: none; }
   .tri-col { padding-top: 0; }
   .tri-list { overflow: visible; }
+  .tri-item-acts { opacity: 1; }
+  .tri-row .sec-row { padding-right: 58px; }
+  .tri-row:is(:hover, :focus-within) .sec-counts { padding-right: 0; }
   .tri-edge { display: flex; }
   .tri-card { padding: 20px 18px 16px; min-height: 300px; }
   .tri-btn { min-width: 0; }
@@ -766,20 +968,35 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 /* Between the Table and the chooser the page moves like an iPhone app opening and closing (owner, 2026-12-18): a
    critically damped spring, quick off the mark and a long settle, in place of --ease. zoom.ts `appCurve` is the same
    curve for what scripts move with it (the Table's row); change one, change both. So it does from the Record into Compare or Read. */
-:root.ws-zoom.ws-zoom-app::view-transition-group(*) { animation-timing-function: linear(0, 0.0139, 0.0495, 0.0994, 0.1582, 0.2216, 0.2867, 0.3512, 0.4137, 0.473, 0.5287, 0.5803, 0.6277, 0.6709, 0.71, 0.7453, 0.7769, 0.8052, 0.8303, 0.8525, 0.8722, 0.8896, 0.9048, 0.9182, 0.93, 0.9402, 0.9492, 0.957, 0.9638, 0.9697, 0.9748, 0.9793, 0.9831, 0.9865, 0.9894, 0.9918, 0.994, 0.9958, 0.9974, 0.9988, 1); }
+:root { --app-curve: linear(0, 0.0139, 0.0495, 0.0994, 0.1582, 0.2216, 0.2867, 0.3512, 0.4137, 0.473, 0.5287, 0.5803, 0.6277, 0.6709, 0.71, 0.7453, 0.7769, 0.8052, 0.8303, 0.8525, 0.8722, 0.8896, 0.9048, 0.9182, 0.93, 0.9402, 0.9492, 0.957, 0.9638, 0.9697, 0.9748, 0.9793, 0.9831, 0.9865, 0.9894, 0.9918, 0.994, 0.9958, 0.9974, 0.9988, 1); }
+:root.ws-zoom.ws-zoom-app::view-transition-group(*) { animation-timing-function: var(--app-curve); }
 /* Opening a project, its pages spread from the pile into the Table's row, and closing it they gather back
    (owner, 2026-12-18): on --ease, quicker than the usual flight, 350ms rather than --t-flight (owner's number; no
    token sits there). zoom.ts marks such a zoom `.ws-zoom-spread` and starts the pages 35ms apart, oldest first. */
 :root.ws-zoom.ws-zoom-spread::view-transition-group(*) { animation-duration: 350ms; animation-timing-function: var(--ease); }
+/* The Table's cards that are no draft's page go where they stand as it is left (zoom.ts asides), under the pages flying by. */
+:root.ws-zoom::view-transition-old(*.aside) { animation: ws-zoom-leave var(--t-page) var(--ease) both; }
+:root.ws-zoom.ws-zoom-spread::view-transition-group(*.aside) { z-index: -1; }
+:root.ws-zoom.ws-zoom-spread::view-transition-group(root) { z-index: -2; }
 /* Picking a page on the Table, everything but that page (the rest of the row included: zoom.ts leaves the other pages
    out of the flight, `data-vt-still`) shrinks to 90% and blurs as it fades, behind the page growing into the chooser;
    back to the Table, it grows from 90% and comes clear as it fades in behind the page flying home (owner, 2026-12-18).
    The blur is the Crown Fold's (useScrollGate): 24px fully out. The bar stays put. It takes as long as the page's
-   flight, on the same curve; the view coming in crossfades over the same time, so the two never overlap brighter. */
+   flight, on the same curve; the view coming in crossfades over the same time, so the two never overlap brighter.
+   Home does just the same behind a project opened or closed (owner, 2026-12-23): all of it but that project's pages. Those
+   spread or gather one after another on --ease, so there the app curve is said for the view itself. */
 :root.ws-zoom:is(.ws-zoom-open, .ws-zoom-close)::view-transition-old(root),
 :root.ws-zoom:is(.ws-zoom-open, .ws-zoom-close)::view-transition-new(root) { animation-duration: var(--t-flight); }
+:root.ws-zoom.ws-zoom-spread::view-transition-old(root), :root.ws-zoom.ws-zoom-spread::view-transition-new(root) { animation-timing-function: var(--app-curve); }
 :root.ws-zoom.ws-zoom-open::view-transition-old(root) { animation-name: ws-zoom-leave; }
 :root.ws-zoom.ws-zoom-close::view-transition-new(root) { animation-name: ws-zoom-return; }
+/* The browser crossfades two views by adding their light (plus-lighter, one of its own animations on each), right only while
+   they keep in step: one a few frames behind, and in light mode the parchment adds up to a white sheet, shrinking and blurring
+   away with the view (owner, 2026-12-23). So these only fade, one over the other, on the page's own colour. */
+:root.ws-zoom.ws-zoom-open::view-transition-new(root) { animation-name: fade; }
+:root.ws-zoom.ws-zoom-close::view-transition-old(root) { animation-name: ws-zoom-gone; }
+:root.ws-zoom:is(.ws-zoom-open, .ws-zoom-close)::view-transition { background: var(--canvas); }
+@keyframes ws-zoom-gone { to { opacity: 0; } }
 /* A draft opened in Compare or Read from the Record (zoom.ts besideFront). The page's shadow is drawn here, behind its two pictures: it
    takes over as the old one goes, and fades and draws in until the page lies on the desk. The pages above and below it
    slide in from the top and bottom of the screen in step with it, under it, and everything goes under the bar. */
@@ -791,15 +1008,41 @@ button.tb-page:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 :root.ws-zoom.ws-zoom-lands::view-transition-image-pair(*.lands) { border-radius: 6px; animation: ws-shadow-out var(--t-flight) linear both; }
 @keyframes ws-shadow-out { 0% { box-shadow: none; } 25% { box-shadow: var(--vt-shadow, none); animation-timing-function: var(--ease); } 100% { box-shadow: none; } }
 :root.ws-zoom.ws-zoom-lands::view-transition-group(*.lands) { z-index: 1; }
-/* Compare's draft compared against floats over the pages here too, as it does once they have landed. */
+/* Compare's thumbnail of the other draft comes out from under the page once it has landed; or out of the pile with it
+   (zoom.ts outOfPile), under it where they cross, and then its name comes in as they land. */
+:root.ws-zoom::view-transition-image-pair(*.covered) { animation: fade var(--t-out) var(--ease) backwards; }
 :root.ws-zoom.ws-zoom-lands .docs-against { view-transition-name: ws-against; }
 :root.ws-zoom.ws-zoom-lands::view-transition-group(ws-against) { z-index: 1; }
 :root.ws-zoom.ws-zoom-lands::view-transition-group(ws-bar) { z-index: 2; }
 :root.ws-zoom.ws-zoom-lands::view-transition-group(*.above) { animation-name: ws-from-top; animation-fill-mode: both; }
 :root.ws-zoom.ws-zoom-lands::view-transition-group(*.below) { animation-name: ws-from-bottom; animation-fill-mode: both; }
 :root.ws-zoom.ws-zoom-lands::view-transition-new(*.above), :root.ws-zoom.ws-zoom-lands::view-transition-new(*.below) { animation: none; }
+/* Side by side, the pages above and below of the draft compared with come in the same way wherever Compare is opened from, and
+   go back out (zoom.ts besideFront `other`; as the thumbnail opens and closes, app.css "Pages that fly"). */
+:root.ws-zoom::view-transition-group(*.in-above) { animation-name: ws-from-top; animation-fill-mode: both; }
+:root.ws-zoom::view-transition-group(*.in-below) { animation-name: ws-from-bottom; animation-fill-mode: both; }
+:root.ws-zoom::view-transition-group(*.out-above) { animation-name: ws-to-top; animation-fill-mode: both; }
+:root.ws-zoom::view-transition-group(*.out-below) { animation-name: ws-to-bottom; animation-fill-mode: both; }
+:root.ws-zoom::view-transition-old(*.other), :root.ws-zoom::view-transition-new(*.other) { animation: none; }
+:root.ws-zoom.ws-zoom-under::view-transition-group(*.other) { z-index: -2; }
 @keyframes ws-from-top { from { translate: 0 calc(-1 * var(--vt-above, 0px)); } }
 @keyframes ws-from-bottom { from { translate: 0 var(--vt-below, 0px); } }
+/* Between Read or Compare and a thumbnail (zoom.ts underFront), the pages either side of the one that flies close up under it as it
+   shrinks, and come out from under it as it grows, on its own time and curve. All go under everything but the view itself,
+   the nearest page on top, and the pages go under the bar. */
+:root.ws-zoom.ws-zoom-under::view-transition-group(root) { z-index: -3; }
+:root.ws-zoom.ws-zoom-under::view-transition-group(*.under-2) { z-index: -2; }
+:root.ws-zoom.ws-zoom-under::view-transition-group(*.under-1) { z-index: -1; }
+:root.ws-zoom.ws-zoom-under::view-transition-group(ws-bar) { z-index: 1; }
+:root.ws-zoom.ws-zoom-under::view-transition-group(*.under) { animation-name: ws-from-under; animation-fill-mode: both; }
+:root.ws-zoom.ws-zoom-under.ws-zoom-out::view-transition-group(*.under) { animation-name: ws-to-under; }
+/* Compare's thumbnail of the other draft, on the way to Triage (owner, 2026-12-23): under all the pages, on the same way. */
+:root.ws-zoom.ws-zoom-under::view-transition-group(*.beside) { z-index: -2; }
+:root.ws-zoom.ws-zoom-under::view-transition-old(*.under), :root.ws-zoom.ws-zoom-under::view-transition-new(*.under) { animation: none; }
+@keyframes ws-from-under { from { width: var(--vt-thumb-w); height: var(--vt-thumb-h);
+  transform: translate(calc(var(--vt-thumb-x) - var(--vt-thumb-w) / 2), calc(var(--vt-thumb-y) - var(--vt-thumb-h) / 2)) rotate(var(--vt-thumb-turn)); } }
+@keyframes ws-to-under { to { width: var(--vt-thumb-w); height: var(--vt-thumb-h);
+  transform: translate(calc(var(--vt-thumb-x) - var(--vt-thumb-w) / 2), calc(var(--vt-thumb-y) - var(--vt-thumb-h) / 2)) rotate(var(--vt-thumb-turn)); } }
 @keyframes ws-zoom-leave { to { opacity: 0; scale: 0.9; filter: blur(var(--zoom-blur, 24px)); } }
 @keyframes ws-zoom-return { from { opacity: 0; scale: 0.9; filter: blur(var(--zoom-blur, 24px)); } }
 /* The arrows either side: big, bare, with stems. Each is a strip the full height of the chooser and as wide as the

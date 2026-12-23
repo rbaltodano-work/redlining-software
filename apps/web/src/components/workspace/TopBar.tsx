@@ -1,12 +1,12 @@
-// The bar across the top of every screen. Its left end says where you are, as the way back out: Projects (the Shelf),
+// The bar across the top of every screen. Its left end says where you are, as the way back out: Home (the Shelf),
 // then the project (its Table), then the draft on the Desk. On the Desk its middle holds the lens: Read, Triage,
 // Compare or Write, four ways of looking at the same draft (the draft compared against is on the stage, AgainstPicker).
 // Its right end holds Settings.
 import { BookOpen, ChevronLeft, ChevronRight, GalleryVerticalEnd, GitCompareArrows, PenLine, Settings } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Project, ProjectDraft } from '../../model.ts';
+import { time } from '../../motion.ts';
 import type { Lens } from '../SidePanel.tsx';
-import { LENS_ORDER } from './lensSlide.ts';
 
 export interface Crumb {
   label: string;
@@ -38,7 +38,7 @@ export function TopBar({ crumbs, middle, onHome, onSettings, settingsOpen }: { c
   });
   const [gone] = useState(() => () => setLeavingNode(null));
   const shown = middle || leavingNode;
-  // On a phone the crumbs have no room: one step back up (the project from a draft, Projects from a project) is a
+  // On a phone the crumbs have no room: one step back up (the project from a draft, Home from a project) is a
   // back button at the left, as an iPhone app has (phone.css).
   const up = crumbs.slice(0, -1).findLast((c) => c.onClick);
 
@@ -50,7 +50,7 @@ export function TopBar({ crumbs, middle, onHome, onSettings, settingsOpen }: { c
             <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
           </button>
         )}
-        <button className="ws-brand" onClick={onHome} aria-label="Redline: all projects" title="All projects">
+        <button className="ws-brand" onClick={onHome} aria-label="Redline: Home" title="Home">
           <span className="sidebar-mark" aria-hidden="true">
             R
           </span>
@@ -94,8 +94,7 @@ const LENS_INFO: Record<Lens, { label: string; icon: ReactNode; key: string }> =
   compare: { label: 'Compare', icon: <GitCompareArrows size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'C' },
   write: { label: 'Write', icon: <PenLine size={14} strokeWidth={1.7} aria-hidden="true" />, key: 'W' },
 };
-// In the order lensSlide.ts slides by, so a lens further right comes in from the right.
-const LENSES = LENS_ORDER.map((id) => ({ id, ...LENS_INFO[id] }));
+const LENSES = (['triage', 'read', 'compare', 'write'] as const).map((id) => ({ id, ...LENS_INFO[id] }));
 
 /**
  * The lens: a radio group, as the design system's segmented control (arrows move the choice), with Triage and Compare
@@ -200,7 +199,7 @@ function playFold(track: HTMLElement, way: 'in' | 'out'): Fold | null {
   if (!sel || matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
   const root = getComputedStyle(document.documentElement);
   // The usual durations, played at 0.7 of their length: a bit quicker than the tokens (owner, 2026-12-18).
-  const ms = (name: string) => (parseFloat(root.getPropertyValue(name)) || 0) * PACE;
+  const ms = (name: string) => time(name) * PACE;
   // Every part moves on the one curve, --ease (0.55, 0, 0.17, 1), both ways (owner, 2026-12-18). Played backwards a
   // curve runs mirrored, so the way out is laid down on the mirror, --ease-back (0.83, 0, 0.45, 1), and comes out on --ease.
   const easing =

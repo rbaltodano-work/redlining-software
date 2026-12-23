@@ -11,21 +11,23 @@ import { ArrowDown, FlaskConical, GitMerge, ListChecks, PenLine, Upload } from '
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { changeCount, formatDay, formatSaved, sideLabel, type DraftInProgress, type Project, type ProjectDraft, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
-import { EditableName } from '../ProjectHeader.tsx';
+import { EditableName, typeOver } from '../ProjectHeader.tsx';
 import { EditableDescription, PageDots } from '../ProjectHome.tsx';
 import { shortName } from '../TimelinePage.tsx';
 import { useTipPresence } from '../tipPresence.ts';
-import { formatCount, plural } from '../ui.tsx';
+import { formatCount, plural, titleCase } from '../ui.tsx';
 import { ease, useScrollGate } from '../useScrollGate.ts';
 import { usePileFlight } from './Pile.tsx';
 import type { OpenDraftAt } from '../HistoryTools.tsx';
+import { DraftActions, type DraftActs } from './DraftActions.tsx';
 import { useReach } from './reach.ts';
 import { TheRecord, type RecordPlace } from './Record.tsx';
 import { bandsOf, daysBetween, redlineOf, roundsOf, type Band, type Round } from './rounds.ts';
 import { GapTip } from './GapTip.tsx';
-import { followThumbs } from './thumbBlur.ts';
+import { followThumbs, noteRow } from './thumbBlur.ts';
 import { appCurve, useFlown } from './zoom.ts';
 import { isPhone } from '../../breakpoints.ts';
+import { time } from '../../motion.ts';
 
 const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 /** The ribbons between the pages, their figures under them and the legend: shelved for now (owner's call, 2026-12-17),
@@ -47,12 +49,6 @@ function intoView(row: HTMLElement, el: Element): number {
   return box.left < view.left + room ? box.left - view.left - room : box.right > view.right - room ? box.right - view.right + room : 0;
 }
 
-/** A duration token, in ms. */
-function ms(token: string, fallback: number): number {
-  const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token));
-  return Number.isFinite(v) ? v : fallback;
-}
-
 export function Table({
   project,
   from,
@@ -68,6 +64,8 @@ export function Table({
   onRename,
   onDescribe,
   onRestore,
+  onLabel,
+  acts,
 }: {
   project: Project;
   /** The draft whose page is flying home to the row (zoomed out of it on the chooser or the Desk), if any. */
@@ -91,8 +89,14 @@ export function Table({
   onRename: (name: string) => void;
   onDescribe: (description: string) => void;
   onRestore: (paragraph: number, text: string) => void;
+  /** Call a draft something else; undefined, its file's name again. */
+  onLabel: (draftId: number, label: string | undefined) => void;
+  /** The "…" on each draft's page. */
+  acts: DraftActs;
 }) {
   const { drafts } = project;
+  /** The draft whose name is being typed over, from its page's menu. */
+  const [renaming, setRenaming] = useState<number | null>(null);
   const rounds = useMemo(() => roundsOf(project, runs), [project, runs]);
   const name = (d: ProjectDraft) => d.label ?? shortName(d.name, project.name);
   const latest = drafts.at(-1);
@@ -111,7 +115,7 @@ export function Table({
   useEffect(() => void recordAt.set(project.id, place), [project.id, place]);
 
   // The row fits the window when it can: the pages take the height that lets every draft show at once, between a
-  // floor (below which the row scrolls sideways instead, opening at its latest end) and what the window's height allows.
+  // floor (below which the row scrolls sideways instead, coming to rest at its latest end) and what the window's height allows.
   const wrap = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLElement>(null);
@@ -159,7 +163,8 @@ export function Table({
     };
   }, [ratios]);
   const row = useRef<HTMLDivElement>(null);
-  // The row opens at its latest end; zoomed back out of a draft, where it was left. If the draft's page isn't on show
+  // The row opens at its latest end, and as a project opens it is seen going there: it starts at the first draft and
+  // scrolls along as the pages spread into it (owner, 2026-12-23). Zoomed back out of a draft, it is where it was left. If the draft's page isn't on show
   // there (another draft was stepped to in the chooser, say), the row scrolls as the page flies home, on the flight's
   // own time and curve (the app curve, from the chooser), so the page comes to rest at the end of the row it was coming in from rather than flying off
   // past it. (The flying page follows its place on the row as it moves: a view transition's pages end where their
@@ -173,10 +178,15 @@ export function Table({
     const to = (left: number) => r.scrollTo({ left, behavior: 'instant' });
     // On a phone the latest draft is the one in the middle, not the slot for the next one at the row's end.
     const latestPage = isPhone() ? r.querySelector('.tb-draft.latest') : null;
-    to(kept ?? (latestPage ? r.scrollLeft + intoView(r, latestPage) : r.scrollWidth));
+    const latestEnd = () => (latestPage ? r.scrollLeft + intoView(r, latestPage) : r.scrollWidth - r.clientWidth);
+    to(kept ?? latestEnd());
+    // Not on the Record, whose pages fly to the pile.
+    const opens = flown && home === null && !place.on;
+    const end = r.scrollLeft;
+    if (opens) to(0);
     const page = home === null ? null : r.querySelector(`.tb-draft[data-draft="${home}"]`);
     // On the Record the page flies to the pile instead: the row stays as it was left.
-    const by = page && !place.on ? intoView(r, page) : 0;
+    const by = opens ? end : page && !place.on ? intoView(r, page) : 0;
     if (!by) return;
     const start = r.scrollLeft;
     if (!flown) return to(start + by);
@@ -193,6 +203,7 @@ export function Table({
     };
     r.addEventListener('wheel', stop, { passive: true });
     r.addEventListener('pointerdown', stop);
+    noteRow(r, start);
     let t0 = 0;
     let duration = 0;
     let curve = ease;
@@ -201,11 +212,14 @@ export function Table({
       if (!t0) {
         t0 = now;
         const marks = document.documentElement.classList;
-        duration = marks.contains('ws-zoom-quick') ? ms('--t-page', 320) : ms('--t-flight', 560);
+        duration = marks.contains('ws-zoom-quick') ? time('--t-page') : time('--t-flight');
         if (marks.contains('ws-zoom-app')) curve = appCurve;
       }
       const t = duration > 0 ? Math.min(1, (now - t0) / duration) : 1;
-      to(start + by * curve(t));
+      // The row can be fitted again as it opens, a little smaller: it goes to where its end is now.
+      const left = start + (opens ? latestEnd() - start : by) * curve(t);
+      to(left);
+      noteRow(r, left);
       if (t < 1) raf = requestAnimationFrame(step);
       else stop();
     };
@@ -388,7 +402,7 @@ export function Table({
   const span = daysBetween(first, latest);
 
   return (
-    <main className={flown ? 'ws-table flown' : 'ws-table'}>
+    <main className={['ws-table', flown && 'flown', flown && home === null && 'opened'].filter(Boolean).join(' ')}>
       <div className="tb-scroll" ref={scroller}>
         <div className="tb-first" ref={firstScreen}>
           <header className="tb-head" ref={head}>
@@ -442,13 +456,26 @@ export function Table({
                       >
                         <PageSheet draft={d} />
                       </button>
+                      {/* Over the page rather than in it (a button can't hold another), lifting with it. */}
+                      <div className="tb-over">
+                        <DraftActions {...acts} draftId={d.id} name={name(d)} writing={working.some((w) => w.baseId === d.id)} onRename={() => setRenaming(d.id)} />
+                      </div>
                       <footer className="tb-caption">
                         <div className="tb-label">
                           <span className="tb-name">
                             <span className="tb-number">{formatCount(i + 1)}</span>
-                            <span className="tb-name-text" title={d.name}>
-                              {name(d)}
-                            </span>
+                            {renaming === d.id ? (
+                              <DraftName
+                                name={name(d)}
+                                own={titleCase(shortName(d.name, project.name))}
+                                onLabel={(label) => onLabel(d.id, label)}
+                                onDone={() => setRenaming(null)}
+                              />
+                            ) : (
+                              <span className="tb-name-text" title={d.name}>
+                                {name(d)}
+                              </span>
+                            )}
                             {d.side && <span className={`side-tag ${d.side}`}>{sideLabel(d.side)}</span>}
                           </span>
                           <span className="tb-date">{formatDay(d.date.iso)}</span>
@@ -460,7 +487,7 @@ export function Table({
                 );
               })}
 
-              {working.map((w) => {
+              {working.map((w, k) => {
                 const base = drafts.find((d) => d.id === w.baseId);
                 if (!base) return null;
                 const redline = redlineOf(base.doc, wipDoc(w.paragraphs));
@@ -486,7 +513,7 @@ export function Table({
                         onClick={() => onWrite(w.baseId)}
                       />
                     )}
-                    <article className="tb-draft wip">
+                    <article className="tb-draft wip" style={{ '--i': drafts.length, '--k': k, '--last': working.length } as CSSProperties}>
                       <button
                         className="tb-page"
                         style={{ aspectRatio: String(base.layout.page.widthPt / base.layout.page.heightPt) }}
@@ -518,7 +545,7 @@ export function Table({
 
               {/* Where the next draft goes: a file dropped or chosen, or written here from the latest. */}
               <div className="tb-gap next" aria-hidden="true" />
-              <article className="tb-draft next">
+              <article className="tb-draft next" style={{ '--i': drafts.length, '--k': working.length, '--last': working.length } as CSSProperties}>
                 <label
                   className={over ? 'tb-page tb-slot over' : 'tb-page tb-slot'}
                   style={{ aspectRatio: String(latest.layout.page.widthPt / latest.layout.page.heightPt) }}
@@ -529,7 +556,6 @@ export function Table({
                   onDragLeave={() => setOver(false)}
                   onDrop={(e) => {
                     e.preventDefault();
-                    e.stopPropagation();
                     setOver(false);
                     if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]);
                   }}
@@ -606,6 +632,27 @@ const ROW_CHROME = 100;
 /** The foot of the first screen, kept clear for the arrow that says the Record is below (px). */
 const FOOT = 72;
 
+/** A draft's name under its page while it is typed over (Rename, in its page's menu): all of it selected to start with.
+ *  Enter or leaving it saves, Escape doesn't; emptied, it goes by its file's name again. */
+function DraftName({ name, own, onLabel, onDone }: { name: string; own: string; onLabel: (label: string | undefined) => void; onDone: () => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const field = ref.current?.querySelector<HTMLElement>('.project-name');
+    if (field) typeOver(field);
+  }, []);
+  return (
+    <span
+      className="tb-name-text renaming"
+      ref={ref}
+      onBlur={onDone}
+      // Escape is this field's, not App's way back.
+      onKeyDown={(e) => e.stopPropagation()}
+    >
+      <EditableName name={name} label="Draft name" fallback={own} onRename={(v) => onLabel(v === own ? undefined : v)} />
+    </span>
+  );
+}
+
 const wipDocs = new WeakMap<Paragraph[], { paragraphs: Paragraph[] }>();
 /** A draft in progress as a document, the same object each time (so its comparison is worked out once). */
 function wipDoc(paragraphs: Paragraph[]) {
@@ -640,7 +687,7 @@ function Gap({
   const { wordsInserted, wordsDeleted } = round.redline.stats;
   const total = changeCount(round.redline);
   const days = daysBetween(round.a, round.b);
-  const when = days === 0 ? 'Same day' : `${plural(days, 'day')} later`;
+  const when = days === 0 ? 'Same day' : days < 0 ? 'Dated earlier' : `${plural(days, 'day')} later`;
   if (!SHOW_RIBBONS)
     return (
       <GapLine

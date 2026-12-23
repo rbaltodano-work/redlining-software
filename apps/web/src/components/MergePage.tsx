@@ -24,7 +24,7 @@ export function MergePage({
   onOpen: (baseId: number, paragraphs: Paragraph[]) => void;
 }) {
   const { drafts } = project;
-  const name = (d: ProjectDraft | undefined) => (d ? shortName(d.name, project.name) : '');
+  const name = (d: ProjectDraft | undefined) => (d ? (d.label ?? shortName(d.name, project.name)) : '');
   // By default the last three drafts: the one before two markups of it.
   const [baseId, setBaseId] = useState(drafts.at(-3)?.id ?? drafts[0]?.id ?? 0);
   const [oursId, setOursId] = useState(drafts.at(-2)?.id ?? 0);

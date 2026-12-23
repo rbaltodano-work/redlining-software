@@ -26,6 +26,10 @@ button, a, label, [role="button"] { -webkit-tap-highlight-color: transparent; }
    by the input last used (Table.tsx `data-touch`), not `(hover: none)`, which touch-screen laptops report with a
    mouse in hand: there it took the lift away from hovering, leaving it to the arrow keys alone. */
 .tb-row-wrap[data-touch] button.tb-page:hover:not(:focus-visible) { translate: none; scale: none; }
+/* Nor does its "…" come up: a tap opens the draft, and it is always there on the chooser. */
+.tb-row-wrap[data-touch] .tb-over { display: none; }
+/* A project's is only on its pile, so by touch it is always there; and on a phone, before the first touch too. */
+.shelf-grid[data-touch] .shelf-over > .draft-more { visibility: visible; opacity: 1; }
 
 /* Tapping a draft in the phone's carousel, the drafts either side part from it (zoom.ts `part`): they slide away
    outwards as its page grows into the chooser, rather than shrinking in towards it with the rest of the Table; back on
@@ -50,8 +54,10 @@ button, a, label, [role="button"] { -webkit-tap-highlight-color: transparent; }
   /* A text field under 16px makes iOS zoom the page when it's tapped, and leaves it zoomed. */
   input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"]), textarea, select { font-size: 16px; }
 
+  .shelf-over > .draft-more { visibility: visible; opacity: 1; }
+
   /* ---------------------------------------------------------------- the bar */
-  /* One step back up, in place of the brand (which goes all the way to Projects). Thumb-sized. */
+  /* One step back up, in place of the brand (which goes all the way Home). Thumb-sized. */
   .ws-crumbs.with-up .ws-up { display: inline-grid; place-items: center; width: 40px; height: 40px; margin-left: -6px; }
   .ws-crumbs.with-up .ws-brand { display: none; }
   /* The lens switch: each lens by its icon, and only the chosen one says its name beside it (owner, 2026-12-18). Moving
@@ -90,7 +96,8 @@ button, a, label, [role="button"] { -webkit-tap-highlight-color: transparent; }
   .ws-stage .doc-desk { height: calc(100dvh - var(--ws-bar-h) - env(safe-area-inset-top, 0px)); }
   .ws-stage .review { --desk-top: 16px; --desk-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
   .ws-stage .review.with-against { --desk-top: 56px; }
-  .ws-stage .docs-against { top: 10px; left: 50%; }
+  .docs-against.over { top: 10px; left: 50%; width: auto; z-index: 4; translate: -50% 0; }
+  .docs-against.over .ws-against { box-shadow: var(--shadow-float); }
 
   /* Not under 16px, or an iPhone zooms in to type (top of this block). */
   .comment-field :is(textarea, .field input) { font-size: 16px; }
@@ -134,6 +141,7 @@ button, a, label, [role="button"] { -webkit-tap-highlight-color: transparent; }
   .review-body > .side-panel { overflow: visible; }
   .changes-panel .changes-list { flex: none; max-height: none; overflow: visible; }
   .sec-row { min-height: 44px; }
+  .tri-item-acts { top: 10px; }
   /* Keys are for keyboards. */
   .changes-foot kbd { display: none; }
   /* The controls around the page (the bar's, the panel's and the bottom bar's buttons) all in one 10px (owner,
@@ -228,4 +236,17 @@ button, a, label, [role="button"] { -webkit-tap-highlight-color: transparent; }
   .issues-foot > .btn { justify-content: center; min-height: 48px; font-size: 15px; }
   .issues-foot > .btn.primary { order: -1; }
   .issues-explain { flex-basis: auto; text-align: center; font-size: 13px; text-wrap: balance; }
+}
+
+/* New Project: two places to a row, as many rows as it takes, and its button the screen's width. */
+@media (max-width: 599px) {
+  .np-room { margin-inline: 0; }
+  .np-row { --np-gap: 40px; --np-w: calc((100cqw - var(--np-gap)) / 2); flex-wrap: wrap; justify-content: center; gap: 32px var(--np-gap); margin: 0; padding: 0; overflow: visible; mask-image: none !important; }
+  /* No room beside them: the plus is under the last row. */
+  .np-place:not(.closing) + .np-place:not(.closing) { margin-left: 0; }
+  .np-more { flex-basis: 100%; height: auto; justify-content: center; }
+  .np-more > .np-add { margin-left: 0; }
+  .np-name { font-size: 18px; }
+  .np-foot { width: 100%; flex-direction: column; }
+  .np-foot .btn { min-height: 48px; }
 }

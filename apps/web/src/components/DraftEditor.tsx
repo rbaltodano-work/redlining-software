@@ -55,7 +55,7 @@ import { formatSaved, type Draft, type DraftInProgress, type ProjectDraft } from
 import { DraftMenu, popupMs } from './DraftPage.tsx';
 import { shortName } from './TimelinePage.tsx';
 import { ALL_KINDS, ChangeItem, ChangeRow, KindFilter, type Kind } from './Changes.tsx';
-import { CommentLayer, FROM_PAGE, hasComments, railRoom, type EditComments, type Pending } from './Comments.tsx';
+import { ASIDE, CommentLayer, FROM_PAGE, hasComments, railRoom, type EditComments, type Pending } from './Comments.tsx';
 import { PX_PER_PT, docVars, useRailShift } from './Pages.tsx';
 import { PanelHead, READING_LINE, atTop, findAnchor, useLeave, type Anchor, type LensRef } from './SidePanel.tsx';
 import { formatCount, plural } from './ui.tsx';
@@ -357,13 +357,13 @@ export function DraftEditor({
   // FlowDocument), so what is typed is at a size that can be read.
   const phone = usePhone();
   const narrow = useNarrow();
-  // As Review's stacked pages (DocPane's 56px gutter each side, and room for the comments), so the page stays put
+  // As Review's pages (DocPane's 56px gutter each side, room for the thumbnail and for the comments), so the page stays put
   // between the two modes: at its real width when there's room, scaled down to fit when there isn't.
-  const { pad, scale } = railRoom(deskW, pageW, 56, !narrow && (pending !== null || hasComments(paras)) && 'centre');
+  const { lead, pad, scale } = railRoom(deskW, pageW, 56, !narrow && (pending !== null || hasComments(paras)) && 'centre', phone ? 0 : ASIDE);
   const zoom = phone || !deskW ? 1 : scale;
   const [desk, setDesk] = useState<HTMLDivElement | null>(null);
   // One sheet, however long.
-  useRailShift(desk, pad, zoom, 1e9, 0);
+  useRailShift(desk, lead, pad, zoom, 1e9, 0);
   const [find, setFind] = useState<{ replace: boolean; nonce: number } | null>(null);
   // The menu open (a menu bar name, or a toolbar menu), and whether it was opened from the keyboard.
   const [menu, setMenu] = useState<{ id: string; keys: boolean } | null>(null);
@@ -960,7 +960,7 @@ export function DraftEditor({
                         drafts,
                         otherId: null,
                         numberOf: (d) => drafts.indexOf(d) + 1,
-                        nameOf: (d) => shortName(d.name, projectName),
+                        nameOf: (d) => d.label ?? shortName(d.name, projectName),
                         onChoose: () => {},
                         onPoint: () => {},
                       }}
@@ -1062,7 +1062,7 @@ export function DraftEditor({
               }}
             />
           )}
-          <div className="editor-desk" ref={deskRef} style={pad ? { paddingRight: pad } : undefined}>
+          <div className="editor-desk" ref={deskRef} style={{ ...(lead && { paddingLeft: lead }), ...(pad && { paddingRight: pad }) }}>
             <div
               className={phone ? 'editor-sheet flow' : 'editor-sheet'}
               style={
@@ -1099,7 +1099,7 @@ export function DraftEditor({
               settle={flush}
               word={wordAtCaret}
               version={`${zoom} ${deskW} ${paras.length}`}
-              left={(deskW - pad + pageW * zoom) / 2 + FROM_PAGE}
+              left={(deskW + lead - pad + pageW * zoom) / 2 + FROM_PAGE}
               pending={pending}
               onPending={setPending}
               onEdit={editComments}

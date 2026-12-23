@@ -577,4 +577,4 @@ export { respondTo } from './respond.ts';
 export { termsOverTime, type TermTrack, type TermValue } from './terms.ts';
 export { followUp, type FollowUp } from './follow.ts';
 export { clauseLedger, whatStuck, type DraftStanding, type Ledger, type LedgerCell, type LedgerLine, type LedgerRow } from './ledger.ts';
-export { sinceFirst, editsBetween, type NetChange, type NetEdit, type NetPart } from './net.ts';
+export { sinceFirst, editsBetween, inOneRun, type NetChange, type NetEdit, type NetPart } from './net.ts';

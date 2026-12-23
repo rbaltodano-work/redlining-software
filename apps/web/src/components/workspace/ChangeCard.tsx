@@ -1,98 +1,12 @@
-// A change as a card, as Triage deals them: where it is, its kind, what makes it matter and the paragraph marked up. And
-// Peek, which brings such a card up beside a list while a row of it is hovered (Triage's columns, Compare's sections).
+// A change as a card, as Triage deals them: where it is, its kind, what makes it matter and the paragraph marked up.
 import type { Block, ChangeSummary, Signal, TriageItem } from '@redline/diff-core';
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import type { CSSProperties, ReactNode } from 'react';
 import { KIND_COLOR, KIND_LABEL, NOISE_LABEL } from '../Changes.tsx';
 import { BlockText, SideText } from '../RedlineView.tsx';
 import { formatCount, plural } from '../ui.tsx';
 
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-/** A duration token in ms. */
-export function cssMs(token: string, fallback: number): number {
-  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token));
-  return Number.isFinite(v) ? v : fallback;
-}
-
-/** How wide a card brought up beside a list is, at most; and the least room beside it worth putting it there. */
-const PEEK_W = 440;
-const PEEK_MIN = 300;
-
-/** A change's card, brought up beside the list its row is in as the row is hovered: a column of Triage's, or Compare's
- *  list. It is level with the row (kept on the screen); with no room to the side (the list above or under the page), it
- *  comes up over the row instead. */
-export function Peek({ row, side, style, closing, onClosed, children }: {
-  row: HTMLElement;
-  /** Which side of the list it comes up on. */
-  side: 'left' | 'right';
-  style: CSSProperties;
-  /** Closing: it stays where it is, shrinking a little as it fades, as a pop-up does, then goes (onClosed). */
-  closing: boolean;
-  onClosed: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLElement>(null);
-  const placed = useRef(false);
-  // Gone when its closing ends; by the clock too, in case that end never comes (a page in the background).
-  const closed = useRef(onClosed);
-  closed.current = onClosed;
-  useEffect(() => {
-    if (!closing) return;
-    const t = window.setTimeout(() => closed.current(), cssMs('--t-popup', 200) + 80);
-    return () => window.clearTimeout(t);
-  }, [closing]);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || closing) return;
-    // Level with the row, but a set distance from the list's edge: a long row can run past its list, and the card
-    // keeps to the list, not to where the row's text ends.
-    const r = row.getBoundingClientRect();
-    const col = (row.closest('.tri-col, .sec-list') ?? row).getBoundingClientRect();
-    const gap = 18;
-    const edge = 16;
-    const room = side === 'right' ? window.innerWidth - col.right - gap - edge : col.left - gap - edge;
-    const beside = room >= PEEK_MIN;
-    const w = Math.min(PEEK_W, beside ? room : window.innerWidth - edge * 2);
-    el.style.width = `${w}px`;
-    const h = el.offsetHeight;
-    let left: number;
-    let top: number;
-    if (beside) {
-      left = side === 'right' ? col.right + gap : col.left - gap - w;
-      top = r.top + r.height / 2 - h / 2;
-    } else {
-      left = (window.innerWidth - w) / 2;
-      top = r.top - gap - h >= edge ? r.top - gap - h : r.bottom + gap;
-    }
-    top = Math.max(edge, Math.min(top, window.innerHeight - h - edge));
-    // It grows from (and shrinks back toward) the list's side, level with the row.
-    el.style.transformOrigin = beside ? `${side === 'right' ? '0%' : '100%'} ${Math.round(r.top + r.height / 2 - top)}px` : '';
-    // Placed where it first comes up, then glides from row to row.
-    if (!placed.current) el.style.transition = 'none';
-    el.style.left = `${left}px`;
-    el.style.top = `${top}px`;
-    if (!placed.current) {
-      void el.offsetHeight;
-      el.style.transition = '';
-      placed.current = true;
-    }
-  });
-  return createPortal(
-    <article
-      ref={ref}
-      className={`tri-card tri-peek ${side}${closing ? ' leaving' : ''}`}
-      style={{ ...style, '--depth': 0 } as CSSProperties}
-      aria-hidden="true"
-      inert
-      onAnimationEnd={(e) => closing && e.target === e.currentTarget && onClosed()}
-    >
-      {children}
-    </article>,
-    document.body,
-  );
-}
 
 /** One change: where, its kind, what it touches, and the paragraph marked up; the clauses either side on request. */
 export function ChangeCard({ item, blocks, context, onContext }: { item: TriageItem; blocks: Block[]; context: boolean; onContext: () => void }) {
@@ -139,7 +53,7 @@ export function ChangeCard({ item, blocks, context, onContext }: { item: TriageI
 }
 
 /** A change's paragraph, marked up as on the page. */
-export function ChangeText({ s, block }: { s: ChangeSummary; block: Block }) {
+function ChangeText({ s, block }: { s: ChangeSummary; block: Block }) {
   return (
     <p className="tri-para">
       {s.moved ? (
@@ -157,7 +71,7 @@ export function ChangeText({ s, block }: { s: ChangeSummary; block: Block }) {
 }
 
 /** What a change touches: a defined term, money, time, risk. */
-export function Signals({ signals }: { signals: Signal[] }) {
+function Signals({ signals }: { signals: Signal[] }) {
   if (signals.length === 0) return null;
   return (
     <ul className="tri-signals" aria-label="What it touches">

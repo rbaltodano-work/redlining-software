@@ -1,8 +1,10 @@
 // The Record: where the deal stands, past the fold under the row of drafts. One table and nothing around it: each clause
 // some round changed, what the first draft said, what the latest says in its place, and the drafts that changed it. What
-// changed is in ink and the words around it are grey; there is no other colour, and nothing to point at to learn more.
+// changed is marked as in Compare (taken out red and struck, put in green, moved purple) and the words around it are
+// grey, so a line says what happened without being opened; there is no other colour, and nothing to point at to learn more.
 //   the head       whose move it is, or what there is to read; a sentence of the facts; the way in to what is unread
-//   the views      All changes, To read, Our points (flagged in Triage) and Figures: the same table, fewer clauses
+//   the views      All changes, To read and Figures: the same table, fewer clauses; and Our points (flagged in Triage), an
+//                  outline by what became of each (PointsOutline.tsx)
 //   a clause       opens its wording in every draft under it: pointed at one, that draft's page comes over from the
 //                  pile (reach.ts); clicked, the page grows into Compare there (Read, for the first). Any wording is a click from going back in;
 //                  a draft's number opens what that draft did to it in Compare; a point we made stands under the
@@ -25,14 +27,17 @@ import {
   type NetPart,
 } from '@redline/diff-core';
 import { ChevronDown, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { formatDay, type Project, type ProjectDraft, type Run } from '../../model.ts';
 import { ClauseHistory, SearchDrafts, type OpenDraftAt } from '../HistoryTools.tsx';
 import { EditableName } from '../ProjectHeader.tsx';
 import { TabIndicator } from '../TabIndicator.tsx';
 import { shortName } from '../TimelinePage.tsx';
 import { formatCount, plural } from '../ui.tsx';
+import { ClauseOutline } from './ClauseOutline.tsx';
 import { Pile } from './Pile.tsx';
+import { PointsOutline } from './PointsOutline.tsx';
+import { useRegroup } from './regroup.ts';
 import { daysBetween, type Round } from './rounds.ts';
 
 interface RecordProps {
@@ -70,6 +75,9 @@ export interface RecordPlace {
 
 type Name = (d: ProjectDraft | undefined) => string;
 
+/** While the outline is being tried: the table it stands in for, with ?table in the address. */
+const TABLE = new URLSearchParams(window.location.search).has('table');
+
 const HAS_WORD = /[\p{L}\p{N}]/u;
 /** Clauses shown before "Show all", which is only offered for more than a few others. */
 const FIRST_ROWS = 20;
@@ -79,7 +87,7 @@ const FIRST_EDITS = 3;
 
 export function TheRecord({ ref, parts, revealed, resumed, place, project, runs, rounds, onRename, onOpenAt, onOpenPair, onRestore }: RecordProps) {
   const { drafts } = project;
-  const name: Name = (d) => (d ? shortName(d.name, project.name) : '');
+  const name: Name = (d) => (d ? (d.label ?? shortName(d.name, project.name)) : '');
   const docs = useMemo(() => drafts.map((d) => d.doc), [drafts]);
   const redlines = useMemo(() => rounds.map((r) => r.redline), [rounds]);
   const openRound = (round: number, block: number) => {
@@ -93,54 +101,51 @@ export function TheRecord({ ref, parts, revealed, resumed, place, project, runs,
   const clauses = useMemo(() => {
     const figures = new Set(termsOverTime(docs, redlines).map((t) => t.paragraph));
     const seen = rounds.map((r) => new Set(runs.find((x) => x.originalId === r.a.id && x.revisedId === r.b.id)?.seen));
-    const left = new Set(points);
-    const rows = ledger.rows.map((row): Clause => {
-      const own = points.filter((p) => isIn(p, row, docs, redlines, drafts));
-      own.forEach((p) => left.delete(p));
-      return {
+    return ledger.rows.map(
+      (row): Clause => ({
         key: row.key,
         label: row.clause ?? `Paragraph ${formatCount(row.number)}`,
         paragraph: row.paragraph,
         net: sinceFirst(docs, redlines, row),
         changes: row.cells.flatMap((c, draft) => (c?.block === undefined ? [] : [{ draft, block: c.block, unread: !seen[draft - 1]!.has(c.block) }])),
-        points: own,
+        points: points.filter((p) => isIn(p, row, docs, redlines, drafts)),
         figure: row.paragraph !== null && figures.has(row.paragraph),
-      };
-    });
-    // A point on something no row is for (an edit that changed no words) still has its line, among the points.
-    const loose = [...left].map(
-      (p): Clause => ({
-        key: p.key,
-        label: p.quiet ? `${plural(p.quiet, 'edit')}, no words` : (p.summary.clause ?? `Paragraph ${formatCount(p.summary.paragraph)}`),
-        paragraph: null,
-        net: null,
-        changes: [],
-        points: [p],
-        figure: false,
       }),
     );
-    return { rows, loose };
   }, [docs, redlines, ledger, points, rounds, runs, drafts]);
 
   const [chosen, setChosen] = useState(place.view);
   // Come back to from a draft opened in To read, which read the change: its clause stays, unfolded as it was left, until
   // another view is chosen. It isn't counted.
   const [kept, setKept] = useState(place.table === 'unread' ? place.open : null);
-  const unread = clauses.rows.filter((c) => c.changes.some((x) => x.unread));
-  const views: { key: string; label: string; rows: Clause[]; count?: number }[] = [
-    { key: 'all', label: 'All changes', rows: clauses.rows },
-    { key: 'unread', label: 'To read', rows: clauses.rows.filter((c) => c.key === kept || unread.includes(c)), count: unread.length },
-    { key: 'points', label: 'Our points', rows: [...clauses.rows.filter((c) => c.points.length > 0), ...clauses.loose] },
-    { key: 'figures', label: 'Figures', rows: clauses.rows.filter((c) => c.figure) },
-  ].filter((v) => v.key === 'all' || v.rows.length > 0);
+  const unread = clauses.filter((c) => c.changes.some((x) => x.unread));
+  const figures = clauses.filter((c) => c.figure);
+  const views: { key: string; label: string; rows: Clause[]; count: number }[] = [
+    { key: 'all', label: 'All changes', rows: clauses, count: clauses.length },
+    { key: 'unread', label: 'To read', rows: clauses.filter((c) => c.key === kept || unread.includes(c)), count: unread.length },
+    { key: 'points', label: 'Our points', rows: [], count: points.length },
+    { key: 'figures', label: 'Figures', rows: figures, count: figures.length },
+  ].filter((v) => v.key === 'all' || v.count > 0 || v.rows.length > 0);
   // A view with nothing left in it (the last change read) gives way to the whole.
   const view = views.find((v) => v.key === chosen) ?? views[0]!;
+
+  const shown = useRef<HTMLDivElement>(null);
+  const regroup = useRegroup(shown, view.key);
+  const choose = (key: string) => {
+    if (key !== view.key) {
+      regroup();
+      setKept(null);
+    }
+    setChosen(key);
+    setQuery('');
+  };
 
   const [query, setQuery] = useState(place.query);
   useEffect(() => void Object.assign(place, { view: chosen, query }), [place, chosen, query]);
   const searching = HAS_WORD.test(query);
-  // The table a search takes the place of comes back with everything folded.
-  useEffect(() => void (searching && Object.assign(place, { all: false, open: null })), [place, searching]);
+  const outline = view.key === 'points';
+  // The table a search or the outline takes the place of comes back with everything folded.
+  useEffect(() => void ((searching || outline) && Object.assign(place, { all: false, open: null })), [place, searching, outline]);
   const { headline, standing } = standingOf(project, rounds, points, ledger, name);
   // The latest round with anything left to read.
   const next = rounds.findLast((r) => r.unseen > 0);
@@ -171,8 +176,8 @@ export function TheRecord({ ref, parts, revealed, resumed, place, project, runs,
             <div className="rc-bar">
               <nav className="tabs rc-views" aria-label="Which clauses to show">
                 {views.map((v) => (
-                  <button key={v.key} className={v === view ? 'tab active' : 'tab'} aria-current={v === view ? 'page' : undefined} onClick={() => (setChosen(v.key), setQuery(''), v !== view && setKept(null))}>
-                    {v.label} <span className="rc-count">{formatCount(v.count ?? v.rows.length)}</span>
+                  <button key={v.key} className={v === view ? 'tab active' : 'tab'} aria-current={v === view ? 'page' : undefined} onClick={() => choose(v.key)}>
+                    {v.label} <span className="rc-count">{formatCount(v.count)}</span>
                   </button>
                 ))}
                 <TabIndicator active={`${view.key}:${views.length}`} />
@@ -197,18 +202,46 @@ export function TheRecord({ ref, parts, revealed, resumed, place, project, runs,
             {searching ? (
               <SearchDrafts {...history} query={query} />
             ) : (
-              <Clauses
-                key={view.key}
-                place={place}
-                view={view.key}
-                rows={view.rows}
-                drafts={drafts}
-                name={name}
-                onOpen={openRound}
-                onOpenPair={onOpenPair}
-                wording={(paragraph) => <ClauseHistory {...history} paragraph={paragraph} onOpenAt={onOpenAt} onRestore={onRestore} />}
-                foot={view.key === 'all' ? footOf(ledger, name(drafts[0])) : ''}
-              />
+              <div className="rc-view" ref={shown}>
+                {outline ? (
+                  <PointsOutline
+                    points={points}
+                    runs={runs}
+                    rounds={rounds}
+                    name={name}
+                    answer={(p) => answerOf(p, name)}
+                    clauseOf={(p) => clauses.find((c) => c.points.includes(p))?.key ?? p.key}
+                    onOpenPair={onOpenPair}
+                  />
+                ) : !TABLE ? (
+                  <ClauseOutline
+                    key={view.key}
+                    place={place}
+                    view={view.key}
+                    rows={view.rows}
+                    rounds={rounds}
+                    drafts={drafts}
+                    name={name}
+                    answer={(p) => answerOf(p, name)}
+                    onOpen={openRound}
+                    wording={(paragraph) => <ClauseHistory {...history} paragraph={paragraph} onOpenAt={onOpenAt} onRestore={onRestore} />}
+                    foot={view.key === 'all' ? footOf(ledger, name(drafts[0])) : ''}
+                  />
+                ) : (
+                  <Clauses
+                    key={view.key}
+                    place={place}
+                    view={view.key}
+                    rows={view.rows}
+                    drafts={drafts}
+                    name={name}
+                    onOpen={openRound}
+                    onOpenPair={onOpenPair}
+                    wording={(paragraph) => <ClauseHistory {...history} paragraph={paragraph} onOpenAt={onOpenAt} onRestore={onRestore} />}
+                    foot={view.key === 'all' ? footOf(ledger, name(drafts[0])) : ''}
+                  />
+                )}
+              </div>
             )}
           </div>
         )}
@@ -220,13 +253,13 @@ export function TheRecord({ ref, parts, revealed, resumed, place, project, runs,
 // ---------------------------------------------------------------- the table
 
 /** A line of the table. */
-interface Clause {
+export interface Clause {
   key: string;
   label: string;
   /** Its place in the latest draft; null once taken out. */
   paragraph: number | null;
-  /** What it said at first and says now; null for a line that only holds a point. */
-  net: NetChange | null;
+  /** What it said at first and says now. */
+  net: NetChange;
   /** The drafts that changed it, by index, and where. */
   changes: { draft: number; block: number; unread: boolean }[];
   points: Point[];
@@ -355,20 +388,20 @@ function Clauses({
 }
 
 /** What a clause said at first and says now: a line for each place it differs. */
-function Wording({ net, first, latest }: { net: NetChange | null; first: string; latest: string }) {
-  if (!net) return null;
+function Wording({ net, first, latest }: { net: NetChange; first: string; latest: string }) {
   const edits = net.edits.slice(0, FIRST_EDITS);
   const more = net.edits.length - edits.length;
+  const moved = net.state === 'moved';
   const side = (at: 'first' | 'now', instead: string | null) => (
     <span role="cell" className={`rc-words ${at}`}>
       {/* Said here only where the two stand one over the other, without the table's headings. */}
       <span className="rc-when">{at === 'first' ? first : latest}</span>
       {instead ? (
-        <span className="rc-instead">{instead}</span>
+        <span className={moved ? 'rc-instead moved' : 'rc-instead'}>{instead}</span>
       ) : (
         edits.map((e, i) => (
           <span key={i} className="rc-edit">
-            <Parts parts={e[at]} />
+            <Parts parts={e[at]} mark={at === 'first' ? 'del' : 'ins'} />
           </span>
         ))
       )}
@@ -378,12 +411,24 @@ function Wording({ net, first, latest }: { net: NetChange | null; first: string;
   return (
     <>
       {side('first', net.state === 'added' || net.state === 'passing' ? `Not in ${first}` : null)}
-      {side('now', net.state === 'removed' ? 'Taken out' : net.state === 'passing' ? 'Put in, then taken out' : net.state === 'same' ? `Back as in ${first}` : net.state === 'moved' ? 'Moved, its words the same' : null)}
+      {side('now', net.state === 'removed' ? 'Taken out' : net.state === 'passing' ? 'Put in, then taken out' : net.state === 'same' ? `Back as in ${first}` : moved ? 'Moved, its words the same' : null)}
     </>
   );
 }
 
-const Parts = ({ parts }: { parts: NetPart[] }) => parts.map((p, i) => (p.changed ? <b key={i}>{p.text}</b> : <span key={i}>{p.text}</span>));
+/** The words, those that changed marked; the spaces at a mark's ends stay outside it. */
+const Parts = ({ parts, mark: Mark }: { parts: NetPart[]; mark: 'del' | 'ins' }) =>
+  parts.map((p, i) => {
+    if (!p.changed) return <span key={i}>{p.text}</span>;
+    const [, before, words, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(p.text)!;
+    return (
+      <span key={i}>
+        {before}
+        <Mark>{words}</Mark>
+        {after}
+      </span>
+    );
+  });
 
 function footOf(ledger: Ledger, first: string): string {
   const unit = ledger.numbered ? 'clause' : 'paragraph';
@@ -447,7 +492,7 @@ function standingOf(project: Project, rounds: Round[], points: Point[], ledger: 
 type Status = 'waiting' | FollowUp['outcome'];
 
 /** A change flagged in Triage (or, for edits that change no words, those flagged in one round together). */
-interface Point {
+export interface Point {
   key: string;
   /** The round it was flagged in. */
   a: ProjectDraft;

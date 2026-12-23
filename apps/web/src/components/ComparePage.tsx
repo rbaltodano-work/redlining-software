@@ -7,17 +7,12 @@
 import { ArrowLeft, ArrowLeftRight, CircleCheck } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { dayNumber, isProjectDraft, type Draft, type Project, type ProjectDraft, type Run, type Slot } from '../model.ts';
+import { time } from '../motion.ts';
 import { DraftPage } from './DraftPage.tsx';
 import { shortName, TimelinePage } from './TimelinePage.tsx';
 import { Notice, titleCase } from './ui.tsx';
 
 const isDocx = (f: File) => /\.docx$/i.test(f.name);
-
-/** A duration token, in ms. */
-function ms(token: string, fallback: number): number {
-  const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue(token));
-  return Number.isFinite(v) ? v : fallback;
-}
 
 /** An element's own turn, in degrees. */
 function turnOf(el: Element): number {
@@ -121,7 +116,7 @@ export function ComparePage({
     }
     setLanding(slot);
     justPicked.current = true;
-    const flightMs = ms('--t-flight', 560);
+    const flightMs = time('--t-flight');
     rushUntil.current = performance.now() + flightMs;
     setFresh(slot);
     window.setTimeout(() => setFresh((f) => (f === slot ? null : f)), flightMs);
@@ -130,7 +125,7 @@ export function ComparePage({
   /** Compare Existing, from a page's menu: the draft goes on that page, as chosen. No flight: the page settles in. */
   function pickInto(slot: Slot, d: ProjectDraft) {
     if (!existing) return;
-    const flightMs = ms('--t-flight', 560);
+    const flightMs = time('--t-flight');
     rushUntil.current = performance.now() + flightMs;
     setFresh(slot);
     window.setTimeout(() => setFresh((f) => (f === slot ? null : f)), flightMs);
@@ -144,7 +139,7 @@ export function ComparePage({
     const el = f && stage.current?.querySelector<HTMLElement>(`.draft-page.filled[data-slot="${f.slot}"]`);
     if (!f || !el) return;
     const r = el.getBoundingClientRect();
-    const duration = ms('--t-flight', 560);
+    const duration = time('--t-flight');
     el.animate(
       [
         { translate: `${f.cx - (r.left + r.width / 2)}px ${f.cy - (r.top + r.height / 2)}px`, scale: String(f.w / el.offsetWidth), rotate: `${f.turn}deg` },
@@ -194,7 +189,7 @@ export function ComparePage({
       else if (slot) {
         const g = { id: hovered.id, slot, n: ++leavingN.current };
         setLeaving((gs) => [...gs, g]);
-        window.setTimeout(() => setLeaving((gs) => gs.filter((x) => x.n !== g.n)), ms('--t-move', 380) + 60);
+        window.setTimeout(() => setLeaving((gs) => gs.filter((x) => x.n !== g.n)), time('--t-move') + 60);
       }
     }
     setHovered(d);

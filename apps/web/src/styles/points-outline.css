@@ -1,0 +1,61 @@
+/* The Record's outlines: Our points (PointsOutline.tsx) and the clauses (ClauseOutline.tsx). Numbers hang in the margin of
+   each level; type, space and hairlines only. */
+.po, .po ol:not(.clause-history) { list-style: none; margin: 0; padding: 0; }
+.po { color: var(--dim); font-size: 13.5px; line-height: 1.6; }
+.po-num { color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* I. What became of them */
+.po-group { padding: 26px 0 30px; }
+.po-group + .po-group { border-top: 1px solid var(--line); }
+.po-group > h4 { display: grid; grid-template-columns: 44px auto 1fr; align-items: baseline; margin: 0 0 18px; color: var(--ink); font: 400 18px/1.4 var(--serif); }
+.po-group > h4 .po-num { font-size: 15px; }
+.po-group > h4 .rc-count { margin-left: 10px; font: 13.5px/1 var(--sans); }
+
+/* 2. The clause. Two abreast where there is room for both to be read. */
+.po-group > ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 72px; padding-left: 44px; }
+.po-item { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: baseline; align-content: start; }
+.po-item > h5 { margin: 0; color: var(--ink); font: 500 14px/1.6 var(--sans); }
+
+/* a. What happened to it */
+.po-item > ol { grid-column: 2; counter-reset: po; margin-top: 4px; }
+.po-item > ol > li { position: relative; max-width: 88ch; padding: 3px 0 3px 26px; counter-increment: po; overflow-wrap: anywhere; text-wrap: pretty; }
+.po-item > ol > li::before { content: counter(po, lower-alpha) "."; position: absolute; left: 0; }
+.po-item > ol .text-btn { font-size: inherit; }
+.po-words, .po-position, .po-more { margin-left: 10px; }
+.po-words { font-family: var(--serif); font-size: 13px; line-height: 1.7; }
+.po-words + .po-words::before { content: "… "; }
+.po-words :is(ins, del) { padding-inline: 1px; }
+.po-position { color: var(--ink); }
+.po-position.none { color: var(--faint); }
+
+/* The clauses, in the contract's order: one level less, so their numbers are at the margin. */
+.po-clauses { display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px 72px; padding: 24px 0 14px; }
+.po-num.unread { position: relative; }
+.po-num.unread::before, .po-item > ol > li.unread::after { content: ""; position: absolute; left: -14px; top: 0.8em; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--ink); }
+.po-item > ol > li.unread::after { top: calc(3px + 0.8em); }
+.po-open { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.po-open > svg { flex: none; color: var(--faint); transition: rotate var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+.po-open:hover > svg { color: var(--ink); }
+.po-open[aria-expanded="true"] > svg { rotate: 180deg; }
+.po-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 3px; }
+.po-net { grid-column: 2; max-width: 88ch; margin: 4px 0 0; padding: 3px 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.po-net + ol { margin-top: 0; }
+/* One change and nothing more to say: no letter. */
+.po-item > ol.po-one > li { padding-left: 0; }
+.po-item > ol.po-one > li::before { content: none; }
+.po-item > .fold { grid-column: 2; }
+.po .rc-wording { max-width: 860px; margin-left: 0; padding: 12px 0 4px; }
+
+/* From one view to another (regroup.ts): the one just left, over the new one while it fades. */
+.rc-view { position: relative; }
+.rc-was { position: absolute; left: 0; width: 100%; pointer-events: none; }
+.rc-was * { animation: none !important; }
+
+@container (min-width: 1200px) {
+  .po-clauses, .po-group > ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 760px) {
+  .po-group > h4 { grid-template-columns: 40px auto 1fr; }
+  .po-group > ol { padding-left: 0; }
+  .po-item { grid-template-columns: 40px minmax(0, 1fr); }
+}
