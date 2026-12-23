@@ -79,7 +79,7 @@ Newest first. Record a decision the moment it is made.
 
 ## 2026-12-07 — Every small edit is tracked, never a whole-paragraph replacement
 
-- **A paragraph with many small edits must show each one** (owner's boss's requirement: an earlier home-made tool
+- **A paragraph with many small edits must show each one** (the first reviewer's requirement: an earlier home-made tool
   struck out a paragraph with ~20 edits and retyped it, hiding the edits). The word-level diff already did this;
   the failure was in pairing, which decides whether an old and a new paragraph are "the same paragraph, edited".
   Two fixes: (1) pairing is an order-preserving best-total match instead of first-come greedy, so one paragraph
@@ -155,11 +155,11 @@ Newest first. Record a decision the moment it is made.
 
 ## 2026-12-07 — Starting stack and scope
 
-- **Single-user, local-only for now.** First user is one reviewer (the owner's boss). No accounts, no server:
+- **Single-user, local-only for now.** First user is one reviewer. No accounts, no server:
   the web app reads drafts in the browser and saves nothing. Confidential drafts never leave the machine.
 - **TypeScript everywhere, one npm-workspaces monorepo.** Same conventions as easement-map (Node 24+, TypeScript 6,
   React 19, Vite, Vitest). TypeScript is pinned to 6.0: 7.x ships a native compiler binary, and Smart App Control
-  on the work laptop blocks unsigned native code.
+  on the development computer blocks unsigned native code.
 - **The engine is a pure package** (`@redline/diff-core`) with no DOM or Node APIs, so the web app, a future
   React Native app, a Word add-in and a server can all run the same code. `@redline/docx` uses fflate and
   @xmldom/xmldom (not the browser's DOMParser) for the same reason.
