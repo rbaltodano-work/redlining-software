@@ -37,3 +37,13 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>,
 );
+
+// Installed as an app, Redline opens without its server (offline.ts). Not while developing, where a kept copy would get
+// in the way: one left by the built app, on the same address, is let go.
+if ('serviceWorker' in navigator) {
+  if (import.meta.env.PROD) {
+    window.addEventListener('load', () => void navigator.serviceWorker.register('/sw.js').catch((e) => console.warn('Not kept for offline use', e)));
+  } else {
+    void navigator.serviceWorker.getRegistrations().then((all) => all.forEach((r) => void r.unregister()));
+  }
+}

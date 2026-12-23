@@ -28,12 +28,19 @@ function read(): Settings {
   }
 }
 
+/** An installed app's title bar (index.html): the canvas colours, app.css --parchment and --dark-page. */
+const BAR = { light: '#f7f3e9', dark: '#120f0c' };
+
 function apply(s: Settings) {
   const root = document.documentElement;
   if (s.theme === 'system') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', s.theme);
   if (s.docDark) root.setAttribute('data-doc-theme', 'app');
   else root.removeAttribute('data-doc-theme');
+  // One for each of the system's themes; a theme chosen here is the same in both.
+  for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    m.content = BAR[s.theme === 'system' ? (m.media.includes('dark') ? 'dark' : 'light') : s.theme];
+  }
 }
 
 export function restoreSettings() {

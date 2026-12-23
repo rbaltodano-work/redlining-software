@@ -2374,3 +2374,17 @@ Owner's ask. Replaces the highlights in "PDF: marked up as on screen" (2026-12-1
   the muted olive and brick used on the highlights would look close to black without them.
 - **Deletions are still struck through**, and changed lines keep the bar in the margin, so removed words can't be read as part of
   the draft, in black and white too. Insertions there are told only by the bar.
+
+## 2026-12-23 — Installed from the browser, not packaged as a desktop app
+Owner asked whether a bundled app would trip Smart App Control. An unsigned Electron or Tauri build very likely would, and one app can't be
+let through; signing costs money and an identity check.
+- **Redline installs from Edge or Chrome** (`public/manifest.webmanifest`): its own window and Start menu entry, run by a browser that is
+  already signed. Projects are the browser's for that address, so they are the same ones as in the tab.
+- **It opens with nothing serving it.** The build writes a service worker (`apps/web/offline.ts` → `/sw.js`) that keeps the page and its files
+  in the browser: the app only, never drafts.
+- **The server's page wins whenever it answers**, so a build still shows at the first reload; the kept copy is only for when it doesn't.
+  Each build is kept whole or not at all, and replaces the last.
+- **Not in development**: `npm run dev` uses the same address, and lets go of a worker the built app left there.
+- **Icon**: the top bar's R, parchment on the app's dark brown, in the tab too (it was a notepad emoji). The title bar takes the page's colour, and
+  a theme chosen in Settings.
+- A signed desktop app only if something is needed that a browser can't do.
