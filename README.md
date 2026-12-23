@@ -153,6 +153,12 @@ npm start
 Then open http://localhost:5174. `npm start` builds the app and serves that, which is the quickest to use; after changing the
 code, stop it (Ctrl+C), start it again and refresh the page.
 
+**Install it as an app:** with that page open in Edge or Chrome, press the install button at the right of the address bar (or, in
+the browser's menu, Edge: **More tools › Apps**, Chrome: **Cast, save, and share**). Redline gets its own window and a Start menu
+entry, with the same saved projects as that browser, and opens without `npm start` running. The browser is the program that runs, so there is
+nothing unsigned for Smart App Control to block. After updating the code, run `npm start` and open or reload Redline once, so it takes
+the new version.
+
 - **Start a project:** drop `.docx` drafts anywhere on Home, or press **New Project** and choose them, then **Compare**
   (**Make Project** with three or more, which opens the project's timeline).
   They are put in order by the draft number in their names, or failing that by date; swap any two that are the wrong way
