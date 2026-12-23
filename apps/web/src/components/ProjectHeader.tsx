@@ -70,6 +70,12 @@ export function show(el: HTMLElement, text: string) {
   mark(el);
 }
 
+/** Puts the caret in a name typed into in place, all of it selected. */
+export function typeOver(el: HTMLElement) {
+  el.focus({ preventScroll: true });
+  window.getSelection()?.selectAllChildren(el);
+}
+
 /** Leaves a field typed into in place: focus and the caret or selection go, so nothing stays highlighted. */
 export function leave(el: HTMLElement) {
   el.blur();

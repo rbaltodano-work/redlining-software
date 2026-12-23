@@ -97,6 +97,11 @@ describe('writeRedlinePdf', () => {
     expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(1);
   });
 
+  it('takes a line break in the heading, details or foot as a space', async () => {
+    const bytes = await writeRedlinePdf(compareDocuments(original, revised), { heading: 'Lease\ndraft 2', details: ['Compared with\nLease'], footer: 'Lease\r\ndraft 2' });
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(1);
+  });
+
   it('picks the standard face nearest the draft’s font', () => {
     expect(faceFor('Calibri')).toBe('sans');
     expect(faceFor('Times New Roman')).toBe('serif');

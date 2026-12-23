@@ -1,8 +1,7 @@
-// The list of changes, shared by the draft editor and Triage: which kinds to show (also the legend), and one row per
-// changed paragraph (where, what changed in a line, a tick once reviewed). A moved paragraph says where it went or came
-// from; an edit that changed no words says what it did change (spacing, quotes...). Compare's list is SectionList.tsx.
+// The draft editor's list of changes: which kinds to show (also the legend), and one row per changed paragraph (where,
+// what changed in a line). A moved paragraph says where it went or came
+// from; an edit that changed no words says what it did change (spacing, quotes...). Compare's and Triage's is SectionList.tsx.
 import type { ChangeSummary, Noise } from '@redline/diff-core';
-import { Check, Flag } from 'lucide-react';
 import { useRef, type CSSProperties, type ReactNode } from 'react';
 import { formatCount } from './ui.tsx';
 
@@ -106,23 +105,14 @@ export function ChangeItem({ hidden, style, children }: { hidden: boolean; style
   );
 }
 
-/** One change: where it is, what changed in a line, and (on Review) a tick once it has been opened. */
+/** One change: where it is, and what changed in a line. */
 export function ChangeRow({
   s,
   current,
-  seen,
-  flag,
-  line,
   onOpen,
 }: {
   s: ChangeSummary;
   current: boolean;
-  /** Reviewed or not; left out where there's nothing to review (the editor). */
-  seen?: boolean;
-  /** Flagged in Triage, to read properly: with its note, if one was written. */
-  flag?: { note?: string };
-  /** In place of the words changed (Triage's card of several edits that change no words). */
-  line?: ReactNode;
   onOpen: () => void;
 }) {
   return (
@@ -133,9 +123,7 @@ export function ChangeRow({
           <span className="change-where-text">{s.clause ?? `Paragraph ${s.paragraph}`}</span>
           {rowTag(s) && <span className={s.moved ? 'mini-tag moved' : 'mini-tag'}>{rowTag(s)}</span>}
         </span>
-        {line ? (
-          <span className="change-line">{line}</span>
-        ) : s.moved ? (
+        {s.moved ? (
           <span className="change-line moved">
             {s.kind === 'insert' ? `From paragraph ${formatCount(s.moved.paragraph)} of the earlier draft` : `To paragraph ${formatCount(s.moved.paragraph)} of the later draft`}
           </span>
@@ -147,16 +135,6 @@ export function ChangeRow({
           </span>
         )}
       </span>
-      {flag && (
-        <span className="change-flag" title={flag.note ? `Pushed back in Triage: ${flag.note}` : 'Pushed back in Triage'}>
-          <Flag size={13} strokeWidth={2} aria-label={flag.note ? `Pushed back: ${flag.note}` : 'Pushed back'} />
-        </span>
-      )}
-      {seen !== undefined && (
-        <span className="change-seen" title={seen ? 'Reviewed' : 'Not reviewed yet'}>
-          {seen ? <Check size={15} strokeWidth={2} aria-label="Reviewed" /> : <span className="sr-only">Not reviewed yet</span>}
-        </span>
-      )}
     </button>
   );
 }

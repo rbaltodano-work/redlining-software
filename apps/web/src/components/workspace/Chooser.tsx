@@ -14,10 +14,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 import { changeCount, formatDay, formatSaved, type DraftInProgress, type ProjectDraft, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
-import { EditableName } from '../ProjectHeader.tsx';
+import { EditableName, typeOver } from '../ProjectHeader.tsx';
 import type { Lens } from '../SidePanel.tsx';
 import { useTipPresence } from '../tipPresence.ts';
 import { formatCount, plural } from '../ui.tsx';
+import { DraftActions, type DraftActs } from './DraftActions.tsx';
 import type { Round } from './rounds.ts';
 import { motionBlur } from './motionBlur.ts';
 import { spring, type Spring } from './spring.ts';
@@ -66,6 +67,7 @@ export function Chooser({
   onPick,
   onChoose,
   onLabel,
+  acts,
 }: {
   /** Every draft of the project, oldest first. */
   drafts: ChooserDraft[];
@@ -76,6 +78,8 @@ export function Chooser({
   onChoose: (lens: Lens) => void;
   /** Call a draft something else; undefined, its number again. */
   onLabel: (draftId: number, label: string | undefined) => void;
+  /** The "…" on the draft's page. */
+  acts: DraftActs;
 }) {
   const flown = useFlown();
   const total = drafts.length;
@@ -141,8 +145,9 @@ export function Chooser({
     const el = main.current;
     if (!el) return;
     function onMove(e: PointerEvent) {
-      // Not while a draft's name is being typed.
-      if (document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable) return;
+      // Not while a draft's name is being typed, or its page's menu is open.
+      const on = document.activeElement;
+      if (on instanceof HTMLElement && (on.isContentEditable || on.closest('.draft-acts'))) return;
       const option = e.target instanceof Element ? e.target.closest<HTMLButtonElement>('.choose-option:not(:disabled)') : null;
       if (option && option !== document.activeElement) option.focus({ preventScroll: true });
     }
@@ -326,7 +331,7 @@ export function Chooser({
         <div className="choose-track" ref={track}>
           {drafts.map((d, i) => (
             <div className="choose-slide" key={d.draft.id} inert={i !== index}>
-              <Slide {...d} number={i + 1} total={total} front={i === index} onChoose={onChoose} onLabel={(label) => onLabel(d.draft.id, label)} />
+              <Slide {...d} number={i + 1} total={total} front={i === index} onChoose={onChoose} onLabel={(label) => onLabel(d.draft.id, label)} acts={acts} />
             </div>
           ))}
         </div>
@@ -465,7 +470,8 @@ function Slide({
   writing,
   front,
   onChoose,
-}: ChooserDraft & { number: number; total: number; front: boolean; onChoose: (lens: Lens) => void; onLabel: (label: string | undefined) => void }) {
+  acts,
+}: ChooserDraft & { number: number; total: number; front: boolean; onChoose: (lens: Lens) => void; onLabel: (label: string | undefined) => void; acts: DraftActs }) {
   const suggested = suggestLens(round, run);
   const changes = round ? changeCount(round.redline) : 0;
   const sorted = run?.triage?.length ?? 0;
@@ -590,6 +596,16 @@ function Slide({
           style={{ aspectRatio: String(draft.layout.page.widthPt / draft.layout.page.heightPt), '--vt': `d-${draft.id}` } as CSSProperties}
         >
           <PageSheet draft={draft} />
+          <DraftActions
+            {...acts}
+            draftId={draft.id}
+            name={draft.label ?? numbered}
+            writing={!!writing}
+            onRename={() => {
+              const field = section.current?.querySelector<HTMLElement>('.project-name');
+              if (field) typeOver(field);
+            }}
+          />
         </span>
       </aside>
     </>

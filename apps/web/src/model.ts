@@ -35,6 +35,9 @@ export interface ProjectDraft extends Draft {
   label?: string;
   /** When it was added, to order drafts that share a date. */
   addedAt: string;
+  /** The draft it comes after, where the reviewer said so (starting the project, draftOrder.ts) and the dates say
+   * otherwise. A date set by hand takes over from it. */
+  follows?: number;
   /** Who sent it, once the reviewer has said: for whose wording each clause is (ProjectDetails' Who Wrote What). */
   side?: DraftSide;
   /** A point the deal reached with this draft, shown on the timeline ("Sent to counterparty", "Execution version"). */
@@ -74,9 +77,23 @@ export interface Project {
 
 export const isProjectDraft = (d: Draft): d is ProjectDraft => 'id' in d;
 
-/** Drafts in date order; drafts with the same date in the order they were added. */
+/** Drafts in date order; drafts with the same date in the order they were added; one said to follow another, after it. */
 export function sortDrafts(drafts: ProjectDraft[]): ProjectDraft[] {
-  return [...drafts].sort((a, b) => a.date.iso.localeCompare(b.date.iso) || a.addedAt.localeCompare(b.addedAt));
+  const sorted = [...drafts].sort((a, b) => a.date.iso.localeCompare(b.date.iso) || a.addedAt.localeCompare(b.addedAt));
+  // One moved can leave behind one that follows it: again until all are in place (at most once for each).
+  for (let pass = 0, moved = true; moved && pass < drafts.length; pass++) {
+    moved = false;
+    for (const d of drafts) {
+      if (d.follows === undefined) continue;
+      const after = sorted.findIndex((x) => x.id === d.follows);
+      const at = sorted.indexOf(d);
+      if (after <= at) continue;
+      // Taken out from before it, the other has moved up one: this puts it straight after.
+      sorted.splice(after, 0, ...sorted.splice(at, 1));
+      moved = true;
+    }
+  }
+  return sorted;
 }
 
 /** A project's name from a draft's: without the draft or version marker ("Lease – draft 2", "Lease v3"). */

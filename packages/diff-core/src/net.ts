@@ -105,6 +105,27 @@ export function editsBetween(first: string, now: string): NetEdit[] {
   return edits;
 }
 
+/** An edit's two sides as one run: the words around it once, and at each change the words taken out, then those put in.
+ * Where only marks changed, they are as they are now. */
+export function inOneRun({ first, now }: NetEdit): Segment[] {
+  const out: Segment[] = [];
+  let j = 0;
+  for (const p of first) {
+    if (p.changed) {
+      out.push({ kind: 'delete', text: p.text });
+      continue;
+    }
+    // Words around a change are on both sides, the same; without a match these are marks that are gone.
+    const at = now.findIndex((n, i) => i >= j && !n.changed && n.text === p.text);
+    if (at === -1) continue;
+    for (; j < at; j++) out.push({ kind: now[j]!.changed ? 'insert' : 'equal', text: now[j]!.text });
+    out.push({ kind: 'equal', text: p.text });
+    j++;
+  }
+  for (; j < now.length; j++) out.push({ kind: now[j]!.changed ? 'insert' : 'equal', text: now[j]!.text });
+  return out;
+}
+
 /** Punctuation and spaces alone between two changes belong to both, so "(36)" for "(42)" is one change, not three. */
 function joined(segments: Segment[]): Segment[] {
   const out: Segment[] = [];

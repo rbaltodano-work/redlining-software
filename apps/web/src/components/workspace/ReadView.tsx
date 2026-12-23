@@ -224,7 +224,7 @@ export function ReadView({
 
         <section className="review-docs" aria-label={draft.name}>
           <div className="viewer single">
-            <DocPane name={draft.name} role="Draft" layout={draft.layout} items={items} scrollRef={(el) => (desk.current = el)} onPaged={() => setPaged((n) => n + 1)} gutter={56} comments={{ paragraphs, onEdit: onComments }} />
+            <DocPane name={draft.name} role="Draft" layout={draft.layout} items={items} scrollRef={(el) => (desk.current = el)} onPaged={() => setPaged((n) => n + 1)} gutter={56} aside comments={{ paragraphs, onEdit: onComments }} />
           </div>
         </section>
       </div>

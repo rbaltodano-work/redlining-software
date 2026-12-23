@@ -6,6 +6,7 @@
 // pile's own sheets do the flying.)
 import { useCallback, useEffect, useRef, type CSSProperties, type RefObject } from 'react';
 import type { ProjectDraft } from '../../model.ts';
+import { time } from '../../motion.ts';
 import { PageSheet } from '../DraftPage.tsx';
 import { formatCount } from '../ui.tsx';
 import { ease, VEIL, type Aim, type Look } from '../useScrollGate.ts';
@@ -57,13 +58,6 @@ export function Pile({ ref, drafts, name, carried }: { ref: RefObject<HTMLDivEle
     </div>
   );
 }
-
-export const token = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-/** A duration token in ms ("560ms", or ".56s" once the build has shortened it). */
-export const time = (name: string) => {
-  const v = token(name);
-  return (parseFloat(v) || 0) * (v.endsWith('ms') ? 1 : 1000);
-};
 
 /** Takes the reveal's look off the pile. */
 const unveil = (p: HTMLElement) => {
@@ -214,6 +208,8 @@ export function usePileFlight(row: RefObject<HTMLElement | null>, pile: RefObjec
       // The labels under the row's pages go at once, and come back as the pages do (workspace.css `.tb-label`).
       if (toPile) r.dataset.bare = '';
       else {
+        // The cards beside them start as the first page does.
+        r.style.setProperty('--fly-wait', `${old ? 0 : DELAY}ms`);
         r.style.setProperty('--label-wait', `${waiting ? 0 : (old ? 0 : DELAY) + ms / 2}ms`);
         delete r.dataset.bare;
       }

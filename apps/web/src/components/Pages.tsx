@@ -11,7 +11,7 @@ import type { DocFont, PageSetup, ParagraphSpacing } from '@redline/docx';
 import type { Align, Paragraph } from '@redline/diff-core';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNarrow, usePhone } from '../breakpoints.ts';
-import { CommentLayer, FROM_PAGE, hasComments, railRoom, type EditComments, type Pending } from './Comments.tsx';
+import { ASIDE, CommentLayer, FROM_PAGE, hasComments, railRoom, type EditComments, type Pending } from './Comments.tsx';
 import { PAD_Y, foundShape, type Line } from './foundShape.ts';
 import type { Unit } from './pageText.ts';
 
@@ -264,8 +264,8 @@ export interface PageComments {
  * Cards coming beside the pages, or going, move and resize them: what was at the reader's eye stays there. `gap` lies between
  * pages, whatever their size. The panes' own scroller only: with the cards under the page nothing moves.
  */
-export function useRailShift(desk: HTMLElement | null, pad: number, scale: number, pageH: number, gap: number) {
-  const was = useRef({ pad, scale, scroll: 0 });
+export function useRailShift(desk: HTMLElement | null, lead: number, pad: number, scale: number, pageH: number, gap: number) {
+  const was = useRef({ off: pad - lead, scale, scroll: 0 });
   useEffect(() => {
     if (!desk) return;
     const note = () => (was.current.scroll = desk.scrollTop);
@@ -274,11 +274,14 @@ export function useRailShift(desk: HTMLElement | null, pad: number, scale: numbe
     return () => desk.removeEventListener('scroll', note);
   }, [desk]);
   useLayoutEffect(() => {
-    // In the middle of the screen, over the page (the draft compared with, Write's tools): in the middle of the page still.
-    desk?.closest<HTMLElement>('.review-docs')?.style.setProperty('--rail-pad', `${pad}px`);
-    const { pad: pad0, scale: scale0, scroll } = was.current;
-    was.current = { pad, scale, scroll };
-    if (!desk || pad === pad0 || scale === scale0 || scale0 <= 0 || scale <= 0 || scroll <= 0) return;
+    // In the middle of the screen, over the page (Write's tools): in the middle of the page still.
+    const docs = desk?.closest<HTMLElement>('.review-docs');
+    docs?.style.setProperty('--rail-lead', `${lead}px`);
+    docs?.style.setProperty('--rail-pad', `${pad}px`);
+    const off = pad - lead;
+    const { off: off0, scale: scale0, scroll } = was.current;
+    was.current = { off, scale, scroll };
+    if (!desk || off === off0 || scale === scale0 || scale0 <= 0 || scale <= 0 || scroll <= 0) return;
     const top = parseFloat(getComputedStyle(desk).paddingTop) || 0;
     const eye = desk.clientHeight * 0.3;
     const y = Math.max(0, scroll + eye - top);
@@ -287,7 +290,7 @@ export function useRailShift(desk: HTMLElement | null, pad: number, scale: numbe
     const page = Math.floor(y / before);
     desk.scrollTop = top + page * after + (y - page * before) * (scale / scale0) - eye;
     was.current.scroll = desk.scrollTop;
-  }, [desk, pad, scale, pageH, gap]);
+  }, [desk, lead, pad, scale, pageH, gap]);
 }
 
 /** Title bar plus a scrolling desk with the document's pages, scaled to fit the desk's width. */
@@ -299,8 +302,9 @@ export function DocPane({
   scrollRef,
   onPaged,
   onScroll,
-  under,
+  over,
   gutter = 12,
+  aside = false,
   comments,
 }: {
   name: string;
@@ -310,10 +314,12 @@ export function DocPane({
   scrollRef: (el: HTMLDivElement | null) => void;
   onPaged?: () => void;
   onScroll?: () => void;
-  /** Drawn behind the first page, the size of a page: the page beneath in a stack. */
-  under?: ReactNode;
-  /** Room each side of the pages, for their shadow (and the turned page beneath). */
+  /** Drawn over the pages, in their scroller: what is done to this draft in side by side (ReviewPage). */
+  over?: ReactNode;
+  /** Room each side of the pages, for their shadow. */
   gutter?: number;
+  /** Keep room at the left for Compare's thumbnail of the other draft. */
+  aside?: boolean;
   /** The draft's comments, beside its pages. */
   comments?: PageComments;
 }) {
@@ -347,10 +353,15 @@ export function DocPane({
   const pageW = layout.page.widthPt * PX_PER_PT;
   const pageH = layout.page.heightPt * PX_PER_PT;
   const rail = !narrow && comments !== undefined && (pending !== null || hasComments(comments.paragraphs));
-  const { pad, scale } = railRoom(width, pageW, gutter, rail && (comments.start ? 'start' : 'centre'));
-  // Its right edge, from the desk's left one.
-  const pageRight = (comments?.start ? gutter : (width - pad - pageW * scale) / 2) + pageW * scale;
-  useRailShift(desk, pad, scale, pageH, 20);
+  const { lead, pad, scale } = railRoom(width, pageW, gutter, rail && (comments.start ? 'start' : 'centre'), aside && !phone ? ASIDE : 0);
+  // Its edges, from the desk's left one.
+  const pageLeft = comments?.start ? gutter : (width + lead - pad - pageW * scale) / 2;
+  const pageRight = pageLeft + pageW * scale;
+  useRailShift(desk, lead, pad, scale, pageH, 20);
+  // For the thumbnail, which stands beside the page.
+  useLayoutEffect(() => {
+    if (aside) desk?.closest<HTMLElement>('.review-docs')?.style.setProperty('--page-left', `${pageLeft}px`);
+  }, [desk, aside, pageLeft]);
 
   const paragraphOf = comments?.paragraphOf;
   const units = (): Unit[] =>
@@ -367,20 +378,13 @@ export function DocPane({
         className="doc-desk"
         ref={deskRef}
         onScroll={onScroll}
-        style={pad ? { paddingRight: pad } : undefined}
+        style={{ ...(lead && { paddingLeft: lead }), ...(pad && { paddingRight: pad }), '--page-w': `${pageW * scale}px` } as CSSProperties}
       >
+        {over}
         {phone ? (
-          // No page beneath on a phone: it is drawn page-sized, and the sheet here isn't a page.
           <FlowDocument items={items} layout={layout} onPaged={paged} />
         ) : (
-          <>
-            {scale > 0 && under && (
-              <div className="stack-under" style={{ width: pageW * scale, height: pageH * scale, left: `calc(50% - ${(pageW * scale + pad) / 2}px)` }}>
-                {under}
-              </div>
-            )}
-            {scale > 0 && <PagedDocument items={items} layout={layout} scale={scale} onPaged={paged} />}
-          </>
+          scale > 0 && <PagedDocument items={items} layout={layout} scale={scale} onPaged={paged} />
         )}
         {comments && (
           <CommentLayer
@@ -416,6 +420,21 @@ export function blockTops(desk: HTMLElement): Map<number, number> {
     tops.set(block, paged.offsetTop + slot.offsetTop + (body.offsetTop + el.offsetTop) * scale);
   }
   return tops;
+}
+
+/** The page of a pane that shows most of itself on screen: where the reader is. */
+export function pageInView(pane: Element): HTMLElement | null {
+  const view = pane.getBoundingClientRect();
+  const top = Math.max(0, view.top);
+  const bottom = Math.min(window.innerHeight, view.bottom);
+  let front: HTMLElement | null = null;
+  let most = 0;
+  for (const page of pane.querySelectorAll<HTMLElement>('.page-slot > .doc-page')) {
+    const r = page.getBoundingClientRect();
+    const seen = Math.min(bottom, r.bottom) - Math.max(top, r.top);
+    if (seen > most) [front, most] = [page, seen];
+  }
+  return front;
 }
 
 /** Marks the change being reviewed wherever it appears in `root` (both drafts, every page it spans). */

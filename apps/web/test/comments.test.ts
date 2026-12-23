@@ -1,7 +1,7 @@
 import { addComment, commentsIn, compareDocuments, type Paragraph } from '@redline/diff-core';
 import { A4, readDocx } from '@redline/docx';
 import { describe, expect, it } from 'vitest';
-import { RAIL_ROOM, initialsOf, localStamp, railRoom } from '../src/components/Comments.tsx';
+import { ASIDE, RAIL_ROOM, initialsOf, localStamp, railRoom } from '../src/components/Comments.tsx';
 import { exportClean, exportFile } from '../src/exportRedline.ts';
 import type { Draft, Run } from '../src/model.ts';
 
@@ -27,7 +27,7 @@ describe('comments in the files made', () => {
 
 describe('the page beside its comments', () => {
   it('stays in the middle at full size while there is room, then moves over, then shrinks', () => {
-    expect(railRoom(2000, 794, 56, 'centre')).toEqual({ pad: 0, scale: 1 });
+    expect(railRoom(2000, 794, 56, 'centre')).toEqual({ lead: 0, pad: 0, scale: 1 });
     const mid = railRoom(1300, 794, 56, 'centre');
     expect(mid.scale).toBe(1);
     expect((1300 - mid.pad - 794) / 2 + mid.pad).toBe(RAIL_ROOM);
@@ -36,8 +36,22 @@ describe('the page beside its comments', () => {
     expect(tight.pad + 24).toBe(RAIL_ROOM);
   });
   it('is as it was with no comments', () => {
-    expect(railRoom(1000, 794, 56, false)).toEqual({ pad: 0, scale: 1 });
+    expect(railRoom(1000, 794, 56, false)).toEqual({ lead: 0, pad: 0, scale: 1 });
     expect(railRoom(800, 794, 56, false).scale).toBeCloseTo(688 / 794);
+  });
+  it('keeps room at its left for the thumbnail of the other draft', () => {
+    const left = (width: number, rail: false | 'centre') => {
+      const { lead, pad, scale } = railRoom(width, 794, 56, rail, ASIDE);
+      return { x: (width + lead - pad - 794 * scale) / 2, right: (width - lead + pad - 794 * scale) / 2, scale };
+    };
+    // In the middle while there is room, then as far over as the thumbnail needs, then smaller.
+    expect(left(1300, false).x).toBe((1300 - 794) / 2);
+    expect(left(1000, false)).toMatchObject({ x: ASIDE, scale: 1 });
+    expect(left(870, false).x).toBeCloseTo(ASIDE);
+    expect(left(870, false).scale).toBeLessThan(1);
+    // Between the thumbnail and the comments.
+    expect(left(1100, 'centre').x).toBeCloseTo(ASIDE);
+    expect(left(1100, 'centre').right).toBeCloseTo(RAIL_ROOM);
   });
 });
 

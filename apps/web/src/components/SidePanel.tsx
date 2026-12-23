@@ -4,6 +4,7 @@
 // the editing tools in Edit.
 import { ArrowLeft, Eye, FileText, PenLine } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { time } from '../motion.ts';
 import { Segmented, titleCase } from './ui.tsx';
 
 export type PanelMode = 'review' | 'edit';
@@ -20,6 +21,9 @@ export type Lens = 'read' | 'triage' | 'compare' | 'write';
 export interface LensHandle {
   anchor: () => Anchor | null;
   leave: (then: (at: Anchor | null) => void) => void;
+  /** Compare side by side: makes the other draft small again before going, so the page is where the next lens has it and
+   * the thumbnail can go under it. Resolves once it has; null if there is nothing to do. */
+  fold?: () => Promise<void> | null;
 }
 export type LensRef = RefObject<LensHandle | null>;
 
@@ -44,24 +48,37 @@ const LEAVE_SECTIONS = 5;
 
 /** How long leaving takes: until the last of the panel's sections has gone. */
 export function leaveMs() {
-  const out = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-out')) || 160;
+  const out = time('--t-out') || 160;
   return out + LEAVE_STAGGER * (LEAVE_SECTIONS - 1);
 }
 
 /**
  * Leaving one mode for the other: `leaving` turns on (app.css .review.leaving: the panel's sections, and Review's
  * floating button, sink and fade out), then `then` runs once they're gone and the other mode comes in. At once under
- * reduced motion. A second request while leaving is ignored.
+ * reduced motion. A second request while leaving is ignored. `last`: what is still on its way out by then, to be waited
+ * for too, so nothing is taken away partway (Compare's thumbnail).
  */
-export function useLeave(): [boolean, (then: () => void) => void] {
+export function useLeave(): [boolean, (then: () => void, last?: () => Animation[]) => void] {
   const [leaving, setLeaving] = useState(false);
   const timer = useRef(0);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  function leave(then: () => void) {
+  const up = useRef(true);
+  useEffect(() => {
+    up.current = true;
+    return () => {
+      up.current = false;
+      window.clearTimeout(timer.current);
+    };
+  }, []);
+  function leave(then: () => void, last?: () => Animation[]) {
     if (timer.current) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return then();
     setLeaving(true);
-    timer.current = window.setTimeout(then, leaveMs());
+    timer.current = window.setTimeout(() => {
+      const still = last?.() ?? [];
+      if (!still.length) return then();
+      // Gone from the screen some other way meanwhile (Esc), it leaves for nowhere.
+      void Promise.allSettled(still.map((a) => a.finished)).then(() => up.current && then());
+    }, leaveMs());
   }
   return [leaving, leave];
 }

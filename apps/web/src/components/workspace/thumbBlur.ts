@@ -150,7 +150,7 @@ function thumbsIn(root: Element): HTMLElement[] {
 /** While a zoom is on, or Compare's pages fly (pageFlight.ts), the pages that fly in it are its pictures, not these. */
 const flying = (el: Element) => {
   const now = document.documentElement.classList;
-  return (now.contains('ws-zoom') && el.matches('.vt:not([data-vt-still])')) || (now.contains('page-flight') && el.matches('.stack-under'));
+  return (now.contains('ws-zoom') && el.matches('.vt:not([data-vt-still])')) || (now.contains('page-flight') && el.matches('.against-thumb'));
 };
 
 /** How far everything round a page is scrolled. The pages of a row share it, so it is added up once a frame. */
@@ -175,6 +175,13 @@ function readThumb(el: HTMLElement): ReturnType<Followed['read']> {
   // The box round a turned page is larger than the page.
   const wide = b.width / (Math.abs(Math.cos(turn)) + (h / w) * Math.abs(Math.sin(turn)));
   return { at: { x: b.left + b.width / 2, y: b.top + b.height / 2, w: wide, h: (wide * h) / w, turn, scale: wide / w }, scrolled: scrolledIn(el.parentElement), w, h };
+}
+
+/** Where a page is drawn now: its middle, its own size as drawn, and its turn. */
+export function placeOf(el: HTMLElement): Place | null {
+  const at = readThumb(el)?.at ?? null;
+  scrolls.clear();
+  return at;
 }
 
 const onScreen = (p: Place) =>
@@ -276,6 +283,13 @@ export function clearThumbs() {
   for (const [key, f] of [...followed]) drop(key, f);
 }
 
+/** How far along the Table's row is, as Table.tsx scrolls it while its pages fly: said rather than read off the row, which
+ * would lay the page out again each frame. */
+const rows = new WeakMap<Element, number>();
+export function noteRow(row: Element, left: number) {
+  rows.set(row, left);
+}
+
 /** How much of its flight a page takes to change from its old picture to its new one, when both are the page. */
 const HAND_OVER = 0.3;
 /** Looks at the smear this many times over that. */
@@ -283,7 +297,7 @@ const STEPS = 6;
 
 /** The page now on screen that a view transition calls `name`. */
 const named = (name: string) =>
-  [...document.querySelectorAll<HTMLElement>('.vt, .doc-page, .page-slot, .editor-sheet, .stack-under, .tb-draft')].find((el) => getComputedStyle(el).getPropertyValue('view-transition-name') === name) ?? null;
+  [...document.querySelectorAll<HTMLElement>('.vt, .doc-page, .page-slot, .editor-sheet, .against-thumb, .tb-draft')].find((el) => getComputedStyle(el).getPropertyValue('view-transition-name') === name) ?? null;
 
 /** Write's sheet is as tall as the draft: a page's worth of it stands for it. */
 const PAGE = 1.5;
@@ -322,7 +336,8 @@ function lands(el: HTMLElement): { at: Place; w: number; h: number } | null {
  * piles, which has no words to hand over to.
  *
  * Where each goes is known as it sets off, so it is read once and worked out from then on: asking the browser where a
- * transition's pictures are makes it style and lay out the page there and then, which cost more than all the rest.
+ * transition's pictures are makes it style and lay out the page there and then, which cost more than all the rest. Only
+ * the Table's row moves where they land, scrolling as they fly (noteRow).
  */
 export function followFlight(t: ViewTransition) {
   if (isLite() || reduced()) return;
@@ -355,7 +370,8 @@ export function followFlight(t: ViewTransition) {
       sheet.insertRule(`:root::view-transition-old(${name}), :root::view-transition-new(${name}) { animation-duration: ${fade * HAND_OVER}ms !important; animation-fill-mode: both !important; }`);
     // One that is only leaving, or only arriving, goes nowhere.
     if (!el || !from || !to || !duration) continue;
-    const at = (t: number) => between(from.at, to.at, curve(Math.min(1, Math.max(0, (t - delay) / duration))));
+    /** `by`: how far across its landing place has moved since it set off. */
+    const at = (t: number, by = 0) => between(from.at, { ...to.at, x: to.at.x + by }, curve(Math.min(1, Math.max(0, (t - delay) / duration))));
     // The old picture's blur, as soft as the streak is long, but every way at once, so half as much. Said all at once, for
     // the browser to play by itself.
     const frame = 1000 / 60;
@@ -369,8 +385,11 @@ export function followFlight(t: ViewTransition) {
         }),
         { pseudoElement: `::view-transition-old(${name})`, duration: over, delay },
       );
+    const row = el.closest('.tb-row');
+    const along = () => (row && rows.get(row)) ?? 0;
+    const left = along();
     const f: Followed = {
-      read: (now) => ({ at: at(now - began), scrolled: { x: 0, y: 0 }, w: to.w, h: to.h }),
+      read: (now) => ({ at: at(now - began, left - along()), scrolled: { x: 0, y: 0 }, w: to.w, h: to.h }),
       draw(filter) {
         smears.set(el, filter);
         write(el);

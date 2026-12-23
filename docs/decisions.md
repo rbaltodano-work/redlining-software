@@ -1685,7 +1685,7 @@ with its change drawn as lines; hovering shows the numbers, clicking goes there.
   Paragraphs before the first clause, and plain ones after the last (a signature block), stand alone as "Paragraph N".
 - **The open section stays in line with the others** (owner, same day). Standing it 24px further in, and 16px of room
   above and below it, were both tried and dropped.
-- Write and Triage keep the row per change.
+- Write keeps the row per change (so did Triage, until 2026-12-23).
 - Fixed on the way: a long line in these lists widened its row past the panel, so it was cut off without an ellipsis.
 
 ## 2026-12-22 — The Record as a dashboard again: figures as tiles, the clauses in words, charts
@@ -2059,3 +2059,318 @@ comments left here should be in the Word files that go out.
   be saved and finished.
 - **In both Word exports** (tracked and clean), with replies and what is resolved. Not in the PDF.
 - Adding a comment isn't undone with Ctrl+Z; delete it instead.
+
+## 2026-12-23 — A draft can be renamed, moved or deleted
+Owner's ask: a wrong document uploaded to a project couldn't be got rid of.
+- **A "…" at the top right of the draft's page** (`DraftActions.tsx`), a dark brown circle in both modes (owner; it was first
+  a rounded square in the card's color, at the top left). On the Table it comes up with the pointer on the page,
+  which stays lifted while the menu is open; Tab from the page reaches it. On the chooser (Open With) it is always there. By
+  touch it is only on the chooser. (From 640 to 900px wide the chooser has no page, so it is only on the Table there.)
+- **Rename** types over the name where it is: under the page, or the chooser's title. The name given now shows everywhere the
+  draft is named (the Record, the Compared-against menu, Write and Combine Markups went by the file's name).
+- **Move to Project** opens a second menu beside the first, of the other projects, each with how many drafts it has (two can
+  share a name). The draft takes its place there by date, with the draft being written from it. Its comparisons are kept,
+  so moving it back finds how far they were read. From the chooser you go with it; from the Table you stay.
+- **Delete asks first**, with the focus on Keep (in the menu's place at first; now a full-screen dialog, below). The draft being written from it and its comparisons go
+  too. There is no undo.
+- **A project left with no drafts is gone**: the menu says so before the only one is deleted or moved.
+- The rules are in `drafts.ts`, tested in `drafts.test.ts`.
+
+## 2026-12-23 — The Record's lines are color coded
+Owner's ask: see what changed in each clause from its line, without opening it. This replaces "what differs in ink and
+the rest grey" and the colour rule in "The Record from scratch" (2026-12-22); the rest of that entry stands.
+- **Marked as in Compare**: under the first draft, the words since taken out are red and struck; under the latest, the
+  words put in are green. The words around them stay grey. A clause taken out or put in whole is marked whole.
+- **"Moved, its words the same" is purple**, as a move is everywhere else. The other notes ("Taken out", "Not in Draft 1",
+  "Back as in Draft 1") stay grey: the words beside them carry the color, or nothing differs.
+- The same in every view (All changes, To read, Our points, Figures).
+
+## 2026-12-23 — In Compare, the draft compared with is a thumbnail beside the page
+Owner's ask: instead of the "vs" pill over the page, a small thumbnail of the draft compared with, to the left of the
+document; and no page behind page one. Replaces the pill's place in "The draft compared against is on the page, not the
+bar" (2026-12-18) and the stack's turned page beneath (2026-12-12).
+- **The thumbnail stands level with the top of the page and stays as it scrolls.** 136px wide, down to 84px where there is
+  less room beside the page.
+- **A click on it opens that draft side by side**; a click on the name under it opens the list of earlier drafts.
+- **Under it are the draft's number and name**, as under a page on the Table, without the date (owner, same day). The
+  chevron comes up with the pointer.
+- **The list scales in and out where it can be seen to** (owner, same day, twice). At the other menus' 4%, from its middle,
+  its edges moved about 2px. It now grows from the corner by the name, by 12%, and is solid by halfway. Picking a draft
+  drew the page anew at once and took the list with it; now the list leaves first, then the draft changes.
+- **It comes out from under the page as Compare opens and goes back under it on the way to Read or Write** (owner, same
+  day). Opened from the Table it waits for the page to land. Picking another draft only fades the new one in.
+  Leaving from side by side, the draft is made small first (in 380ms), then goes under; Compare then opens with the
+  thumbnail.
+- **The next lens waits until it is under** (owner, same day: it was cut off partway). Both were timed at 260ms, and the
+  clock for the lens started first. It now takes 320ms and the lens waits for the slide itself (`useLeave`'s `last`).
+- **To Triage it goes under the page as that shrinks** into Triage's thumbnail (owner, same day), as the page's neighbours do
+  (`zoom.ts UNDER_PAGE`); from side by side, the other draft's page in view does.
+- **From a clause's wording on the Record it comes out of the pile instead** (owner, same day; only there): the draft clicked
+  grows into the page and the one it is compared with leaves the pile with it, straight to its place beside the page; its
+  name comes in as it lands. Under other sheets in the pile, it fades up through them (`zoom.ts outOfPile`). Not on a phone,
+  which has no thumbnail.
+- **Going back to that clause (Esc), it returns to the pile** (owner, same day), the same way in reverse: the page and the
+  thumbnail leave together and each goes in at its own depth, under the sheets that lie over it (`zoom.ts deepInPile`).
+  Only from Compare to the Record; the timeline has no pile, so there it goes with the rest of the view.
+- **From the line between two drafts, both pages fly from the row to their places** (owner, same day), the later into the
+  page and the earlier to its thumbnail (its page, side by side); the same from the project's Review button and the
+  Record's links to a comparison (`App.tsx openPair`). Compare opens already at the change it is on: it used to glide there
+  during the flight, so the page flew to page one's place, off the screen. Back to the row, by Esc or the project's name, both fly
+  home (`goesHome`). Not on a phone.
+- **It scrolls with the document, as side by side does** (owner, same day): it is a window the size of one page on the
+  draft's own pages, marks included, the same text at the same height in both (`inStep.ts`, shared with side by side). At
+  1000px and under, where the whole screen scrolls, it stays on its first page.
+- **Side by side, a dark round button at that draft's top right makes it small again**, the same as the Table's "…". It
+  comes up with the pointer on the draft and stays in reach as it scrolls. Escape does the same. At 1000px and under it
+  is always there.
+- **As it opens side by side, its pages above and below come in from the top and bottom of the screen** (owner, same day), as
+  they do when a draft is opened from a clause on the Record; made small, they go back out that way. The draft being read
+  has its neighbours on screen already, so they go along with its page (`pageFlight.ts markBeside`). They faded in place
+  before.
+- **No page only fades in, however side by side is come to** (owner, same day). Opened straight into it (a wide window, from
+  the Record's links, the timeline, the chooser or Triage), the compared draft's page comes from under the one that flies and
+  the pages above and below it from the top and bottom, and they go back that way (`zoom.ts besideFront`, `underPage`). As
+  the thumbnail opens or closes, the page of the draft being read that was flying stays the one that flies even if another
+  then shows more of itself; otherwise its neighbours had nothing to go along to, and faded.
+- **From Read or Write, Compare opens with the thumbnail on a wide window too**: side by side the page would jump aside.
+- **Its name is over its first page there**, with the same list, and scrolls away with the page.
+- **The reader's place is kept both ways** (it went back to the open change before), and the page being read is the one
+  that flies, not page one.
+- **Room for it is kept in Read and Write too**, so the page still doesn't move between the three. In a window under about
+  1475px wide the page therefore stands a little right of the middle, and under about 1375px it is a little smaller.
+- **On a phone the pill stays**: there is no room beside the page, and no side by side. Triage's heading keeps it too.
+- Wider than 1920px a comparison still opens side by side, except from Read or Write.
+
+## 2026-12-23 — The other pages close up under the one that flies, and Triage's heading is only the name
+Owner's asks. Where "Opening Triage, the draft's page shrinks to sit over the title" (2026-12-22) and the lens-slide entry
+(2026-12-18) differ, this one stands.
+- **Leaving Read or Compare for a thumbnail** (Triage, the chooser, the Table, the Shelf), the pages either side of the one
+  that flies shrink with it and close up under it; **opening, they come out from under it** to their places. Same time and
+  curve as that page (`zoom.ts underFront`, workspace.css `.ws-zoom-under`). Two pages either side go, in view or not: page 2
+  is usually below the screen, and comes into sight as page 1 shrinks.
+- **Triage and Compare fly too**, as Triage and Read do; the 20px slide between them is gone (`lensSlide.ts` removed).
+- **Write is one long sheet**, with no pages to gather: it folds up into the thumbnail and opens out of it, as before. So does the draft
+  on a phone, where it is one sheet in every lens.
+- **From a clause on the Record the neighbours still come in from the top and bottom of the screen** (2026-12-22); going back
+  there they close up under the page.
+- **Triage's heading is only the draft's name**: the "vs" pill and "N cards to sort" are gone. The draft compared against is
+  changed in Compare; the count is under the deck ("1 of 8").
+
+## 2026-12-23 — The draft being written and the next draft's slot blur in where they stand
+Owner's call: as the fold went over, or a project was opened or left, these two on the Table did nothing while the pages flew.
+They don't fly to the pile, since they are no page of it.
+- **They fade in, growing from 90% and clearing from a 24px blur, left to right, 0.15s apart**, on opening a project and on
+  coming back up from the Record. **The first starts as the first page sets off and the last is there as the last page
+  lands** (owner, same day; first they waited for the last page to set off), so how long each takes follows from how many
+  drafts there are, 200ms at the least. Each goes with what is under it
+  (its name, or Write It Here and Sample). workspace.css `tb-aside-in`.
+- **They go the same way, both at once**, in 320ms (`--t-page`): going down to the Record as the labels do, and when the
+  Table is left for anything but one draft (`zoom.ts asides`).
+- Coming back out of a draft they are just there, as the rest of the Table grows back as one.
+- No blur on a machine found too slow for it; no movement with reduced motion.
+
+## 2026-12-23 — Our points is an outline
+Owner's ask, tried as a test first and kept ("that's how it should look"). In the Record, Our points no longer shows the
+table with fewer clauses; this replaces that part of "The Record from scratch" (2026-12-22). The other views followed the
+same day (next entry).
+- **By what became of each point**: I. Not taken up, II. Changed since, III. No answer yet, IV. Resolved; a group with
+  nothing in it is left out and the numerals close up.
+- **Then the clause, under its own number in the document** (3., 15A.), so the outline and the contract agree. Within a
+  group the points go by the draft they were raised on, then in document order.
+- **Then a, b, c**: what the draft changed, our point on it, what the next draft did. The words are marked as in Compare,
+  and a draft's line opens that change there.
+- **Two clauses abreast from 1200px of room**, one below that. Type, space and hairlines only.
+- **The count is of points**, not of clauses that have one.
+- A clause's wording in every draft is not unfolded from here; All changes still does that, and still shows a point under
+  its clause.
+- `PointsOutline.tsx`, `points-outline.css`.
+
+## 2026-12-23 — Triage's columns list their cards as Compare lists its sections
+Owner's ask: Accepted and Push Back should look like Compare's list, from the same component. Replaces the rows with a dot,
+the words changed and a tick (2026-12-17, "Triage's columns use Compare's rows"), which Compare itself had since left.
+- **One component draws the line in both** (`SectionList.tsx DiffRow`): the name, and a green and a red bar that give way to
+  the numbers when pointed at. No ground under the list; a change already read is dimmer, with no tick. The bars share
+  Compare's scale, so a change's bar is as long in either.
+- **The card sorted last is unfolded, the others closed** (owner, same day): one row across the two columns. Under its line
+  is what the change did, its whole wording marked up, as Compare's open section has it (`ChangeEntries`, shared), and our
+  position. It folds as the next card lands; undone, the one before opens again. All closed, then all unfolded, were tried
+  first. A row carried out of a column is its line only.
+- **The order cards were sorted in is kept** when Triage is left and come back to (it went back to the deck's order), read
+  from the saved marks. Changing a position later doesn't make that card the latest.
+- **The card on hover stays** (owner, same day): it is how a closed row is read without leaving Triage. (Since removed: see "No
+  card on hover in Compare or Triage" below.)
+- **The columns grow with the window**, from 260px to the 350px of Compare's panel, for the wording.
+- **A line for each card, not each section**: two changes in a section can be sorted apart, so its name can come up twice.
+- **The edits that change no words are one line**, with a dot and 0, and each edit under it named by its clause.
+- **Kept from Triage**: dragging, and a click opening the change in
+  Compare.
+- **The two buttons stand at the end of the line on hover**, with the numbers before them. At 1000px and under they are always
+  there, by width: a touchscreen PC says it can't hover, which had them always showing.
+- `ChangeRow` is now only Write's, without its tick, flag and `line`.
+
+## 2026-12-23 — All changes, To read and Figures are outlines too, and clauses glide between the views
+Owner's asks: the look of Our points everywhere on the Record ("how organized and easy to read it is"), and switching
+between the views animated. The table is still there with `?table` in the address, until the owner says to drop it.
+- **In the contract's order, without the numerals**: these views say what each clause says now against the start, so they
+  read down beside the contract; what became of our points is Our points' question.
+- **A line from the first draft to now, in one run**, where more than one draft changed the clause; under it a, b, c, only
+  the words each draft changed, with our points and their answers in their place. A change of several places at once keeps
+  the words around it. A clause changed once has that one line, without a letter.
+- **One run of an edit's two sides** is `inOneRun` in packages/diff-core, with tests: a comma put in or taken out near a
+  change had the words in the wrong order.
+- **From one view to another, a clause in both glides to its new place** (`regroup.ts`), over 560ms (`--t-flight`). Only
+  its number and name cross over; its text goes out before and comes back as it lands, since whole paragraphs crossing
+  each other were a jumble. One that only goes up or down keeps its text. What is only in one view goes out in 160ms, and
+  the other's rises in after it.
+- **A click never waits**: the new view is there at once under a fading copy of the old, and a second click mid-way sets off
+  from where things are. No movement with reduced motion.
+- `ClauseOutline.tsx`, `outlineParts.tsx`, `regroup.ts`.
+
+## 2026-12-23 — Home, with a quick redline above the projects
+Owner's ask: call the projects page Home, and put a section above the projects for a quick redline of two documents.
+**The section was replaced the same day** by the New Project page ("New Project is a page, and the page is the drop overlay"); the
+name Home stands.
+- **Home** is the name in the bar and on the way back. The page has two sections, Quick Redline and Projects. In the code it is
+  still the Shelf.
+- **Two places, Original and Revised**, the size of a pile's page. Each takes a file dropped or chosen and shows its first
+  page. Compare takes the focus once both are in, and opens them straight in Compare, past the chooser.
+- **The order is the one they were put in**, whatever the files are dated: a revised draft dated before its original is marked
+  as following it (`follows`, model.ts), until its date is set by hand. Two dropped together go in by date, then by the number
+  in the name; the button between them swaps them.
+- **The pair becomes a project**, named after the original, so nothing done to it is lost. Not asked for: the alternative is
+  quick redlines kept out of Projects.
+- **Files held over Home light up where they would go** (a place, or New Project for anywhere else) instead of the
+  full-window "Drop to start a project", which covered the places. The full-window one stays on a project's pages; it no
+  longer stays up after a file is dropped on the Table's own slot.
+- `QuickRedline.tsx`, `quick.test.ts`.
+
+## 2026-12-23 — Projects can be renamed or deleted from the projects screen, and deleting is asked and shown in full
+Owner's asks: the "…" on projects too; the question as a full-screen popup like Prodometer's, for drafts and projects; then
+what is deleted grows, rises, blurs and fades, and the others shift over.
+- **The "…" is a draft's** (`DraftActions.tsx`, `ProjectActions`), on the pile's top page, with Rename and Delete. It comes up
+  with the pointer or the arrow keys. By touch, and at phone width, it is always there: a project has no other place for it.
+- **Rename** types over the name under the pile. Enter leaves you on that project, so Enter again opens it.
+- **Deleting a project** takes its drafts, what is being written in it, and every comparison one of its drafts is in, also with
+  a draft since moved to another project (`drafts.ts deleteProject`, tested).
+- **The question is the design system's dialog** (`Modal.tsx`), a card over the whole window, dimmed and slightly blurred: what is
+  deleted, what goes with it, and that it can't be undone. Esc, the close button and a press outside keep it. Still no undo.
+- **What is deleted goes out over 480ms**, once the dialog is nearly gone: up 32px, to 112%, blurring as it fades. The others set
+  off 40% into that and glide over 380ms; on the Table their pages grow if the row now has room. (`depart.ts`; no movement with
+  reduced motion, no blur on a slow screen.)
+- **From Open With, or a project's only draft**, the page goes out first and then the view changes, to the Table or home.
+- Moving a draft to another project is as it was.
+
+## 2026-12-23 — New Project is a page, and the page is the drop overlay
+Owner's ask, on seeing Quick Redline: a New Project page with two document rectangles and a button to compare; files dragged in
+from Home or there, as many as you like, put in order for you; and the overlay that asks for them being that same page in
+skeleton form, so letting go morphs into it. Replaces the Quick Redline section.
+**Changed the same day** ("New Project's places draw themselves in, and Compare opens from them"): the lines on the empty places,
+the Add Draft button, where three or more open, and where Esc goes.
+- **Two places from the start** (`NewProject.tsx`). A click on one opens the file picker for one file; Add Draft adds more. Each
+  can be taken out, and two side by side swapped.
+- **Files held over Home or the page bring up the page itself**, bare: the two empty places with their lines, breathing, over
+  Home blurred. With every place taken, one more waits. Let go, it is the same elements: the ground closes over Home, the words
+  change, each draft fades in on the page that was waiting, and places past two slide out from under the last.
+- **An empty place is US Letter**, as most drafts here are, so it seldom changes shape as it is filled.
+- **The order comes from the names** (`draftOrder.ts`, tested): the draft number ("Draft 2", "v3", "2nd draft", "Lease (2)"), with
+  an original first and a final last; one without a number among others that have one goes first. Else the date in the name,
+  read month first; else the date in the draft; else the name. Drafts chosen into a place or swapped stay where they were put,
+  and later ones go after them.
+- **The project keeps the order on the page** whatever the drafts are dated (`follows`, model.ts).
+- **Two drafts open straight in Compare; three or more open the project**, where each round's changes are; one starts a project
+  on its own, as before.
+- **Leaving for Home clears the page**; Settings doesn't. Esc from the new project goes Home, not back to an empty page.
+- Files held over a project's own pages still get the full-window "Drop to add to".
+
+## 2026-12-23 — Home recedes behind a project, as the Table does behind a draft
+Owner's ask: the whole projects page fades and scales out on entering a project, and back on leaving it, as what is behind the
+timeline does around a document.
+- **The same motion**: Home shrinks to 90%, blurs and fades behind the project's pages, and comes back from there, over
+  `--t-flight` on the app curve (`.ws-zoom-open`, `.ws-zoom-close`; no blur on a slow screen). The bar stays put. The curve is now
+  one property, `--app-curve`.
+- **Only the project's own pages fly**, spreading and gathering as before. The other projects' piles go with the page; they used
+  to fade where they stood (`zoom.ts` `opens`).
+- **From anywhere in a project**: Home comes back the same way from Open With or a draft on the page. From Open With the page
+  now takes the usual flight, not the quick one, in step with it.
+- Home's heading and New Project no longer rise in on their own after a zoom.
+- **The project's page waits for it** (owner, same day: it didn't look the same yet). Its heading, captions and the lines between
+  drafts were there at full size at once, over Home as it receded. They now come in as Open With's text does, from 95% and
+  blurred, 120ms in. The pages, and the cards still being written, keep their own timing.
+
+## 2026-12-23 — New Project's places draw themselves in, and Compare opens from them
+Owner's asks, on using the New Project page.
+- **An empty place is US Letter and bare**: no skeleton lines, only the upload icon in its middle, which stays while files are held
+  (the words under it go). It was A4 for an hour: too tall next to the drafts that come in (owner). A draft of another shape is as
+  tall and takes its own width, so an A4 one is a little narrower.
+- **The border draws itself** clockwise from the top left over 900ms as it fades up, each place 160ms after the one before: a mask
+  over the dashes is what is drawn, so they stay dashes. The same when files are held over Home. None of it with reduced motion.
+- **Take out is the "…" button's look**, a light X on dark in both themes, with its middle on the page's top right corner.
+  It leaves the place there, empty, also past the second (it used to go). Compare passes over empty places.
+  Past the second an empty place has the X too, which takes the place away: its border draws back, as when the file picker is
+  closed without a file, and the ones after it close up. The first two places always stay.
+- **Held over the window, there is a place for each file**, two at least (`withRoom`, tested). The browser says how many there are, and
+  their kind, before they are let go, not their names. On the page itself, those already empty count.
+- **Pages can be carried into another order**, as well as swapped by the button: past 5px of moving the page lifts and follows the
+  pointer along the row, the others make room and the numbers under them change as it passes; Esc puts it back. Near an end of
+  a row that scrolls, it scrolls. By touch it is held 280ms first, so a swipe still scrolls. A plain click still chooses another
+  file. Order set by hand stays, as with the button (`movePlace`, tested).
+- **Add Draft is a round plus beside the last place**, hung off the end of the row so the places stay centred; on a phone it is
+  under them. Pressed, a place comes up round it and glides into the row, the others moving over, as its border draws and the plus
+  fades in its middle; the file picker opens as that starts, not after it. Closed without a file, the border draws back, the place goes back to where the
+  plus is, and the plus has the focus again. The circle never turns into the border.
+- **The row scrolls sideways once it is longer than the window**, as the Table's does: no scroll bar, its ends fading out. The pages
+  keep their size however many there are (they used to shrink, then wrap). Adding from the plus goes to the end. A phone keeps
+  two to a row, scrolled down.
+- **Durations are read from the tokens with `time`** (motion.ts): the build shortens `560ms` to `.56s`, so a bare `parseFloat` made
+  the row's glide half a millisecond long in the built copy.
+- **Two drafts open in Compare; three or more open the project**, on its row (owner: for a few hours three or more opened Compare
+  too). Either way the pages fly to their places there and the rest shrinks and blurs away behind: into Compare as from the
+  project's row, into the row as a project opens from Home (`zoom.ts` `fromNew`).
+- **The button says which**: Compare, or Make Project from the third draft. The words cross as it changes width.
+- **Esc from Compare goes to the new project's own page**, then Home.
+- **No white flash behind it** (owner, same day). In light mode a white sheet shrank and blurred away with Home. The browser
+  crossfades views by adding their light, so if one ran a few frames behind, the two parchments added up to white. A view that
+  recedes or returns, Home or the Table, now only fades over the other, on the page's colour (`ws-zoom-gone`, workspace.css).
+
+## 2026-12-23 — A project's row scrolls along to its latest draft as it opens
+Owner's ask: a project with many drafts was at its right end from the start.
+- **It starts at the first draft and scrolls to the latest while the pages spread into it**, over `--t-flight` on `--ease`, coming to
+  rest where it used to open (Table.tsx). On a phone it ends with the latest draft in the middle. A row that fits doesn't move.
+- **Not** when coming back out of a draft (the row is where it was left), on the Record, or with reduced motion.
+- The pages' motion blur allows for the row moving under them (`noteRow`, thumbBlur.ts).
+- **Its time is read with `time`** (now in motion.ts, next entry): the build shortens `560ms` to `.56s`, which the Table read as half a millisecond, so in
+  the built copy the row had also been jumping, not gliding, to a page flying home to it.
+
+## 2026-12-23 — Scripts read the motion tokens in one place
+The build shortens a token like `380ms` to `.38s`, and seven places read that as 0.38ms: in the built copy (the owner's everyday
+one) what they timed was over at once, though right in `npm run dev`.
+- **`apps/web/src/motion.ts` is the one reader** (`time`, `token`), understanding both; tested in `motion.test.ts`. Nothing else
+  should parse a `--t-…` token itself. The design system's own `segmented.js` does so rightly, and is not edited here.
+- **Now taking their proper time in the built copy**: the top bar's lens switch unfolding and folding, the side panel leaving, the
+  sidebar's fold, menus and Triage's cards closing, and the old Compare Drafts page's flight.
+
+## 2026-12-23 — No card on hover in Compare or Triage
+Owner's call: the card that came up beside a change pointed at got in the way, and clicking to open it is better. Replaces "Hovering a
+row brings its whole card up beside the column" (2026-12-18), "A hover card's title is the size of its text" (2026-12-22) and "The
+card on hover stays" (above).
+- **Pointing at a change in Compare's list or Triage's columns only swaps its bars for the numbers** (and, in Triage, shows its two
+  buttons). A click opens it: on the page in Compare, from Triage in Compare.
+- **Our position on a change pushed back no longer shows in Compare**, only its flag: the card was the one place it did. It is still
+  under the card sorted last in Triage, on the issues list and in the Record's Our points.
+- `ChangePeek.tsx` and `Peek` (ChangeCard.tsx) are gone. The tips that trail the pointer (timeline, Table, chooser) stay.
+
+## 2026-12-23 — The PDF writer is part of the app's main file
+Owner: Download PDF said "The file couldn't be made". It was a file of its own, loaded when first asked for, and named afresh by
+each build: a tab open since before a rebuild asked for one no longer there. Replaces "pdf-lib is loaded only when a PDF is asked
+for" (2026-12-14).
+- **Nothing is loaded on demand.** The app is served from this computer, so the larger first load (about 425 kB more) costs little,
+  and a tab goes on working whatever is built after it.
+- **A line break in a draft's name** no longer stops the PDF: in the lines under its heading and at its foot it is a space (tested).
+- An export that fails says why in the browser's console.
+
+## 2026-12-23 — The PDF marks changes by colour alone, with no highlight
+Owner's ask. Replaces the highlights in "PDF: marked up as on screen" (2026-12-14); the screen keeps its own.
+- **Insertions are green text, deletions red text**, in the design system's green and red for text on white (`#027a40`, `#c0292f`):
+  the muted olive and brick used on the highlights would look close to black without them.
+- **Deletions are still struck through**, and changed lines keep the bar in the margin, so removed words can't be read as part of
+  the draft, in black and white too. Insertions there are told only by the bar.

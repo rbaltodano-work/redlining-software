@@ -1,34 +1,40 @@
-// The Shelf: every project, each as the pile of its drafts, the latest on top and the earlier ones' edges showing
+// Home (the Shelf): every project, each as the pile of its drafts, the latest on top and the earlier ones' edges showing
 // behind it (two at most; the rest lie squarely under them). A pile opens its project's Table, its top page growing
-// into the Table's last page and every sheet behind flying to its draft's page. A new project starts by dropping its drafts here, however many there are: they are put in date order,
-// and each is compared with the one before it. The arrow keys step through the projects (← and → in order, ↑ and ↓ a
-// row at a time) and Enter opens the one stepped to.
+// into the Table's last page and every sheet behind flying to its draft's page. A new project starts on its own page (NewProject.tsx),
+// which also comes up to take files held over this one. The arrow keys step through the projects (← and → in order, ↑ and ↓ a
+// row at a time) and Enter opens the one stepped to. A "…" on the pile's top page renames or deletes the project (owner,
+// 2026-12-23): it comes up as a draft's does on the Table, and by touch, with no pointer to rest there, it is always there.
 import { FlaskConical, PenLine, Upload } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { formatDay, projectUnreviewed, type Project, type Run } from '../../model.ts';
 import { PageSheet } from '../DraftPage.tsx';
+import { EditableName, typeOver } from '../ProjectHeader.tsx';
 import { plural, titleCase } from '../ui.tsx';
+import { ProjectActions } from './DraftActions.tsx';
 import { useFlown } from './zoom.ts';
-
-const DOCX = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 export function Shelf({
   projects,
   runs,
   onOpen,
-  onFiles,
+  onRename,
+  onDelete,
+  onNew,
   onSamples,
 }: {
   projects: Project[];
   runs: Run[];
   onOpen: (id: number) => void;
-  /** Drafts dropped in or chosen: a new project. */
-  onFiles: (files: File[]) => void;
+  onRename: (p: Project, name: string) => void;
+  onDelete: (p: Project) => void;
+  /** To the New Project page. */
+  onNew: () => void;
   /** The made-up equipment lease, two drafts of it. */
   onSamples: () => void;
 }) {
-  const [over, setOver] = useState(false);
   const flown = useFlown();
+  /** The project whose name is being typed over. */
+  const [renaming, setRenaming] = useState<number | null>(null);
   // Most recently touched first: the project with the newest draft or draft in progress.
   const sorted = useMemo(() => [...projects].sort((a, b) => touched(b).localeCompare(touched(a))), [projects]);
   const empty = projects.length === 0;
@@ -39,15 +45,18 @@ export function Shelf({
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const unkey = () => grid.current?.removeAttribute('data-keyed');
+    // By the input last used, as on the Table (`data-touch`).
+    const touched = (e: PointerEvent) => grid.current?.toggleAttribute('data-touch', e.pointerType === 'touch');
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Tab') unkey();
       if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.defaultPrevented) return;
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
       const t = e.target;
       if (t instanceof HTMLElement && t.closest('input, textarea, select, [role="listbox"], [role="menu"], [contenteditable]:not([contenteditable="false"])')) return;
-      const items = [...(grid.current?.querySelectorAll<HTMLButtonElement>('.shelf-project') ?? [])];
+      const items = [...(grid.current?.querySelectorAll<HTMLButtonElement>('.shelf-open') ?? [])];
       if (!items.length) return;
-      const at = items.indexOf(document.activeElement as HTMLButtonElement);
+      // From a project's "…" too.
+      const at = items.findIndex((b) => b.parentElement!.contains(document.activeElement));
       let to = 0;
       if (at < 0 || e.key === 'Home') to = 0;
       else if (e.key === 'End') to = items.length - 1;
@@ -72,9 +81,13 @@ export function Shelf({
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointermove', unkey);
+    window.addEventListener('pointerdown', touched);
+    window.addEventListener('pointermove', touched);
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointermove', unkey);
+      window.removeEventListener('pointerdown', touched);
+      window.removeEventListener('pointermove', touched);
     };
   }, []);
 
@@ -91,35 +104,11 @@ export function Shelf({
 
       <div className={empty ? 'shelf-grid empty' : 'shelf-grid'} ref={grid}>
         <div className="shelf-new-cell">
-          <label
-            className={over ? 'shelf-new over' : 'shelf-new'}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setOver(true);
-            }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setOver(false);
-              if (e.dataTransfer.files.length) onFiles([...e.dataTransfer.files]);
-            }}
-          >
-            <input
-              type="file"
-              className="sr-only"
-              multiple
-              accept={DOCX}
-              aria-label="Start a project from Word files"
-              onChange={(e) => {
-                if (e.target.files?.length) onFiles([...e.target.files]);
-                e.target.value = '';
-              }}
-            />
+          <button type="button" className="shelf-new" onClick={onNew}>
             <Upload size={26} strokeWidth={1.4} aria-hidden="true" />
             <b>New Project</b>
-            <span>Drop its drafts here, or click to choose .docx files</span>
-          </label>
+            <span>Choose its drafts, or drop them anywhere on this page</span>
+          </button>
           <button type="button" className="btn small ghost shelf-sample" onClick={onSamples}>
             <FlaskConical size={13} strokeWidth={1.7} aria-hidden="true" />
             Try the Sample Lease
@@ -131,8 +120,11 @@ export function Shelf({
           if (!latest) return null;
           const due = projectUnreviewed(p, runs);
           const writing = p.inProgress?.length ?? 0;
+          const name = titleCase(p.name) || 'New Project';
           return (
-            <button key={p.id} className="shelf-project" style={{ '--i': i } as CSSProperties} onClick={() => onOpen(p.id)}>
+            <article key={p.id} className="shelf-project" style={{ '--i': i } as CSSProperties}>
+              {/* Under all of it, taking the clicks: a button can't hold the "…", or a name being typed over. */}
+              <button type="button" className="shelf-open" aria-labelledby={`shelf-name-${p.id}`} aria-describedby={`shelf-meta-${p.id}`} onClick={() => onOpen(p.id)} />
               <span className="shelf-pile" style={{ aspectRatio: String(latest.layout.page.widthPt / latest.layout.page.heightPt) }}>
                 {p.drafts.slice(0, -1).map((draft, k, earlier) => {
                   // Every draft before the latest is a sheet behind it, oldest at the bottom, and flies to its page on
@@ -148,7 +140,7 @@ export function Shelf({
                     />
                   );
                 })}
-                <span className="shelf-top vt" style={{ '--vt': `d-${latest.id}` } as CSSProperties}>
+                <span className="shelf-top vt" aria-hidden="true" style={{ '--vt': `d-${latest.id}` } as CSSProperties}>
                   <PageSheet draft={latest} />
                 </span>
                 {writing > 0 && (
@@ -157,17 +149,52 @@ export function Shelf({
                     Being written
                   </span>
                 )}
+                <span className="shelf-over">
+                  <ProjectActions project={p} name={name} onRename={() => setRenaming(p.id)} onDelete={() => onDelete(p)} />
+                </span>
               </span>
-              <span className="shelf-name">{titleCase(p.name) || 'New Project'}</span>
-              <span className="shelf-meta">
+              {renaming === p.id ? (
+                <ProjectName
+                  id={`shelf-name-${p.id}`}
+                  name={p.name}
+                  onRename={(v) => onRename(p, v)}
+                  onDone={() => setRenaming(null)}
+                  onKeyLeave={() => {
+                    // Back on its project, as if stepped to.
+                    grid.current?.setAttribute('data-keyed', '');
+                    grid.current?.querySelector<HTMLElement>(`[aria-labelledby="shelf-name-${p.id}"]`)?.focus({ preventScroll: true });
+                  }}
+                />
+              ) : (
+                <span className="shelf-name" id={`shelf-name-${p.id}`}>
+                  {name}
+                </span>
+              )}
+              <span className="shelf-meta" id={`shelf-meta-${p.id}`}>
                 {plural(p.drafts.length, 'draft')} · {formatDay(latest.date.iso)}
                 {due > 0 && <span className="shelf-due">{plural(due, 'change')} unread</span>}
               </span>
-            </button>
+            </article>
           );
         })}
       </div>
     </main>
+  );
+}
+
+/** A project's name under its pile while it is typed over: all of it selected to start with. Enter or leaving it saves,
+ *  Escape doesn't. */
+function ProjectName({ id, name, onRename, onDone, onKeyLeave }: { id: string; name: string; onRename: (name: string) => void; onDone: () => void; onKeyLeave: () => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const field = ref.current?.querySelector<HTMLElement>('.project-name');
+    if (field) typeOver(field);
+  }, []);
+  return (
+    // Its keys are its own, not App's way back or the steps between projects.
+    <span className="shelf-name renaming" id={id} ref={ref} onBlur={onDone} onKeyDown={(e) => e.stopPropagation()}>
+      <EditableName name={name} onRename={onRename} onKeyLeave={onKeyLeave} />
+    </span>
   );
 }
 

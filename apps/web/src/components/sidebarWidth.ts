@@ -11,6 +11,7 @@
 // kept in localStorage, and put in place before the first paint (main.tsx).
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { time } from '../motion.ts';
 
 /** Folded to its icons: the rail's width. */
 export const FOLDED = 64;
@@ -115,8 +116,7 @@ export function restoreSidebar(state: SidebarWidth = readSidebar()): void {
 
 /** --t-move, the fold's length, in milliseconds (0 under reduced motion). */
 function foldDuration(): number {
-  const ms = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-move'));
-  return Number.isFinite(ms) ? ms : 0;
+  return time('--t-move');
 }
 
 export function useSidebarWidth() {

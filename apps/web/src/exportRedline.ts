@@ -1,9 +1,11 @@
-// A comparison as a file to keep or send: a PDF marked up as on the review screen, or a Word document with real
+// A comparison as a file to keep or send: a PDF with its changes in green and red, or a Word document with real
 // tracked changes. Both are made here in the browser by the engine packages; nothing is uploaded. Email hands the
 // file to the computer's own mail app: through the system share sheet where the browser has one, otherwise the file
 // is downloaded and a new email opens (mailto:) for it to be attached, since a mailto: link can't carry a file.
 import { summarizeChanges } from '@redline/diff-core';
 import { writeDocx, writeRedlineDocx } from '@redline/docx';
+// Not loaded on demand: a file of its own is gone once the app is rebuilt, and a tab open since before couldn't export.
+import { writeRedlinePdf } from '@redline/pdf';
 import { changeCount, formatDay, type Draft, type Run } from './model.ts';
 
 export type ExportFormat = 'pdf' | 'docx';
@@ -56,8 +58,6 @@ export async function exportFile(run: Run, format: ExportFormat): Promise<File> 
   if (format === 'docx') {
     bytes = writeRedlineDocx(redline, { ...revised.layout, author: AUTHOR, date, title, revised: revised.doc });
   } else {
-    // pdf-lib is only loaded when a PDF is asked for.
-    const { writeRedlinePdf } = await import('@redline/pdf');
     const s = redline.stats;
     bytes = await writeRedlinePdf(redline, {
       ...revised.layout,

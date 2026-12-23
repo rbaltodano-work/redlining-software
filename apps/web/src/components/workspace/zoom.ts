@@ -4,7 +4,9 @@
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { isPhone } from '../../breakpoints.ts';
-import { clearThumbs, followFlight } from './thumbBlur.ts';
+import { pageInView } from '../Pages.tsx';
+import type { Place } from './smear.ts';
+import { clearThumbs, followFlight, placeOf } from './thumbBlur.ts';
 
 /**
  * The curve of a zoom between the Table and the chooser: an iPhone app opening and closing (owner, 2026-12-18), a
@@ -31,6 +33,10 @@ function stillBut(flies: Set<string>) {
   for (const el of document.querySelectorAll<HTMLElement>('.vt')) {
     if (!flies.has(el.style.getPropertyValue('--vt'))) el.dataset.vtStill = '';
   }
+}
+
+function clearStill() {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-vt-still]')) delete el.dataset.vtStill;
 }
 
 /** The Table's draft (its whole place in the row: page and caption) whose page is named `name`. */
@@ -63,6 +69,21 @@ function part(draft: Element | null) {
   }
 }
 
+/**
+ * The Table's cards that are no draft's page (one being written, the next one's slot) have nowhere to fly to when the
+ * project is left: they shrink into a blur where they stand (owner, 2026-12-23). Each is named on its own for the zoom, to
+ * go apart from the view under it (workspace.css `aside`). One out of sight goes with the view.
+ */
+function asides() {
+  document.querySelectorAll<HTMLElement>('.ws-table .tb-draft:is(.wip, .next)').forEach((el, i) => {
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) return;
+    el.style.setProperty('view-transition-name', `tb-aside-${i}`);
+    el.style.setProperty('view-transition-class', 'aside');
+    el.dataset.vtPart = '';
+  });
+}
+
 /** Whether Read or Compare is up: a draft on its pages. */
 const onPages = () => !!document.querySelector('.review:not(.editor) .viewer');
 
@@ -74,16 +95,7 @@ function frontPage() {
   unmarkFront();
   const pane = document.querySelector<HTMLElement>('.ws-stage.page-flies .viewer > .doc-pane:last-child');
   if (!pane) return;
-  const view = pane.getBoundingClientRect();
-  const top = Math.max(0, view.top);
-  const bottom = Math.min(window.innerHeight, view.bottom);
-  let front: HTMLElement | null = null;
-  let most = 0;
-  for (const page of pane.querySelectorAll<HTMLElement>('.page-slot > .doc-page')) {
-    const r = page.getBoundingClientRect();
-    const seen = Math.min(bottom, r.bottom) - Math.max(top, r.top);
-    if (seen > most) [front, most] = [page, seen];
-  }
+  const front = pageInView(pane);
   if (!front) return;
   pane.dataset.vtPaged = '';
   front.dataset.vtFront = '';
@@ -97,36 +109,55 @@ function unmarkFront() {
 /**
  * Opened from the Record, the pages in view above the one that flies come in from the top of the screen, and those below it from
  * the bottom, in step with it (owner, 2026-12-22): each named on its own for the zoom, with a class for its side, and how
- * far that side has to come (workspace.css `.ws-zoom-lands`).
+ * far that side has to come (workspace.css `.ws-zoom-lands`). `other`: the draft compared with, side by side, whose pages
+ * come `in` that way wherever Compare is opened from, and go back `out` (owner, 2026-12-23; workspace.css `in-above`).
  */
-function besideFront() {
-  const front = document.querySelector<HTMLElement>('.doc-page[data-vt-front]');
+function besideFront(front = document.querySelector<HTMLElement>('.doc-page[data-vt-front]'), other?: 'in' | 'out') {
   const desk = front?.closest('.doc-desk')?.getBoundingClientRect();
   if (!front || !desk) return;
   const pages = [...front.closest('.paged')!.querySelectorAll<HTMLElement>('.page-slot > .doc-page')];
   const at = pages.indexOf(front);
-  let above = 0;
-  let below = 0;
+  const root = document.documentElement.style;
+  let above = parseFloat(root.getPropertyValue('--vt-above')) || 0;
+  let below = parseFloat(root.getPropertyValue('--vt-below')) || 0;
   pages.forEach((page, i) => {
     const r = page.getBoundingClientRect();
     if (page === front || r.bottom <= desk.top || r.top >= desk.bottom) return;
     if (i < at) above = Math.max(above, r.bottom - desk.top);
     else below = Math.max(below, desk.bottom - r.top);
-    page.style.setProperty('view-transition-name', `ws-beside-${i}`);
-    page.style.setProperty('view-transition-class', i < at ? 'above' : 'below');
+    const side = i < at ? 'above' : 'below';
+    page.style.setProperty('view-transition-name', `${other ? 'ws-other' : 'ws-beside'}-${i}`);
+    page.style.setProperty('view-transition-class', other ? `other ${other}-${side}` : side);
     page.dataset.vtBeside = '';
   });
-  // Compare's page beneath comes in with the first page, which lies on it.
-  const under = front.closest('.doc-desk')!.querySelector<HTMLElement>('.stack-under');
-  const r = under?.getBoundingClientRect();
-  if (under && r && at > 0 && r.bottom > desk.top) {
-    above = Math.max(above, r.bottom - desk.top);
-    under.style.setProperty('view-transition-name', 'ws-beside-under');
-    under.style.setProperty('view-transition-class', 'above');
-    under.dataset.vtBeside = '';
-  }
-  document.documentElement.style.setProperty('--vt-above', `${Math.ceil(above)}px`);
-  document.documentElement.style.setProperty('--vt-below', `${Math.ceil(below)}px`);
+  root.setProperty('--vt-above', `${Math.ceil(above)}px`);
+  root.setProperty('--vt-below', `${Math.ceil(below)}px`);
+}
+
+/** Side by side, the page in view of the draft compared with. */
+function otherFront(): HTMLElement | null {
+  const panes = document.querySelectorAll('.review .viewer > .doc-pane');
+  return panes.length > 1 ? pageInView(panes[0]!) : null;
+}
+
+/** Compare's thumbnail, or side by side that draft's page, goes under the page that flies, or comes from under it. */
+function underPage(el: HTMLElement) {
+  el.style.setProperty('view-transition-name', UNDER_PAGE);
+  el.style.setProperty('view-transition-class', 'under beside');
+  el.dataset.vtBeside = '';
+}
+
+/**
+ * Opened in Compare from the Record, the draft it is compared with leaves the pile too, for its place beside the page
+ * (owner, 2026-12-23): its thumbnail there, or its page side by side, takes the name of its page in the pile, `out`. `covered`: other sheets lay
+ * over it, so it comes up through them rather than being on top of them at once.
+ */
+function outOfPile(out: string, covered: boolean) {
+  const thumb = document.querySelector<HTMLElement>('.against-thumb') ?? otherFront();
+  if (!thumb) return;
+  thumb.style.setProperty('view-transition-name', out);
+  thumb.style.setProperty('view-transition-class', covered ? 'from-pile covered' : 'from-pile');
+  thumb.dataset.vtBeside = '';
 }
 
 function clearBeside() {
@@ -135,7 +166,81 @@ function clearBeside() {
     el.style.removeProperty('view-transition-class');
     delete el.dataset.vtBeside;
   }
-  for (const v of ['--vt-above', '--vt-below', '--vt-shadow']) document.documentElement.style.removeProperty(v);
+  for (const v of ['--vt-above', '--vt-below', '--vt-shadow', '--vt-thumb-x', '--vt-thumb-y', '--vt-thumb-w', '--vt-thumb-h', '--vt-thumb-turn']) document.documentElement.style.removeProperty(v);
+}
+
+/**
+ * Back on the Record, each page lies in the pile as deep as it belongs from the start of its flight, so none changes
+ * places as it lands: the draft compared with goes in under the page it was beside, and its other pages (underFront) stay
+ * just under that one. In CSS, as stagger's; everything goes over the view itself and under the bar.
+ */
+function deepInPile(front: string, t: ViewTransition) {
+  const pile = [...document.querySelectorAll<HTMLElement>('.rc-pile .rc-page.vt')].map((el) => el.style.getPropertyValue('--vt')).reverse();
+  const at = pile.indexOf(front);
+  if (at < 0) return;
+  const deep = [...pile.map((name, i) => [name, 3 * i] as const), ['*.under-1', 3 * at + 1] as const, ['*.under-2', 3 * at + 2] as const, ['root', 3 * pile.length] as const];
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(deep.map(([name, z]) => `:root.ws-zoom.ws-zoom-under::view-transition-group(${name}) { z-index: ${-z}; }`).join('\n'));
+  document.adoptedStyleSheets.push(sheet);
+  const done = () => void (document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== sheet));
+  t.finished.then(done, done);
+}
+
+/** Zoom's `against` when Compare's thumbnail has no page of its own to go to (Triage): it goes under the page that flies
+ * and shrinks away with it (workspace.css `beside`). Side by side, that draft's page does wherever it is left for but the
+ * Record's pile, and comes from there as Compare opens. */
+export const UNDER_PAGE = 'ws-against-under';
+
+/** How many pages either side of the one that flies go with it, in view or not: those further off are never seen to. */
+const UNDER = 2;
+
+/**
+ * Read's and Compare's other pages go with the one that flies (owner, 2026-12-23): shrinking into a thumbnail they close
+ * up under it, and out of one they come from under it to their places. Each is named on its own for the zoom, with its
+ * place in the pile, the nearest on top (workspace.css `.ws-zoom-under`).
+ */
+function underFront() {
+  const front = document.querySelector<HTMLElement>('.doc-page[data-vt-front]');
+  if (!front) return;
+  const pages = [...front.closest('.paged')!.querySelectorAll<HTMLElement>('.page-slot > .doc-page')];
+  const at = pages.indexOf(front);
+  pages.forEach((page, i) => {
+    const off = Math.abs(i - at);
+    if (!off || off > UNDER) return;
+    page.style.setProperty('view-transition-name', `ws-under-${i}`);
+    page.style.setProperty('view-transition-class', `under under-${off}`);
+    page.dataset.vtBeside = '';
+  });
+}
+
+/** The thumbnail named `name` in the view that is up, if it is drawn and part of the zoom. */
+function thumbOf(name: string | undefined): HTMLElement | null {
+  if (!name) return null;
+  return [...document.querySelectorAll<HTMLElement>('.vt:not([data-vt-still])')].find((el) => el.style.getPropertyValue('--vt') === name && el.checkVisibility() && el.offsetWidth > 0) ?? null;
+}
+
+/** Says where the thumbnail is that the pages close up under, or come out from. */
+function setThumb(p: Place) {
+  const set = (k: string, v: string) => document.documentElement.style.setProperty(`--vt-thumb-${k}`, v);
+  set('x', `${p.x}px`);
+  set('y', `${p.y}px`);
+  set('w', `${p.w}px`);
+  set('h', `${p.h}px`);
+  set('turn', `${p.turn}rad`);
+}
+
+/** Keeps the pages closing up under the thumbnail as it moves: the Table's row can scroll as its page flies home. */
+function followThumb(thumb: HTMLElement, was: Place, t: ViewTransition) {
+  let on = true;
+  const step = () => {
+    if (!on) return;
+    const is = placeOf(thumb);
+    if (is && (Math.abs(is.x - was.x) > 0.5 || Math.abs(is.y - was.y) > 0.5)) setThumb((was = is));
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  const done = () => void (on = false);
+  t.finished.then(done, done);
 }
 
 /**
@@ -173,8 +278,9 @@ function stagger(names: string[], t: ViewTransition) {
   t.finished.then(done, done);
 }
 
-/** How far in the view on screen is: the Shelf, a project's Table, a draft's chooser, the Desk. */
+/** How far in the view on screen is: the Shelf, the New Project page, a project's Table, a draft's chooser, the Desk. */
 function depth(): number {
+  if (document.querySelector('.ws-new:not(.over-home)')) return 1.5;
   return ['.ws-shelf', '.ws-table', '.ws-choose'].findIndex((view) => document.querySelector(view)) + 1 || 4;
 }
 
@@ -271,48 +377,85 @@ function passPointer(t: ViewTransition) {
 /**
  * Changes the view with the pages carried across. Without view transitions, or with motion reduced, it just changes.
  * `flies`: the one page that will fly, when the zoom leaves the Table for one draft; the Table's other pages then
- * shrink away with the rest of it (workspace.css `.ws-zoom-open`).
+ * shrink away with the rest of it (workspace.css `.ws-zoom-open`). `against`: the page of the draft that one is compared
+ * with, which flies with it, to its thumbnail beside the page (outOfPile; ReviewPage knows it by `.ws-zoom-pair`), or from
+ * there back into the pile, leaving Compare for the Record (deepInPile); or UNDER_PAGE, leaving Compare for Triage.
+ * `opens`: a project is being opened, and these of its pages fly if it is from Home, whose other piles then recede with the
+ * rest of it, as the Table does behind a draft. Going back Home it comes back the same way, from wherever in the project.
  */
-export function zoom(update: () => void, flies?: string) {
+export function zoom(update: () => void, flies?: string, against?: string, opens?: string[]) {
   if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
   const root = document.documentElement;
   const id = ++latest;
   root.classList.add('ws-zoom');
   clearThumbs();
+  // The last zoom's, if this one cuts it short.
+  clearStill();
   // Into or out of the chooser is quicker than the other zooms, and the same both ways (workspace.css `.ws-zoom-quick`),
   // except to and from the Table: there the page takes the usual flight, on the app curve (`.ws-zoom-app`, appCurve),
   // so the row can be seen scrolling to meet it, and the Table shrinks away behind it or grows back (`.ws-zoom-open`,
-  // `.ws-zoom-close`), as a phone's home screen does behind an app opening and closing.
+  // `.ws-zoom-close`), as a phone's home screen does behind an app opening and closing. Home does the same behind a project.
   const fromShelf = !!document.querySelector('.ws-shelf');
   const fromChooser = !!document.querySelector('.ws-choose');
   const fromTable = !!document.querySelector('.ws-table');
+  /** From a row of pages, which goes away behind the one opened: the Table's, or the New Project page's. */
+  const fromNew = !!document.querySelector('.ws-new:not(.over-home)');
+  const fromRow = fromTable || fromNew;
   const fromTriage = !!document.querySelector('.tri-page');
-  if (onPages()) frontPage();
+  const fromPages = onPages();
+  if (fromPages) frontPage();
   /** The draft on Write's sheet, when leaving Write: its page's name. */
   const sheet = document.querySelector('.editor-sheet')?.closest<HTMLElement>('.ws-stage')?.style.getPropertyValue('--vt-subject');
   const before = pageNames();
   const from = depth();
+  const fromProject = !!document.querySelector('.ws-table, .ws-choose, .ws-stage');
+  /** Into a project from Home, or from the New Project page (which Home lies under for a moment). */
+  const recedes = (fromShelf || fromNew) && !!opens;
+  /** The draft on the Desk: its page's name. */
+  const subject = document.querySelector<HTMLElement>('.ws-stage')?.style.getPropertyValue('--vt-subject');
   let outward = false;
   /** The pages that spread or gather, in the order they start (the new view's: oldest first). */
   let staggered: string[] = [];
-  if (fromTable && flies) {
-    stillBut(new Set([flies]));
+  // No thumbnail on a phone.
+  const out = fromRow && flies && !isPhone() ? thumbOf(against) : null;
+  const covered = !!out && [...(out.parentElement?.querySelectorAll<HTMLElement>('.rc-page:not([data-out])') ?? [])].some((el) => el.style.getPropertyValue('--vt') !== flies && !!(out.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING));
+  root.classList.toggle('ws-zoom-pair', !!out);
+  if (fromRow && flies) {
+    stillBut(new Set(out && against ? [flies, against] : [flies]));
     part(draftOf(flies));
-  }
+  } else if (fromTable) asides();
+  if (recedes) stillBut(new Set(opens));
   clearBeside();
+  /** The draft on the pages being left: its page's name. */
+  const leaving = fromPages ? subject : undefined;
+  if (fromPages) underFront();
+  // Leaving Compare, its thumbnail (side by side, the page of that draft in view) goes by the name of its draft's page, or
+  // goes under the page that flies as that one's neighbours do.
+  const other = fromPages ? otherFront() : null;
+  const beside = other ?? (fromPages && against ? document.querySelector<HTMLElement>('.against-thumb') : null);
+  if (beside && against && against !== UNDER_PAGE) {
+    beside.style.setProperty('view-transition-name', against);
+    beside.dataset.vtBeside = '';
+  } else if (beside) underPage(beside);
+  if (other) besideFront(other, 'out');
+  /** Where each thumbnail on screen is as it is left, by name: the draft opened comes out of one of them. */
+  const thumbs = new Map([...before].map((name) => [name, thumbOf(name)] as const).flatMap(([name, el]) => (el ? [[name, placeOf(el)] as const] : [])));
   // The shadow the page has as it sets off, lifted out of the pile or not: it fades out over the whole flight, where the
   // page's old picture, which has it too, is gone early on.
   const flier = flies && [...document.querySelectorAll<HTMLElement>('.vt')].find((el) => el.style.getPropertyValue('--vt') === flies);
   if (flier) root.style.setProperty('--vt-shadow', getComputedStyle(flier).boxShadow);
-  const t = document.startViewTransition(async () => {
+  const t: ViewTransition = document.startViewTransition(async () => {
     flushSync(update);
     // Read and Compare scroll to where the reader was once its pages are laid out, in an effect after that render: let it, so the
     // page marked below is the one in view.
     const toPages = onPages();
-    if ((fromTriage || flies) && toPages) await new Promise((done) => setTimeout(done));
+    if (toPages) await new Promise((done) => setTimeout(done));
     outward = depth() < from;
     const toChooser = !!document.querySelector('.ws-choose');
     const toTable = !!document.querySelector('.ws-table');
+    // Back Home, only the pages that were on screen fly to their pile; the other projects come back with the rest of it.
+    const returns = fromProject && !!document.querySelector('.ws-shelf');
+    if (returns) stillBut(subject ? new Set([...before, subject]) : before);
     // Back on the Table from the chooser, only the page that was in front flies home.
     if (fromChooser && toTable) {
       stillBut(before);
@@ -320,18 +463,44 @@ export function zoom(update: () => void, flies?: string) {
     }
     if (sheet) markSheet(sheet);
     // The page is marked as each view is up: opened from the Record at a clause, that is the page the pile's grows into.
-    if ((fromTriage || flies) && toPages) frontPage();
-    if (flies && toPages) besideFront();
+    if (toPages) frontPage();
+    let under = false;
+    if (flies && toPages) {
+      besideFront();
+      if (out && against) outOfPile(against, covered);
+    } else if (toPages) {
+      const from = thumbs.get(document.querySelector<HTMLElement>('.ws-stage')?.style.getPropertyValue('--vt-subject') ?? '');
+      if (from) {
+        underFront();
+        const other = otherFront();
+        if (other) underPage(other);
+        setThumb(from);
+        under = true;
+      }
+    } else if (leaving) {
+      const thumb = thumbOf(leaving);
+      const to = thumb && placeOf(thumb);
+      if (to) {
+        setThumb(to);
+        followThumb(thumb, to, t);
+        deepInPile(leaving, t);
+        under = true;
+      }
+    }
+    const other = toPages ? otherFront() : null;
+    if (other) besideFront(other, 'in');
+    root.classList.toggle('ws-zoom-under', under);
+    root.classList.toggle('ws-zoom-out', under && !toPages);
     root.classList.toggle('ws-zoom-lands', !!flies && toPages);
     // Between Triage and Read or Write, on the Desk: as quick as from the chooser.
     const lenses = from === 4 && depth() === 4 && fromTriage !== !!document.querySelector('.tri-page');
-    root.classList.toggle('ws-zoom-quick', lenses || ((fromChooser || toChooser) && !(fromTable || toTable)));
-    root.classList.toggle('ws-zoom-app', (fromChooser && toTable) || (fromTable && (toChooser || !!flies)));
-    root.classList.toggle('ws-zoom-open', fromTable && !!flies);
-    root.classList.toggle('ws-zoom-close', fromChooser && toTable);
+    root.classList.toggle('ws-zoom-quick', lenses || ((fromChooser || toChooser) && !(fromTable || toTable || recedes || returns)));
+    root.classList.toggle('ws-zoom-app', (fromChooser && toTable) || (fromTable && toChooser) || (fromRow && !!flies) || (recedes && toChooser) || (fromChooser && returns));
+    root.classList.toggle('ws-zoom-open', (fromRow && !!flies) || recedes);
+    root.classList.toggle('ws-zoom-close', (fromChooser && toTable) || returns);
     // A project opened or closed: its pages spread from the pile into the row, or gather back, quicker than the
     // usual flight (workspace.css `.ws-zoom-spread`) and one after another (stagger).
-    const spread = (fromShelf && toTable) || (fromTable && !!document.querySelector('.ws-shelf'));
+    const spread = ((fromShelf || fromNew) && toTable) || (fromTable && !!document.querySelector('.ws-shelf'));
     root.classList.toggle('ws-zoom-spread', spread);
     if (spread) staggered = [...pageNames()].filter((name) => before.has(name));
   });
@@ -343,9 +512,9 @@ export function zoom(update: () => void, flies?: string) {
   // Going back out only: on the way in, a double-click's second click would press whatever came up under it.
   void t.updateCallbackDone.then(() => outward && passPointer(t), () => {});
   void t.finished.finally(() => {
-    for (const el of document.querySelectorAll<HTMLElement>('[data-vt-still]')) delete el.dataset.vtStill;
     // Not a later zoom's marks, if one has cut this short.
     if (id === latest) {
+      clearStill();
       unmarkFront();
       clearBeside();
       for (const el of document.querySelectorAll<HTMLElement>('[data-vt-sheet]')) delete el.dataset.vtSheet;
@@ -355,7 +524,7 @@ export function zoom(update: () => void, flies?: string) {
       el.style.removeProperty('view-transition-class');
       delete el.dataset.vtPart;
     }
-    if (id === latest) root.classList.remove('ws-zoom', 'ws-zoom-quick', 'ws-zoom-app', 'ws-zoom-open', 'ws-zoom-close', 'ws-zoom-spread', 'ws-zoom-lands');
+    if (id === latest) root.classList.remove('ws-zoom', 'ws-zoom-quick', 'ws-zoom-app', 'ws-zoom-open', 'ws-zoom-close', 'ws-zoom-spread', 'ws-zoom-lands', 'ws-zoom-under', 'ws-zoom-out', 'ws-zoom-pair');
   });
 }
 

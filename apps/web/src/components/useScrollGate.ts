@@ -8,6 +8,7 @@
 // with the same reveal) and stops; crossing back takes a new scroll from that top. Going back lands where the first
 // section rests: its foot at the bottom of the scroller (its top, when it fits).
 import { useEffect, useRef, type RefObject } from 'react';
+import { time } from '../motion.ts';
 import { isLite, keptUp, struggled } from './workspace/effects.ts';
 import { frameCheck } from './workspace/frameCheck.ts';
 
@@ -574,7 +575,7 @@ export function useScrollGate(
 let slowMs: number | null = null;
 function slow(): number {
   if (slowMs === null) {
-    slowMs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-slow')) || 0;
+    slowMs = time('--t-slow');
     matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => (slowMs = null), { once: true });
   }
   return slowMs;

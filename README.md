@@ -153,8 +153,10 @@ npm start
 Then open http://localhost:5174. `npm start` builds the app and serves that, which is the quickest to use; after changing the
 code, stop it (Ctrl+C), start it again and refresh the page.
 
-- **Start a project:** drop one or more `.docx` drafts on **New Project** (or click it to choose files). They are
-  ordered by the date written in each draft, or failing that the file's date.
+- **Start a project:** drop `.docx` drafts anywhere on Home, or press **New Project** and choose them, then **Compare**
+  (**Make Project** with three or more, which opens the project's timeline).
+  They are put in order by the draft number in their names, or failing that by date; swap any two that are the wrong way
+  round.
 - **No drafts handy?** Choose **Try the Sample Lease**. On the project's page, **Sample** adds an invented third
   draft.
 - **Add the next draft** by dropping it anywhere on the project, or with **Write It Here**.
@@ -173,7 +175,7 @@ npm run build      # production build of the web app, in apps/web/dist
 | Where | Keys |
 |---|---|
 | Everywhere | **Esc** goes back to where you came from (after closing whatever is open) |
-| Projects | **← → ↑ ↓** move between projects, **Enter** opens one |
+| Home | **← → ↑ ↓** move between projects, **Enter** opens one |
 | A project | **← →** step through the drafts, **Enter** opens one, **↓ / ↑** to and from the Record |
 | Opening a draft | **T R C W** pick a lens, **↑ ↓** and **Enter** too; **← →** other drafts |
 | On a draft | **T** Triage, **R** Read, **C** Compare, **W** Write; **[ ]** previous and next draft |

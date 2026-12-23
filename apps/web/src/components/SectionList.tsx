@@ -1,15 +1,15 @@
 // Compare's list of changes, one line per section of the document: its name, and how much changed as two short bars,
 // words put in and words taken out, longest for the section that changed most. Pointed at, the bars give way to the
-// numbers and Triage's card for the change comes up beside the list (ChangePeek.tsx). A click goes to the section on the page; the one open
+// numbers. A click goes to the section on the page; the one open
 // unfolds its changes as the Record's clause history shows them (a thread, a coloured circle and the wording marked up),
-// each a click away, and clicking its name again goes on to its next change.
+// each a click away, and clicking its name again goes on to its next change. The line (DiffRow) and
+// the changes under it (ChangeEntries) are also what Triage's columns list the cards sorted into them with, the latest unfolded.
 import type { Block, ChangeSection, SectionChange } from '@redline/diff-core';
 import { Flag } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import type { ComponentProps, CSSProperties } from 'react';
 import { memo } from 'react';
 import { NOISE_LABEL } from './Changes.tsx';
 import { formatCount, plural } from './ui.tsx';
-import { usePeek } from './workspace/ChangePeek.tsx';
 
 /** Room for the longest section's bars, and the least a bar shows as: a dot. In pixels. */
 const BARS = 56;
@@ -21,8 +21,11 @@ export const sectionWords = (changes: SectionChange[]) => ({
   removed: changes.reduce((n, c) => n + c.wordsRemoved, 0),
 });
 
+/** Words changed in the section that changed most: the length of a full bar, in Compare and in Triage alike. */
+export const mostWords = (sections: ChangeSection[]) => Math.max(0, ...sections.map((s) => sectionWords(s.changes)).map((n) => n.added + n.removed));
+
 /** A section that only moved says so: it has no words added or removed for the bars to show. */
-function movedTag(changes: SectionChange[]): string | null {
+export function movedTag(changes: SectionChange[]): string | null {
   if (!changes.every((c) => c.moved)) return null;
   return changes.every((c) => c.kind === 'insert') ? 'Moved here' : changes.every((c) => c.kind === 'delete') ? 'Moved away' : 'Moved';
 }
@@ -49,6 +52,93 @@ const Wording = memo(function Wording({ block, moved }: { block: Block; moved: b
   return block.kind === 'insert' ? <ins>{block.text}</ins> : <del>{block.text}</del>;
 });
 
+/** One line of a list of changes: a name, and at the right how much changed, as bars that give way to the numbers while
+ * the `.sec` around it is pointed at. */
+export function DiffRow({
+  name,
+  added,
+  removed,
+  most,
+  tag = null,
+  flagged = false,
+  notes,
+  ...button
+}: {
+  name: string;
+  added: number;
+  removed: number;
+  /** The length of a full bar, in words (mostWords). */
+  most: number;
+  /** Says it only moved. */
+  tag?: string | null;
+  /** Pushed back in Triage. */
+  flagged?: boolean;
+  /** What else a screen reader says of it, after the words changed. */
+  notes: (string | false)[];
+} & Omit<ComponentProps<'button'>, 'name' | 'aria-label' | 'children' | 'className'>) {
+  const bar = (n: number) => ({ width: Math.max(DOT, Math.round((n / Math.max(1, most)) * BARS)) });
+  const words = added || removed ? `${plural(added, 'word')} added, ${formatCount(removed)} removed` : (tag ?? 'no words changed');
+  return (
+    <button className="sec-row" aria-label={[`${name}: ${words}`, ...notes].filter(Boolean).join('; ')} {...button}>
+      <span className="sec-name">{name}</span>
+      {tag && <span className="mini-tag moved">{tag}</span>}
+      {flagged && <Flag className="sec-flag" size={12} strokeWidth={2} aria-hidden="true" />}
+      <span className="sec-diff" aria-hidden="true">
+        <span className="sec-bars">
+          {added > 0 && <i className="added" style={bar(added)} />}
+          {removed > 0 && <i className="removed" style={bar(removed)} />}
+          {added + removed === 0 && <i style={{ width: DOT }} />}
+        </span>
+        <span className="sec-counts">
+          {added > 0 && <span className="added">+{formatCount(added)}</span>}
+          {removed > 0 && <span className="removed">−{formatCount(removed)}</span>}
+          {added + removed === 0 && <span>0</span>}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** Changes written out under their line, on a thread: what each did and its wording marked up, each a click away. */
+export function ChangeEntries({
+  changes,
+  blocks,
+  current = null,
+  places = false,
+  onOpen,
+}: {
+  changes: SectionChange[];
+  /** The redline's, for the changed paragraphs' wording. */
+  blocks: Block[];
+  /** The change open on the page. */
+  current?: number | null;
+  /** They are from all over the draft, not one section: each is named by where it is. */
+  places?: boolean;
+  onOpen: (block: number) => void;
+}) {
+  return (
+    <ol className="clause-history sec-changes" style={{ '--n': changes.length } as CSSProperties}>
+      {changes.map((c, i) => {
+        const { kind, label, more } = changeHead(c);
+        return (
+          <li key={c.block} className={`clause-version opens ${kind}`} style={{ '--i': i } as CSSProperties}>
+            <button className="sec-change" aria-current={c.block === current ? 'step' : undefined} onClick={() => onOpen(c.block)}>
+              <span className="clause-version-head">
+                <span className="clause-version-dot" aria-hidden="true" />
+                <span className="history-read">{places ? (c.clause ?? `Paragraph ${formatCount(c.paragraph)}`) : label}</span>
+                <span className="history-meta">{more}</span>
+              </span>
+              <span className="clause-version-text">
+                <Wording block={blocks[c.block]!} moved={!!c.moved} />
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function SectionRow({
   section,
   blocks,
@@ -61,7 +151,7 @@ export function SectionRow({
   section: ChangeSection;
   /** The redline's, for the changed paragraphs' wording. */
   blocks: Block[];
-  /** Words changed in the section that changed most: the length of a full bar. */
+  /** The length of a full bar, in words (mostWords). */
   most: number;
   /** The change open on the page. */
   current: number | null;
@@ -70,71 +160,32 @@ export function SectionRow({
   flags: Map<number, { note?: string }>;
   onOpen: (block: number) => void;
 }) {
-  const peek = usePeek();
   const { changes } = section;
   const name = sectionName(section);
   const at = changes.findIndex((c) => c.block === current);
   const open = at >= 0;
   const unread = changes.filter((c) => !seen.has(c.block)).length;
   const { added, removed } = sectionWords(changes);
-  const tag = movedTag(changes);
-  const flagged = changes.filter((c) => flags.has(c.block));
-  const bar = (n: number) => ({ width: Math.max(DOT, Math.round((n / Math.max(1, most)) * BARS)) });
+  const flagged = changes.some((c) => flags.has(c.block));
   // Opened, its first change not yet read; clicked again, the one after.
   const next = open ? changes[(at + 1) % changes.length] : (changes.find((c) => !seen.has(c.block)) ?? changes[0]);
-  const spoken = [
-    `${name}: ${added || removed ? `${plural(added, 'word')} added, ${formatCount(removed)} removed` : (tag ?? 'no words changed')}`,
-    changes.length > 1 && plural(changes.length, 'change'),
-    flagged.length > 0 && 'pushed back in Triage',
-    unread === 0 ? 'reviewed' : 'not reviewed yet',
-  ];
 
   return (
     <div className={['sec', open && 'current', unread === 0 && 'read'].filter(Boolean).join(' ')}>
-      <button
-        className="sec-row"
+      <DiffRow
+        name={name}
+        added={added}
+        removed={removed}
+        most={most}
+        tag={movedTag(changes)}
+        flagged={flagged}
+        notes={[changes.length > 1 && plural(changes.length, 'change'), flagged && 'pushed back in Triage', unread === 0 ? 'reviewed' : 'not reviewed yet']}
         aria-current={open || undefined}
-        aria-label={spoken.filter(Boolean).join('; ')}
         onClick={() => next && onOpen(next.block)}
-        {...peek(name, changes)}
-      >
-        <span className="sec-name">{name}</span>
-        {tag && <span className="mini-tag moved">{tag}</span>}
-        {flagged.length > 0 && <Flag className="sec-flag" size={12} strokeWidth={2} aria-hidden="true" />}
-        <span className="sec-diff" aria-hidden="true">
-          <span className="sec-bars">
-            {added > 0 && <i className="added" style={bar(added)} />}
-            {removed > 0 && <i className="removed" style={bar(removed)} />}
-            {added + removed === 0 && <i style={{ width: DOT }} />}
-          </span>
-          <span className="sec-counts">
-            {added > 0 && <span className="added">+{formatCount(added)}</span>}
-            {removed > 0 && <span className="removed">−{formatCount(removed)}</span>}
-            {added + removed === 0 && <span>0</span>}
-          </span>
-        </span>
-      </button>
+      />
       <div className={open ? 'fold' : 'fold out'} aria-hidden={!open || undefined} inert={!open}>
         <div className="fold-inner">
-          <ol className="clause-history sec-changes" style={{ '--n': changes.length } as CSSProperties}>
-            {changes.map((c, i) => {
-              const { kind, label, more } = changeHead(c);
-              return (
-                <li key={c.block} className={`clause-version opens ${kind}`} style={{ '--i': i } as CSSProperties}>
-                  <button className="sec-change" aria-current={c.block === current ? 'step' : undefined} onClick={() => onOpen(c.block)} {...peek(name, [c])}>
-                    <span className="clause-version-head">
-                      <span className="clause-version-dot" aria-hidden="true" />
-                      <span className="history-read">{label}</span>
-                      <span className="history-meta">{more}</span>
-                    </span>
-                    <span className="clause-version-text">
-                      <Wording block={blocks[c.block]!} moved={!!c.moved} />
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
+          <ChangeEntries changes={changes} blocks={blocks} current={current} onOpen={onOpen} />
         </div>
       </div>
     </div>

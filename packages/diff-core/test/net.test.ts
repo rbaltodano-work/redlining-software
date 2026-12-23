@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clauseLedger, compareDocuments, editsBetween, sinceFirst, type DocumentText, type NetPart } from '../src/index.ts';
+import { clauseLedger, compareDocuments, editsBetween, inOneRun, sinceFirst, type DocumentText, type NetPart } from '../src/index.ts';
 
 const doc = (...paragraphs: string[]): DocumentText => ({ paragraphs: paragraphs.map((text) => ({ text })) });
 /** A side as text, what changed in brackets. */
@@ -82,5 +82,34 @@ describe('editsBetween', () => {
 
   it('shows a clause rewritten as a whole', () => {
     expect(both('Costs are shared by everyone equally.', 'The buyer alone pays all fees and taxes due at closing.')).toEqual([['[Costs are shared by everyone equally.]', '[The buyer alone pays all fees and taxes due at closing.]']]);
+  });
+});
+
+describe('inOneRun', () => {
+  /** Taken out in [-…-], put in in [+…+]. */
+  const one = (a: string, b: string) =>
+    editsBetween(a, b).map((e) =>
+      inOneRun(e)
+        .map((s) => (s.kind === 'delete' ? `[-${s.text}-]` : s.kind === 'insert' ? `[+${s.text}+]` : s.text))
+        .join(''),
+    );
+
+  it('puts what was taken out before what went in for it', () => {
+    expect(one('It runs for thirty (30) days.', 'It runs for sixty (60) days.')).toEqual(['It runs for [-thirty (30)-][+sixty (60)+] days.']);
+  });
+
+  it('keeps its place where a comma alone was put in or taken out', () => {
+    const plain = 'Insure it for its value and name the owner as payee on the policy.';
+    const comma = 'Insure it for its value, and name the owner as payee and insured on the policy.';
+    expect(one(plain, comma)).toEqual(['Insure it for its value, and name the owner as payee [+and insured +]on the policy.']);
+    expect(one(comma, plain)).toEqual(['Insure it for its value and name the owner as payee [-and insured -]on the policy.']);
+  });
+
+  it('reads as the later wording without what was taken out', () => {
+    const a = 'Insure it for its full value, and name the owner on the policy.';
+    const b = 'Insure it, for its replacement value, with a rated insurer, and name the owner as payee on the policy.';
+    const now = (edits: ReturnType<typeof editsBetween>) => edits.flatMap((e) => inOneRun(e).filter((s) => s.kind !== 'delete').map((s) => s.text)).join('');
+    expect(now(editsBetween(a, b))).toBe(b);
+    expect(now(editsBetween(b, a))).toBe(a);
   });
 });

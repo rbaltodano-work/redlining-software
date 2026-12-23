@@ -26,19 +26,33 @@ const FROM_EDGE = 16;
 export const RAIL_ROOM = FROM_PAGE + CARD + FROM_EDGE;
 /** The least room to the left of a page with cards on its right. */
 const SIDE = 24;
+/** Room kept to the left of the page for Compare's thumbnail of the other draft (workspace.css `.docs-against`): the least
+ * it can be drawn in. The same in Read, Compare and Write, so the page doesn't move between them. */
+export const ASIDE = 124;
 /** Between two cards. */
 const GAP = 8;
 
 /**
- * Where the page goes when cards stand beside it: `pad` is taken off the desk's right, no more than the cards need, so
- * on a wide screen the page stays in the middle; `scale` fits the page to what is left.
+ * Where the page goes with something beside it: cards on its right (`rail`), Compare's thumbnail on its left (`aside`, the
+ * room it needs). `lead` is taken off the desk's left and `pad` off its right, no more than they need, so on a wide
+ * screen the page stays in the middle; `scale` fits the page to what is left.
  */
-export function railRoom(width: number, pageW: number, gutter: number, rail: false | 'centre' | 'start'): { pad: number; scale: number } {
+export function railRoom(width: number, pageW: number, gutter: number, rail: false | 'centre' | 'start', aside = 0): { lead: number; pad: number; scale: number } {
   // The room kept each side of the page gives way first, before its text gets smaller.
   const side = rail ? Math.min(gutter, SIDE) : gutter;
-  const most = RAIL_ROOM - side;
-  const pad = !rail ? 0 : rail === 'start' ? most : Math.min(most, Math.max(0, 2 * RAIL_ROOM - width + pageW));
-  return { pad, scale: width > 0 ? Math.max(0, Math.min(1, (width - pad - side * 2) / pageW)) : 0 };
+  const fit = (room: number) => (width > 0 ? Math.max(0, Math.min(1, room / pageW)) : 0);
+  if (rail === 'start') {
+    const pad = RAIL_ROOM - side;
+    return { lead: 0, pad, scale: fit(width - pad - side * 2) };
+  }
+  const left = aside || side;
+  const right = rail ? RAIL_ROOM : aside ? Math.min(gutter, SIDE) : gutter;
+  const scale = fit(width - left - right);
+  const w = pageW * scale;
+  // In the middle, or as near as what is beside it lets it be.
+  const x = Math.max(left, Math.min((width - w) / 2, width - right - w));
+  const off = 2 * x + w - width;
+  return { lead: off > 0.5 ? off : 0, pad: off < -0.5 ? -off : 0, scale };
 }
 
 export const hasComments = (paragraphs: Paragraph[]) => paragraphs.some((p) => p.comments?.length);

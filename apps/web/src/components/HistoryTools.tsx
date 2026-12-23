@@ -30,7 +30,7 @@ interface HistoryProps {
   onOpen: (round: number, block: number) => void;
 }
 
-const useNames = (project: Project) => (d: ProjectDraft | undefined) => (d ? shortName(d.name, project.name) : '');
+const useNames = (project: Project) => (d: ProjectDraft | undefined) => (d ? (d.label ?? shortName(d.name, project.name)) : '');
 
 /** "Draft 3 (Them)": a draft's name, with its side once known. With `onOpenAt`, the name opens it. */
 function DraftRef({ draft, name, onOpenAt }: { draft: ProjectDraft | undefined; name: string; onOpenAt?: () => void }) {

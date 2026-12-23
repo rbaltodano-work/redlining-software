@@ -6,6 +6,7 @@ import { Check, FileText, Files, X } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDay, isProjectDraft, type Draft, type ProjectDraft, type Slot } from '../model.ts';
+import { time } from '../motion.ts';
 import { PX_PER_PT, docVars } from './Pages.tsx';
 import { Styled } from './RedlineView.tsx';
 import { plural } from './ui.tsx';
@@ -250,8 +251,7 @@ export interface DraftChoices {
 
 /** The menu's in and out, from the token. */
 export function popupMs(): number {
-  const v = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--t-popup'));
-  return Number.isFinite(v) ? v : 200;
+  return time('--t-popup');
 }
 
 /**
@@ -279,8 +279,8 @@ export function DraftMenu({
   current: number | null;
   onChoose: (d: ProjectDraft) => void;
   onClose: (refocus: boolean) => void;
-  /** `under`: under the button, right edges lined up; `below`: under it, centred on it. */
-  place?: 'page' | 'under' | 'below';
+  /** `under`: under the button, right edges lined up; `start`: left edges; `below`: under it, centred on it. */
+  place?: 'page' | 'under' | 'start' | 'below';
   /** The list's accessible name, when not "Choose the original draft". */
   name?: string;
 }) {
@@ -295,7 +295,7 @@ export function DraftMenu({
       if (!a || !m) return;
       const w = m.offsetWidth;
       const h = m.offsetHeight;
-      const x = place === 'under' ? a.right - w : a.left + a.width / 2 - w / 2;
+      const x = place === 'under' ? a.right - w : place === 'start' ? a.left : a.left + a.width / 2 - w / 2;
       const y = place === 'page' ? a.top + a.height * 0.42 : a.bottom + 6;
       const left = Math.min(Math.max(8, x), window.innerWidth - w - 8);
       const top = Math.min(Math.max(8, y), window.innerHeight - h - 8);
@@ -361,7 +361,7 @@ export function DraftMenu({
   return createPortal(
     <div
       ref={ref}
-      className={['select-menu draft-menu', place === 'under' && 'under', leaving && 'leaving'].filter(Boolean).join(' ')}
+      className={['select-menu draft-menu', place !== 'page' && place, leaving && 'leaving'].filter(Boolean).join(' ')}
       role="listbox"
       aria-label={name ?? `Choose the ${label.toLowerCase()} draft`}
       style={at ? { left: at.left, top: at.top } : { left: -9999, top: 0 }}
