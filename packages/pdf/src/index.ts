@@ -169,6 +169,9 @@ function drawLines(
   g: { left: number; height: number; size: number; faceOf: (fmt?: string) => PDFFont; sizeOf: (fmt?: string) => number },
 ) {
   const { left, height, faceOf, sizeOf } = g;
+  // The face the page is set to, set only when it changes: pdf-lib lists the font on the page again each time it is
+  // given one, so passing it with every word made files about twice the size.
+  let set: PDFFont | undefined;
   for (const line of laid.lines) {
     const lineHeight = line.height;
     // One baseline for the line, set by its largest text.
@@ -185,12 +188,13 @@ function drawLines(
       // Changed text keeps the redline's colours; unchanged text its own.
       const color = run.kind === 'insert' ? INS_TEXT : run.kind === 'delete' ? DEL_TEXT : f.color ? hex(`#${f.color}`) : INK;
       const font = faceOf(run.fmt);
+      if (font !== set) page.setFont((set = font));
       // Each word at its own measured place: viewers draw the standard faces with their own near-alike fonts, whose
       // widths drift over a long run and would close the gaps between runs. Each word carries its trailing space,
       // so text copied out of the PDF keeps its spaces.
       let wx = x;
       for (const token of run.text.match(/^\s+|\S+\s*/g) ?? []) {
-        if (/\S/.test(token)) page.drawText(token, { x: wx, y: baseline, size, font, color });
+        if (/\S/.test(token)) page.drawText(token, { x: wx, y: baseline, size, color });
         wx += font.widthOfTextAtSize(token, size) + (/\s$/.test(token) ? gap : 0);
       }
       if (f.underline) {
