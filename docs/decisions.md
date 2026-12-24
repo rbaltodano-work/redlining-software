@@ -2401,3 +2401,10 @@ A project started in the instant before they arrived was overwritten by them, le
   lease, files dropped or chosen. Joining the two afterwards would have needed new numbers for projects already on screen.
 - **The wait is normally too short to see**, and Home no longer shows "Start With a Draft" for a moment to someone who has projects. After
   0.6s it says "Opening your projects…". Files let go meanwhile are refused.
+
+## 2026-12-24 — Every pull request is checked on GitHub
+Until now the checks ran only on the computer the change was made on.
+- **One Linux job** (`.github/workflows/checks.yml`) runs the type check, the tests and the build on each pull request, and on `main` after a
+  merge. Standard runners are free for a public repository.
+- **It can only read the code**: no secrets, nothing uploaded, packages' install scripts not run, and GitHub's own two actions pinned to exact commits.
+- A newer push to the same branch stops the run before it.

@@ -322,4 +322,5 @@ the draft's own fonts: it uses the nearest standard face (Times, Helvetica or Co
   as decisions are made.
 - `packages/diff-core` and `packages/docx` must stay free of DOM and Node APIs.
 - Engine changes come with tests (`npm test`), written with invented text.
+- Each pull request is type-checked, tested and built on GitHub (`.github/workflows/checks.yml`).
 - TypeScript is pinned to 6.0, which compiles without a native binary.
